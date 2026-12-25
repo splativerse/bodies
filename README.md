@@ -8,9 +8,9 @@ A plugin of [Splativerse](https://github.com/splativerse/splativerse): stars, pl
 
 ```sh
 cmake -B build && cmake --build build && ctest --test-dir build
-./build/bin/system 14 --table                                    # a star, its planets and moons
-./build/bin/system - < system/kept-190.jsonl | ./build/bin/plate p4 > p4.png           # a picture of one of them
-./build/bin/climate tilt=60                                      # an Earth that lies on its side
+./build/bin/system 14 --table         # a star, its planets and moons
+./build/bin/climate tilt=60           # an Earth that lies on its side
+./build/bin/system - < system/kept-190.jsonl | ./build/bin/plate p4 > p4.png
 ./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/looks p12 --scenes ../ray/scenes
 ```
 

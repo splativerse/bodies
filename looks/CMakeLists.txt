@@ -3,6 +3,10 @@ target_include_directories(looks_of_bodies PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(looks_of_bodies PUBLIC Qt6::Core)
 add_executable(looks main.cpp)
 target_link_libraries(looks PRIVATE looks_of_bodies)
+
+if(NOT BODIES_TESTS)
+    return()
+endif()
 add_executable(looks_test test.cpp)
 target_link_libraries(looks_test PRIVATE looks_of_bodies)
 
