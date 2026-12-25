@@ -1,4 +1,4 @@
-// What tools/looks makes of a few bodies. Without a card, and without Ray.
+// What looks makes of a few bodies. Without a card, and without Ray.
 #include "looks.h"
 #include <QDir>
 #include <QFile>

@@ -2,8 +2,29 @@
 
 A plugin of [Splativerse](https://github.com/splativerse/splativerse): stars, planets, moons and rings, from dust to galaxies.
 
-**It is being set up.** The code still lives in [aaronsb/ray](https://github.com/aaronsb/ray) and moves here with its history.
-
 - One seed gives one star system. Each value is drawn from odds or follows from other values, and names the source of its rule.
 - It reads the graph of [latentverse](https://github.com/splativerse/latentverse) and adds to it under its own name.
 - Catalogs of real stars and planets are fetched by whoever uses them, with the license of their makers. They are not part of this repository.
+
+```sh
+cmake -B build && cmake --build build && ctest --test-dir build
+./build/bin/system 14 --table                                    # a star, its planets and moons
+./build/bin/system 190 | ./build/bin/plate p4 > p4.png           # a picture of one of them
+./build/bin/climate tilt=60                                      # an Earth that lies on its side
+./build/bin/system 190 --with climate | ./build/bin/looks p12 --scenes ../ray/scenes
+```
+
+| Folder | What it is |
+| --- | --- |
+| [system](system/README.md) | Star systems from a seed or a file, as a module of latentverse |
+| [climate](climate/README.md) | Warmth, ice and snow of a body from their causes |
+| [plate](plate/README.md) | A small picture of any body |
+| [looks](looks/README.md) | What the engine gets to know of a body. Only this folder knows both sides |
+
+## What it needs
+
+CMake 3.16, a compiler for C++17, and Python 3 for some of the tests. `looks` also needs Qt 6 (Core), and is left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

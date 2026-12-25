@@ -1,16 +1,15 @@
 # A star system from one seed
 
-`system` works out a star, its planets, their moons and rings from one number, and prints them as data. It is the first module of [tools/graph](../graph/README.md), and a trial of worlds as graphs, apart from Ray: no window, no graphics card, and nothing in Ray uses it.
+`system` works out a star, its planets, their moons and rings from one number, and prints them as data. It is a module of [latentverse](https://github.com/splativerse/latentverse). It needs no window and no graphics card.
 
 ```sh
-cmake -S tools/system -B build-system && cmake --build build-system
-./build-system/system 14 --table                       # for people, the deepest gravity well first
-./build-system/system 14 | jq -r 'select(.kind=="planet") | [.id, .period.value] | @tsv'
-./build-system/system 14 --set "p1.mass=2 jupiter"     # state one value, the rest follows
-./build-system/system 14 > a.jsonl; $EDITOR a.jsonl; ./build-system/system - < a.jsonl
-./build-system/system 14 --why p1.radius               # where a value comes from
-./build-system/system - --table < tools/system/sun.jsonl   # our own system
-ctest --test-dir build-system
+./build/bin/system 14 --table                       # for people, the deepest gravity well first
+./build/bin/system 14 | jq -r 'select(.kind=="planet") | [.id, .period.value] | @tsv'
+./build/bin/system 14 --set "p1.mass=2 jupiter"     # state one value, the rest follows
+./build/bin/system 14 > a.jsonl; $EDITOR a.jsonl; ./build/bin/system - < a.jsonl
+./build/bin/system 14 --why p1.radius               # where a value comes from
+./build/bin/system - --table < system/sun.jsonl   # our own system
+ctest --test-dir build -R system
 ```
 
 `--keep` marks the output as kept. `--at p4` prints one body, what it goes around, and all below it. `--with climate` adds the climate, see below. `--rules` prints the table of all properties, `--all` adds the candidates that found no room and the reason, and `--orbit` sorts the table from the star outward.
@@ -49,7 +48,7 @@ What is known about a real system is stated, and the generator draws the rest. S
 
 - **`sea`** is the share of the ground under a sea. It follows from the water that a body got, which is the row `ice`, and from the relief of its ground. The relief is chosen so that the water of the Earth covers .71 of it.
 - **`volcanoes`** is the gas that comes out of the ground, 1 for the Earth. It fades with age, and faster in small bodies, with a drawn factor of 2 up or down. The heat of tides is not in it, so Io gets too little.
-- **`--with climate`** works out warmth, snow and cloud by [tools/climate](../climate/README.md): `warmth`, `latitudes`, `snow-line`, `white`, `cloud`, `freezes`, `settled` and what the air came to be. It takes 1 to 60 ms for a body. `--why p3.warmth` works without it.
+- **`--with climate`** works out warmth, snow and cloud by [climate](../climate/README.md): `warmth`, `latitudes`, `snow-line`, `white`, `cloud`, `freezes`, `settled` and what the air came to be. It takes 1 to 60 ms for a body. `--why p3.warmth` works without it.
 - **`water` follows the climate** with this option, where there is one: what thaws at some time of the year may be liquid. Without it the word goes by the light alone, as air and sea do in any case. `--why` says which of them decided.
 - **`albedo` and `balance` stay the guess** without a climate, since air and water are worked out from them first. The light that the climate sends back is `climate-albedo`.
 - **Most bodies with air get no climate yet,** and the reason stands under `none`. Of 527 planets in 1,500 systems where water may be liquid, 337 always turn one side to their star and 159 have more than 2 bar.
@@ -74,7 +73,7 @@ No number was tuned to these four, but they were known when the rule was chosen.
 
 ## How it works
 
-- [stars.cpp](stars.cpp) says what a star system brings along: its kinds, units and columns, and what may contradict itself. [tools/graph](../graph/README.md) does the rest and knows no star.
+- [stars.cpp](stars.cpp) says what a star system brings along: its kinds, units and columns, and what may contradict itself. [latentverse](https://github.com/splativerse/latentverse) does the rest and knows no star.
 - [rules.cpp](rules.cpp) holds one table. A row is a property: name, unit, which bodies have it, the odds or relation with its source, and the formula. No property has code elsewhere.
 - A formula asks for what it needs. Nobody writes down an order, and a circle is an error.
 - Dice are a function of the seed of the body and the name of the property, so a new property moves no old value.
@@ -82,7 +81,7 @@ No number was tuned to these four, but they were known when the rule was chosen.
 - The heaviest candidate is settled first. A lighter one needs room beside it and enough matter left within its reach, or the answer is none. Matter lies in rings, so a heavy planet empties its surroundings and not the far side. Nothing is rolled twice. A body whose weight or path is stated goes before all others.
 - Values are rounded to six digits when they are settled, and what follows reads the rounded ones. So the file holds all there is to know.
 
-[form.cpp](../graph/form.cpp) is the only file that knows how the data is written and read.
+[form.cpp](https://github.com/splativerse/latentverse/blob/main/form.cpp) is the only file that knows how the data is written and read.
 
 ## What it leaves out
 

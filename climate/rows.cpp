@@ -63,7 +63,7 @@ void addClimate(Module& to, Kinds kinds) {
     using climate::Climate;
     const auto add = [&](const char* name, const char* unit, const char* origin, std::function<Value(Ask&)> work) { to.rules.push_back({name, unit, kinds, origin, std::move(work), {}, "climate"}); };
     add("start", "", "odds: warm or white, evenly, a free choice. For the same light and air both may last. Where carbon dioxide follows the warmth it does not matter", [](Ask& a) { return a.dice() < .5 ? "warm" : "white"; });
-    add("settled", "", "do the years repeat: light by latitude and season in balance with warmth, ice and air (tools/climate)", workedOut);
+    add("settled", "", "do the years repeat: light by latitude and season in balance with warmth, ice and air (climate)", workedOut);
     add("warmth", "K", "of the ground at the height of the sea, the mean of ball and year", from([](const Climate& c) { return c.warmth; }));
     add("latitudes", "K", "the same for 19 latitudes, each 10 degrees from the south pole to the north", from([](const Climate& c) { return list(c.latitudes); }));
     add("snow-line", "m", "above it snow outlasts the year, for the same latitudes. null if that is over 12 km", from([](const Climate& c) { return list(c.snowLine); }));

@@ -7,7 +7,7 @@
 // Works at sea level first, then lifts the result to any height.
 //
 // No dice and no memory: the same causes give the same answer in any order of asking. climateOf() at the end is
-// the short way in, for a body whose causes stand in the units of tools/system.
+// the short way in, for a body whose causes stand in the units of system.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -263,7 +263,7 @@ private:
     }
 };
 
-// ---- The short way in. Names and units are those of tools/system
+// ---- The short way in. Names and units are those of system
 struct Body {
     double light = 1;              // a year's mean, the Earth gets 1
     double eccentricity = 0, tilt = 0; // the tilt in degrees

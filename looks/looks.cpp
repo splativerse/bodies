@@ -37,7 +37,7 @@ looks::Sun looks::sun(double kelvin, double light) {
     return {r / most, g / most, b / most, light * most};
 }
 
-// The same causes as in tools/climate/rows.cpp, read from what the generator printed.
+// The same causes as in ../climate/rows.cpp, read from what the generator printed.
 QString looks::snow(const QJsonArray& bodies, const QString& id) {
     const auto body = find(bodies, id), round = around(body, bodies);
     if (!value(body, "warmth").isDouble()) return {};
@@ -83,7 +83,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // The sun of that scene is the Sun at the Earth, low and a little warm.
     static const QRegularExpression form(R"(\(sun \(azimuth (\S+)\) \(elevation (\S+)\) \(color (\S+) (\S+) (\S+)\) \(intensity (\S+)\) \(ambient (\S+)\) \(radius (\S+)\) \(haze (\S+)\)\))");
     const auto m = form.match(text);
-    if (!m.hasMatch()) return {{}, {}, {}, {}, "The sun in continents.scene is written in another way than tools/looks knows."};
+    if (!m.hasMatch()) return {{}, {}, {}, {}, "The sun in continents.scene is written in another way than looks knows."};
     const auto today = [&](int i) { return m.captured(i).toDouble(); };
 
     const auto seen = sun(kelvin, light);

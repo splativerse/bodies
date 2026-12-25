@@ -1,22 +1,21 @@
 # Climate and ice from their causes
 
-`climate.h` works out how warm a planet or moon is at each latitude and month, and where something lies frozen. It starts from the light of the star, the orbit, the tilt, the length of the day, the gravity, the air and the share of sea. No height of snow is given anywhere. It is a trial, apart from Ray: nothing in Ray uses it.
+`climate.h` works out how warm a planet or moon is at each latitude and month, and where something lies frozen. It starts from the light of the star, the orbit, the tilt, the length of the day, the gravity, the air and the share of sea. No height of snow is given anywhere.
 
 ```sh
-cmake -S tools/climate -B build-climate && cmake --build build-climate && ctest --test-dir build-climate
-./build-climate/climate                      # the Earth
-./build-climate/climate tilt=60              # warmer at the poles than at the equator
-./build-climate/climate distance=1.15        # white
-./build-climate/climate distance=1.15 volcanoes=1   # green again: carbon dioxide gathers until it is warm enough
+./build/bin/climate                      # the Earth
+./build/bin/climate tilt=60              # warmer at the poles than at the equator
+./build/bin/climate distance=1.15        # white
+./build/bin/climate distance=1.15 volcanoes=1   # green again: carbon dioxide gathers until it is warm enough
 ```
 
-[rows.cpp](rows.cpp) adds it to the star systems of [tools/system](../system/README.md), as rows that are worked out when somebody asks. The header itself knows nothing of them.
+[rows.cpp](rows.cpp) adds it to the star systems of [system](../system/README.md), as rows that are worked out when somebody asks. The header itself knows nothing of them.
 
 One header without libraries, C++17. It rolls no dice and keeps no memory, so the answers do not depend on the order of asking.
 
 ## What goes in and what comes out
 
-`climateOf(body)` is the short way in. Names and units are those of [tools/system](../system/README.md).
+`climateOf(body)` is the short way in. Names and units are those of [system](../system/README.md).
 
 | In | Unit |
 | --- | --- |

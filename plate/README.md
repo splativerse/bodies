@@ -3,16 +3,15 @@
 `plate` draws one body of a star system as a small picture, nearly full, from the data that [`system`](../system/README.md) prints. It uses the processor alone and takes about a quarter of a second, so a window can start one for each body and let the pictures fill in.
 
 ```sh
-cmake -S tools/plate -B build-plate && cmake --build build-plate
-./build-system/system 190 | ./build-plate/plate p4 > p4.png        # 192 pixels
-./build-system/system 190 | ./build-plate/plate p4.m1 96 > m1.png  # any size from 8 to 2048
+./build/bin/system 190 | ./build/bin/plate p4 > p4.png        # 192 pixels
+./build/bin/system 190 | ./build/bin/plate p4.m1 96 > m1.png  # any size from 8 to 2048
 ```
 
 `--fill FOLDER BODY...` draws many at once, in the order given. Each file gets its name `FOLDER/BODY.png` when it is whole, and the program prints the name of the body then, so a window can fill in its pictures one by one.
 
 Without a name it draws the last body it reads. The background is transparent. The ball fills 92 % of the width at its equator, whatever its true size. The tilt leans to the right, and the light comes from the upper left.
 
-`ctest --test-dir build-plate` checks that the same data gives the same picture, and that kinds of bodies differ as they should.
+`ctest --test-dir build -R plate` checks that the same data gives the same picture, and that kinds of bodies differ as they should.
 
 ## What a look rests on
 

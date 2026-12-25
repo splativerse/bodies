@@ -1,5 +1,5 @@
-// The rules that a generated system keeps, beside those of tools/graph/checks.h. test [HOW MANY SYSTEMS] [folder of the files]
-#include "../graph/checks.h"
+// The rules that a generated system keeps, beside those of checks.h in latentverse. test [HOW MANY SYSTEMS] [folder of the files]
+#include "checks.h"
 #include "stars.h"
 #include <cmath>
 #include <fstream>

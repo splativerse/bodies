@@ -1,6 +1,6 @@
-// Star systems as a module of tools/graph: a star, its planets, their moons and rings.
+// Star systems as a module of latentverse: a star, its planets, their moons and rings.
 #pragma once
-#include "../graph/graph.h"
+#include "graph.h"
 
 namespace stars {
 
@@ -10,6 +10,6 @@ namespace named {
 constexpr const char *leastMass = "least-mass", *view = "view", *transits = "transits", *foundPull = "found-pull", *foundPeriod = "found-period", *fits = "fits";
 }
 std::vector<graph::Rule> rules(); // rules.cpp
-const graph::Module& systems();    // stars.cpp, with the climate of tools/climate
+const graph::Module& systems();    // stars.cpp, with the climate of ../climate
 
 } // namespace stars
