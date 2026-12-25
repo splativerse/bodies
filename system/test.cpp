@@ -412,7 +412,7 @@ int main(int count, char** given) try {
         wrong("p1.ice=1.5", "at most 1"), wrong("p1.mass=banana", "wants a number, in earth, and not banana"), wrong("p1.mass=nan", "cannot be nan"), wrong("p1.mass=inf", "cannot be inf"), wrong("p1.tilt=200", "at most 180");
         Read r; for (const char* s : {"p1.mass=.1", "star.metals=-1", "p1.room=none", "p1.pressure=0", "p1.air=none", "p1.tilt=177.4", "star.age=0"}) state(r, s);
         try { fromLines("{\"id\":\"p1\",\"tilt\":3}\n{\"id\":\"p2\",\"orbit\":-1}"); check(false, "a file with a negative orbit is taken"); } catch (const std::exception& e) { check(std::string(e.what()).find("line 2, orbit: orbit cannot be -1") == 0, e.what()); }
-        for (const auto& [name, range] : systems().ranges) check(std::any_of(systems().rules.begin(), systems().rules.end(), [&](const Rule& rule) { return rule.name == name; }), "a range for " + name + ", which nothing has");
+        for (const auto& range : systems().ranges) check(std::any_of(systems().rules.begin(), systems().rules.end(), [&](const Rule& rule) { return rule.name == range.first; }), "a range for " + range.first + ", which nothing has");
     }
     circle(systems()), refuses(), fromLists(), leastMasses(many), limits(std::max(1l, many / 10));
     check(gone > 0 && stayed > 0, "no planet gave way to a list, or all did");

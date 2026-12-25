@@ -3,8 +3,8 @@
 `looks` reads the bodies as `system` prints them and says what Ray needs to show some of them. It is the only place that knows both sides. Ray gets a sun with a color, a strength and a size, and never a word about stars or orbits.
 
 ```sh
-./build/bin/system 190 --with climate | ./build/bin/looks p12 p6 --scenes ../ray/scenes
-./build/bin/system 190 --with climate | ./build/bin/looks --quick --scenes ../ray/scenes   # all bodies: can one go there?
+./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/looks p12 p6 --scenes ../ray/scenes
+./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/looks --quick --scenes ../ray/scenes   # all bodies: can one go there?
 ```
 
 It prints one JSON object on a line for each body that was asked about, in that order, or for all of them:
