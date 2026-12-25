@@ -53,6 +53,13 @@ QString looks::snow(const QJsonArray& bodies, const QString& id) {
     return all.outside.empty() ? QString::fromStdString(climate::snowTable(all)) : QString();
 }
 
+QStringList looks::places(const QString& text) {
+    static const QRegularExpression form(R"re(^\s*\(viewpoint\s+([^\s()"]+))re", QRegularExpression::MultilineOption);
+    QStringList names;
+    for (auto all = form.globalMatch(text); all.hasNext();) names << all.next().captured(1);
+    return names << "home";
+}
+
 looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QString& scenes, bool withSnow) {
     const auto body = find(bodies, id);
     if (body.isEmpty()) return {{}, {}, {}, {}, "There is no " + id + "."};

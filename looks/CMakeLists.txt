@@ -1,6 +1,8 @@
 add_library(looks_of_bodies STATIC looks.cpp)
 target_include_directories(looks_of_bodies PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(looks_of_bodies PUBLIC Qt6::Core)
+add_executable(looks main.cpp)
+target_link_libraries(looks PRIVATE looks_of_bodies)
 add_executable(looks_test test.cpp)
 target_link_libraries(looks_test PRIVATE looks_of_bodies)
 
@@ -8,3 +10,7 @@ add_test(NAME looks-system COMMAND sh -c "$<TARGET_FILE:system> - --with climate
 set_tests_properties(looks-system PROPERTIES FIXTURES_SETUP kept)
 add_test(NAME looks COMMAND looks_test ${CMAKE_CURRENT_SOURCE_DIR}/scenes kept.jsonl)
 set_tests_properties(looks PROPERTIES FIXTURES_REQUIRED kept)
+if(Python3_FOUND)
+    add_test(NAME looks-program COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test.py $<TARGET_FILE:looks> ${CMAKE_CURRENT_SOURCE_DIR}/scenes kept.jsonl)
+    set_tests_properties(looks-program PROPERTIES FIXTURES_REQUIRED kept)
+endif()

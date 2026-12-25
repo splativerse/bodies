@@ -17,6 +17,8 @@ struct Scene {
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, bool snow = true);
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.
 QString snow(const QJsonArray& bodies, const QString& id);
+// The names of the places in a scene file, and "home", where it starts.
+QStringList places(const QString& text);
 constexpr const char* snowFile = "body.snow";
 
 struct Sun { double red, green, blue, strength; }; // against the light of the Sun at the Earth
