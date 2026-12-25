@@ -11,7 +11,7 @@ It prints one JSON object on a line for each body that was asked about, in that 
 
 ```json
 {"id":"p12","ground":"continents","places":["coast","orbit","home"],"scene":"(planet ...)","files":{"body.snow":"..."},"said":["..."]}
-{"id":"p4","refused":"p4 has no ground to stand on, only gas."}
+{"id":"p4","refused":"p4 is a giant. Ray draws only bodies with ground."}
 ```
 
 - **`scene`** is the text of a scene file, and **`files`** holds what has to stand beside it, by name. Whoever starts Ray writes them into one folder.

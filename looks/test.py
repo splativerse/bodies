@@ -17,7 +17,7 @@ one, giant, none = looks("--scenes", SCENES, "p12", "p4", "p99")
 assert one["id"] == "p12" and one["places"] == ["coast", "orbit", "home"] and "(viewpoint coast" in one["scene"]
 assert "(snow \"body.snow\")" in one["scene"] and one["files"]["body.snow"].count("\n") == 22, one["files"]
 assert any("stands in for p12" in said for said in one["said"])
-assert giant == {"id": "p4", "refused": "p4 has no ground to stand on, only gas."} and "no p99" in none["refused"]
+assert giant == {"id": "p4", "refused": "p4 is a giant. Ray draws only bodies with ground."} and "no p99" in none["refused"]
 
 ids = [json.loads(line)["id"] for line in KEPT.splitlines() if '"id"' in line]
 every = looks("--scenes", SCENES, "--quick")
