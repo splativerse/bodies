@@ -12,6 +12,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 ./build/bin/climate tilt=60           # an Earth that lies on its side
 ./build/bin/system - < system/kept-190.jsonl | ./build/bin/plate p4 > p4.png
 ./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/looks p12 --scenes ../ray/scenes
+./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/regions p12
 ```
 
 | Folder | What it is |
@@ -20,10 +21,11 @@ cmake -B build && cmake --build build && ctest --test-dir build
 | [climate](climate/README.md) | Warmth, ice and snow of a body from their causes |
 | [plate](plate/README.md) | A small picture of any body |
 | [looks](looks/README.md) | What the engine gets to know of a body. Only this folder knows both sides |
+| [regions](regions/README.md) | Climates, coasts and snow of a body as lines, for whoever draws a globe or a map |
 
 ## What it needs
 
-CMake 3.16, a compiler for C++17, and Python 3 for some of the tests. `looks` also needs Qt 6 (Core), and is left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
+CMake 3.16, a compiler for C++17, and Python 3 for some of the tests. `looks` and `regions` also need Qt 6 (Core), and `regions` a compiler for C++20. They are left out without Qt. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
 
 ## License
 
