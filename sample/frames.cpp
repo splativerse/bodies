@@ -11,8 +11,7 @@ namespace {
 constexpr double earth = 6371000., au = 149597870700., degree = pi / 180;
 constexpr auto bodies = Star | Planet | Moon;
 
-graph::Module withScenes() {
-    auto m = stars::systems();
+void addScenes(graph::Module& m) {
     m.attach({Scene, "scene"}, bodies | Scene);
     const auto hidden = [](Graph&, Entry&) { return false; };
     // The system's presence and sibling order columns also apply to named children.
@@ -30,6 +29,16 @@ graph::Module withScenes() {
     m.check = [checkBody](Graph& g, Entry& e, auto& out) {
         if (e.kind != Scene) checkBody(g, e, out);
     };
+}
+
+graph::Module withScenes() {
+    auto m = stars::systems();
+    m.program = "sample";
+    using R = graph::Requirement;
+    m.extend("bodies.scenes", {
+        {R::Node, "star"}, {R::Edge, "star", "planet"}, {R::Edge, "planet", "moon"},
+        {R::Property, "planet", "radius", "earth"}, {R::Property, "moon", "radius", "earth"}
+    }, addScenes);
     return m;
 }
 

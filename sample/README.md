@@ -59,3 +59,13 @@ Bodies owns the physical model and the transformation to surface coordinates.
 Consumers should ask for a frame, surface normal and effective acceleration separately.
 A local tangent plane can describe a spherical, oblate or irregular body. The prototype implements the sphere only.
 The adapter to Ray can convert the answer to local geometry, materials and lights without exporting a planetary model to the renderer.
+
+## Inspect the live contract
+
+```sh
+build/bin/system --schema
+build/bin/sample --schema
+build/bin/system - --inspect p4.m1.gravity < system/kept-190.jsonl
+```
+
+The first command describes the ordinary star system. The second includes the scene extension, its prerequisites and the point providers. The last one shows the specific facts read to evaluate the moon's gravity. These exports come from Latentverse and require no schema generation step.

@@ -75,3 +75,11 @@ query("jupiter.r1", "star", data=(here.parent / "system/sun.jsonl").read_text(),
 assert math.isclose(value(query("p12", "p12", xyz=(0, 1e200, 0)), "p12", "distance"), 1e200)
 query("star", "p12", xyz=(1.7e308, 1.7e308, 1.7e308), error="numeric range")
 query("p9", "star", data='{"id":"star","seed":190}\n{"id":"p9","kind":"scene","parent":"p4","asset":"showcase/basic","x":1,"y":2,"z":3}', error="reserved generated id")
+
+schema = json.loads(subprocess.check_output([sample, "--schema"]))
+assert schema["module"] == "sample" and "scene" in schema["kinds"]
+assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in ("height", "offset", "gravity", "distance")}
+assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
+assert all(not p["footprints"] for p in schema["providers"])
+assert schema["extensions"][0]["name"] == "bodies.scenes"
+assert any(r["type"] == "edge" and r["kind"] == "planet" and r["name"] == "moon" for r in schema["extensions"][0]["requires"])

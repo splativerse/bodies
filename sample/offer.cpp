@@ -19,7 +19,7 @@ static void dust(Module& m) {
 
 int main() {
     auto module = frames::world();
-    dust(module);
+    module.extend("test.dust", {{Requirement::Property, "star", "age", "Gyr"}}, dust);
     int appeared = 0;
     for (uint64_t seed = 1; seed <= 16; ++seed) {
         const auto young = fromLines(module, R"({"id":"star","age":0.1})");

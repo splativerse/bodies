@@ -33,16 +33,20 @@ QJsonObject answer(const graph::Value& v, const std::string& unit) {
 }
 
 int main(int argc, char** argv) try {
+    const auto& module = frames::world();
+    graph::Providers providers;
+    frames::registerProviders(providers);
+    if (argc == 2 && std::string(argv[1]) == "--schema") {
+        std::cout << graph::schemaOf(module, &providers);
+        return 0;
+    }
     if (argc < 8) {
-        std::cerr << "Usage: sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl\n";
+        std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl\n";
         return 2;
     }
-    const auto& module = frames::world();
     auto data = graph::fromLines(module, {std::istreambuf_iterator<char>(std::cin), {}});
     graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
     frames::validate(world, argv[1]);
-    graph::Providers providers;
-    frames::registerProviders(providers);
     graph::Sample sample(world, providers, {argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])});
     QJsonArray entries;
     for (int i = 7; i < argc; ++i) {
