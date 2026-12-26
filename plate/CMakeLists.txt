@@ -1,0 +1,5 @@
+add_executable(plate plate.cpp)
+target_compile_options(plate PRIVATE -Wall -Wextra)
+if(BODIES_TESTS AND Python3_FOUND)
+    add_test(NAME plate COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test.py $<TARGET_FILE:plate>)
+endif()

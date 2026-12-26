@@ -1,0 +1,7 @@
+add_executable(climate main.cpp)
+target_compile_options(climate PRIVATE -Wall -Wextra)
+if(BODIES_TESTS)
+    add_executable(climate_test test.cpp)
+    target_compile_options(climate_test PRIVATE -Wall -Wextra)
+    add_test(NAME climate COMMAND climate_test)
+endif()

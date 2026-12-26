@@ -1,0 +1,12 @@
+add_executable(regions regions.cpp)
+target_compile_features(regions PRIVATE cxx_std_20)
+target_compile_definitions(regions PRIVATE REGIONS_HEIGHTS="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(regions PRIVATE Qt6::Core)
+
+if(NOT BODIES_TESTS)
+    return()
+endif()
+add_executable(regions_test test.cpp)
+target_compile_features(regions_test PRIVATE cxx_std_20)
+target_link_libraries(regions_test PRIVATE Qt6::Core)
+add_test(NAME regions COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/test.sh $<TARGET_FILE:system> $<TARGET_FILE:regions> $<TARGET_FILE:regions_test> ${CMAKE_CURRENT_SOURCE_DIR}/../system)

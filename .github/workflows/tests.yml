@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.compiler }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {compiler: GCC, command: g++}
+          - {compiler: Clang, command: clang++}
+    env:
+      CXX: ${{ matrix.command }}
+      CXXFLAGS: -Werror
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Qt, a compiler and CMake
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends cmake qt6-base-dev python3 ${{ matrix.compiler == 'GCC' && 'g++' || 'clang' }}
+      - run: cmake -B build
+      - run: cmake --build build --parallel
+      # CMake leaves tests out when it misses a tool, and says little about it.
+      - name: Check that no test is missing
+        run: |
+          ctest --test-dir build -N > tests.txt
+          for name in climate system plate neighborhood looks looks-program regions; do
+            grep -q ": $name\$" tests.txt || { echo "::error::CMake left out the test $name"; exit 1; }
+          done
+      - run: ctest --test-dir build --parallel 4 --output-on-failure --no-tests=error
