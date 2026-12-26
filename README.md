@@ -19,13 +19,14 @@ cmake -B build && cmake --build build && ctest --test-dir build
 | --- | --- |
 | [system](system/README.md) | Star systems from a seed or a file, as a module of latentverse |
 | [climate](climate/README.md) | Warmth, ice and snow of a body from their causes |
+| [neighborhood](neighborhood/README.md) | Made-up stars around a star, for its sky |
 | [plate](plate/README.md) | A small picture of any body |
 | [looks](looks/README.md) | What the engine gets to know of a body. Only this folder knows both sides |
 | [regions](regions/README.md) | Climates, coasts and snow of a body as lines, for whoever draws a globe or a map |
 
 ## What it needs
 
-CMake 3.16, a compiler for C++17, and Python 3 for some of the tests. `looks` and `regions` also need Qt 6 (Core), and `regions` a compiler for C++20. They are left out without Qt. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
+CMake 3.16, a compiler for C++20, and Python 3 for some of the tests. `looks` and `regions` also need Qt 6 (Core), and are left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
 
 ## License
 

@@ -2,6 +2,7 @@
 // the edge of the snow that lasts, as lines of longitude and latitude. README.md has the form.
 #include "../climate/printed.h"
 #include "../climate/table.h"
+#include "../looks/ground.h"
 #include "lines.h"
 #include <QFile>
 #include <QJsonDocument>
@@ -21,6 +22,14 @@ double latitudeOf(int j) { return (j + .5) * 180 / high - 90; } // of the middle
 // The ground of Ray's own planet, from a file that the program tools/heights of Ray writes: for each cell, row by row
 // from the south pole and from 180 degrees west, the meters above the sea, or that the sea is there.
 constexpr int16_t wet = -32768;
+// There is one for some shares of sea, in percent, and that without a sea is another planet. 71 is the usual one.
+constexpr int made[] = {0, 5, 10, 20, 30, 40, 50, 60, 71, 80, 90, 95};
+QString fileFor(int percent, int& shown) {
+    shown = made[1];
+    for (const int one : made)
+        if (percent > 0 ? one > 0 && std::abs(one - percent) < std::abs(shown - percent) : one == 0) shown = one;
+    return QStringLiteral(REGIONS_HEIGHTS "/ground-%1.heights").arg(shown, 2, 10, QChar('0'));
+}
 std::vector<int16_t> groundFrom(const QString& name) {
     const auto wrong = [&](const QString& what) { throw std::runtime_error((name + ": " + what).toStdString()); };
     QFile file(name);
@@ -88,7 +97,7 @@ double rounded(double x) { return std::round(x * 100) / 100; }
 
 int run(int count, char** argument) {
     QString id;
-    QString file = QStringLiteral(REGIONS_HEIGHTS);
+    QString file;
     for (int i = 1; i < count; ++i) {
         const std::string word = argument[i];
         if (word == "--heights" && i + 1 < count) file = QString::fromLocal8Bit(argument[++i]);
@@ -124,6 +133,11 @@ int run(int count, char** argument) {
         if (!c.note.empty()) reasons << "On the climate: " + QString::fromStdString(c.note) + ".";
     }
 
+    // The same question that decides what Ray draws.
+    const auto stands = looks::groundOf(body);
+    const int drawn = stands == looks::Ground::Sea || stands == looks::Ground::Frozen ? looks::seaPercent(body) : 0;
+    int shown = drawn;
+    if (file.isEmpty()) file = fileFor(drawn, shown);
     const auto height = groundFrom(file);
     regions::Labels places{wide, high, std::vector<int>(size_t(wide) * high)}, snow = places;
     for (int j = 0; j < high; ++j) {
@@ -160,11 +174,18 @@ int run(int count, char** argument) {
         if (kind != Sea) one["warmth"] = words[kind].warmth;
         classes << one;
     }
-    const auto percent = [](double x) { return QString::number(100 * x, 'f', x < .01 && x > 0 ? 1 : 0) + " %"; };
-    says << "Heights and coasts: Ray's own planet, " + percent(shares[Sea]) + " sea.";
-    const auto own = climate::printedValue(body, "sea");
-    if (known) says << "Warmth: the climate of " + id + (own.isDouble() ? ", which has " + percent(own.toDouble()) + " sea." : ".") << "No rain is known.";
+    // The coasts are those of the nearest share of sea for which there is a file, so they can differ a little from Ray's.
+    if (!drawn) says << "Heights: Ray's own planet, without a sea.";
+    else if (drawn == shown) says << QString("Heights and coasts: Ray's own planet, %1 % sea.").arg(shown);
+    else says << QString("Heights and coasts: Ray's own planet with %1 % sea. Ray draws %2 %.").arg(shown).arg(drawn), reasons << QString("There are maps for some shares of sea only, and that of %1 % is the nearest. Ray's coasts lie a little beside these.").arg(shown);
+    if (stands == looks::Ground::Frozen) says << "The sea is frozen.";
+    if (known) says << "Warmth: the climate of " + id + "." << "No rain is known.";
     else says << "No climate is known: " + QString::fromStdString(c.outside) + ".";
+    // Over a year a pole and the equator get the same light at a tilt of 54 degrees. 102 is as 78, with north below.
+    if (const double tilt = climate::printedValue(body, "tilt").toDouble(); known && std::min(tilt, 180 - tilt) > 54) {
+        says << "Tilt " + QString::number(tilt, 'f', 0) + ": over the year the poles get more light than the equator.";
+        reasons << "The axis leans by " + QString::number(tilt, 'f', 0) + " degrees" + (tilt > 90 ? ", which counts as " + QString::number(180 - tilt, 'f', 0) : QString()) + ". From about 54 on, the poles get more light over the year than the equator.";
+    }
     out["reasons"] = reasons;
     out["classes"] = classes;
     return print();

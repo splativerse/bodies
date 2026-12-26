@@ -1,6 +1,6 @@
 add_executable(regions regions.cpp)
 target_compile_features(regions PRIVATE cxx_std_20)
-target_compile_definitions(regions PRIVATE REGIONS_HEIGHTS="${CMAKE_CURRENT_SOURCE_DIR}/ground.heights")
+target_compile_definitions(regions PRIVATE REGIONS_HEIGHTS="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(regions PRIVATE Qt6::Core)
 
 if(NOT BODIES_TESTS)

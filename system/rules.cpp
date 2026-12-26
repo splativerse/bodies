@@ -4,7 +4,10 @@
 // Dice are for causes. The rest follows, and where the causes leave no room the
 // answer is none. A name has one unit for all bodies, so a file can be sorted.
 #include "stars.h"
+#include "glow.h"
+#include "places.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -80,16 +83,9 @@ double smooth(double from, double to, double x) { const double t = std::clamp((x
 double burning(double m) { return m < .43 ? .23 * std::pow(m, 2.3) : m < 2 ? std::pow(m, 4) : 1.4 * std::pow(m, 3.5); }
 // The color of a glowing body as a screen shows it, the strongest part at full.
 std::string glowing(double kelvin) {
-    const double t = std::clamp(kelvin, 1667., 25000.), a = 1e3 / t, x = t < 4000 ? -.2661239 * a * a * a - .2343589 * a * a + .8776956 * a + .179910 : -3.0258469 * a * a * a + 2.1070379 * a * a + .2226347 * a + .240390;
-    const double y = t < 2222 ? -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - .20219683
-                   : t < 4000 ? -.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - .16748867
-                              : 3.0817580 * x * x * x - 5.87338670 * x * x + 3.75112997 * x - .37001483;
-    const double X = x / y, Z = (1 - x - y) / y;
-    double c[3] = {3.2406 * X - 1.5372 - .4986 * Z, -.9689 * X + 1.8758 + .0415 * Z, .0557 * X - .2040 + 1.0570 * Z};
-    const double most = std::max({c[0], c[1], c[2]});
     std::string out = "#";
-    for (double v : c) {
-        v = std::max(0., v / most), v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - .055;
+    for (double v : glow(kelvin)) {
+        v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - .055;
         const int n = int(std::lround(255 * v));
         out += "0123456789abcdef"[n / 16], out += "0123456789abcdef"[n % 16];
     }
@@ -226,6 +222,8 @@ class Rings {
     }
     // What is left within reach, and its taking.
     double within(double orbit) const { double sum = 0; for (int k = 0; k < count; ++k) sum += left[k] * covered(k, orbit); return sum; }
+    // The same between two distances.
+    double between(double from, double to) const { double sum = 0; for (int k = 0; k < count; ++k) sum += left[k] * inside(k, from, to); return sum; }
     void take(double orbit, double mass) {
         const double all = within(orbit), part = all > 0 ? std::min(1., mass / all) : 0;
         for (int k = 0; k < count; ++k) left[k] *= 1 - part * covered(k, orbit);
@@ -235,8 +233,9 @@ class Rings {
     const Step& step;
     double inner, outer, left[count];
     // The share of a ring that lies within reach, so that no ring counts by a hair.
-    double covered(int k, double orbit) const {
-        const double wide = std::log(outer / inner) / count, from = std::log(orbit / step.inward / inner) / wide - k, to = std::log(orbit * step.outward / inner) / wide - k;
+    double covered(int k, double orbit) const { return inside(k, orbit / step.inward, orbit * step.outward); }
+    double inside(int k, double low, double high) const {
+        const double wide = std::log(outer / inner) / count, from = std::log(low / inner) / wide - k, to = std::log(high / inner) / wide - k;
         return std::max(0., std::min(to, 1.) - std::max(from, 0.));
     }
 };
@@ -276,6 +275,65 @@ double ringMatter(Ask& a) { return 1 / (a("ice") / .92 + (1 - a("ice")) / 3); } 
 double pieceOf(Ask& a) { return (a("largest") - a("smallest")) / std::log(a("largest") / a("smallest")); }
 double ringLoad(Ask& a) { return a("mass") * earthMass / (pi * (std::pow(a("outer") * 1000, 2) - std::pow(a("inner") * 1000, 2))); } // kg for each square meter
 
+// ---- Belts
+// Bodies that never grew together. At most two lie around a star: one beyond the last planet, and
+// one in a gap between two. Both are bounded by what the planets beside them sweep clean.
+constexpr double giantMass = 50, narrowest = 1.2, missing = 10, broadest = 4; // Earths, and outer over inner edge: of any belt, of a gap that no giant explains, and of what lasts in it
+// Four times as far in, bodies meet some 400 times sooner (Wyatt and others 2007), so of a wider gap only the outer part lasts.
+struct Gap { double inner = 0, outer = 0; std::string beside, none; bool is() const { return none.empty(); } };
+// Around its orbit a planet clears 1.3 (mass / star)^(2/7) of it, where resonances overlap (Wisdom
+// 1980). One as heavy as Neptune clears more: the main belt ends where bodies go round twice for each turn of
+// Jupiter, and the Kuiper belt begins where they go round twice for three turns of Neptune.
+double cleared(Ask& a, const Body& planet, bool outward) {
+    const double orbit = a.of(planet, "orbit"), e = a.of(planet, "eccentricity"), mass = a.of(planet, "mass");
+    const double near = 1.3 * std::pow(mass / a.up("mass"), 2. / 7), heavy = smooth(10, 17, mass);
+    return orbit * (outward ? std::max(1 + e + near, 1 + heavy * (std::pow(1.5, 2. / 3) - 1)) : std::min(1 - e - near, 1 - heavy * (1 - std::pow(2, -2. / 3))));
+}
+Gap lasting(Gap gap) { return gap.inner = std::max(gap.inner, gap.outer / broadest), gap; }
+std::vector<Body*> planetsAround(Ask& a) {
+    std::vector<Body*> out;
+    for (Body* p : a.beside(Planet)) if (a.valueOf(*p, "room").is()) out.push_back(p);
+    return out;
+}
+Gap gapFor(Ask& a) {
+    auto planets = planetsAround(a);
+    if (planets.empty()) return {0, 0, "", "no planet bounds it"};
+    std::sort(planets.begin(), planets.end(), [&](Body* x, Body* y) { return a.of(*x, "orbit") < a.of(*y, "orbit"); });
+    if (a.self().id == "b1") {
+        const Gap last{cleared(a, *planets.back(), true), a.up("outer-edge"), "beyond " + planets.back()->id, ""};
+        return last.outer > narrowest * last.inner ? lasting(last) : Gap{0, 0, "", "the disk ends too close behind " + planets.back()->id};
+    }
+    Gap best{0, 0, "", "no gap between two planets is wide enough"};
+    double most = 0;
+    for (size_t k = 1; k < planets.size(); ++k) {
+        const double inner = cleared(a, *planets[k - 1], true), outer = cleared(a, *planets[k], false);
+        const bool giant = std::max(a.of(*planets[k - 1], "mass"), a.of(*planets[k], "mass")) >= giantMass;
+        // One beside a giant comes first, and then the widest.
+        const double wide = inner > 0 ? outer / inner : 0, counts = wide * (giant ? 1e6 : 1);
+        if (wide > (giant ? narrowest : missing) && counts > most) most = counts, best = {inner, outer, "between " + planets[k - 1]->id + " and " + planets[k]->id, ""};
+    }
+    return best.is() ? lasting(best) : best;
+}
+// The solids between its edges that no planet took.
+double leftIn(Ask& a) {
+    if (a.up("outer-edge") <= a.up("inner-edge")) return 0;
+    Rings rings(a, stepTo(Planet));
+    auto planets = planetsAround(a);
+    std::sort(planets.begin(), planets.end(), [&](Body* x, Body* y) { return a.of(*x, "mass") > a.of(*y, "mass"); });
+    for (Body* p : planets) rings.take(a.of(*p, "orbit"), solidPart(a.of(*p, "mass"), a.of(*p, "hydrogen")));
+    return rings.between(a("inner") * 1000 / au, a("outer") * 1000 / au);
+}
+// Meters across. Of bodies whose number above a size falls with its square, the largest has half of
+// the mass. In the main belt Ceres has a third or so.
+double largestIn(double mass, double ice) { return 2 * std::cbrt(3 * mass / 2 * earthMass / (4 * pi * 1000 / (ice / .92 + (1 - ice) / 3))); }
+// Earths. Bodies in a belt grind each other down, and the more there are the faster, so after some
+// time no more than this is left, however much there was (Wyatt and others 2007, equation 19).
+double groundDown(Ask& a, double largest) {
+    const double middle = a("orbit"), strength = 1e4; // J/kg. A free choice, for bodies of some hundred km
+    return 1.4e-9 * std::pow(middle, 13. / 3) * (a("outer") - a("inner")) * 1000 / au / middle * std::min(2000., largest / 1000) * std::pow(strength, 5. / 6) * std::pow(a("eccentricity"), -5. / 3) *
+           std::pow(a.up("mass") / sunMass, -4. / 3) / (1000 * a.up("age"));
+}
+
 // ---- Air
 // Bar over ice, from the triple point and the heat that turns ice into vapor (NIST).
 double overIce(double kelvin, double triple, double bar, double heat) { return bar * std::exp(-heat / 8.314 * (1 / std::max(kelvin, 5.) - 1 / triple)); }
@@ -299,10 +357,36 @@ double underSea(double depth, double gravity) {
     }
     return .5 * std::erfc(-high / std::sqrt(2.));
 }
+// Shares of red, green and blue light (640, 550 and 440 nm) that the bare ground sends back.
+Value groundColor(Ask& a) {
+    if (a("hydrogen") > 0) return Value::nothing("there is no ground");
+    using Three = std::array<double, 3>; // hues, with a mean of 1
+    static const Three gray{1, 1, 1}, moon{1.15, 1.01, .84}, rust{1.48, 1, .52};
+    const bool air = a.value("air").text == "can stay";
+    const double cold = smooth(.05, .2, a("ice")), whole = std::min(a("albedo"), .35); // more than that is cloud
+    const auto mixed = [&](const Three& hue, double bright) { std::vector<double> out; for (int k = 0; k < 3; ++k) out.push_back(std::min(1., bright * hue[k] * (1 - cold) + whole * gray[k] * cold)); return Value(std::move(out)); };
+    if (cold > .5) return a.say("ice, as gray as the row albedo has it"), mixed(gray, whole);
+    if (!air) return a.say("rock without air, darkened and reddened by the wind of the star, as on the Moon"), mixed(moon, whole);
+    if (a("pressure") > 10 && a.value("water-by-light").text == "boils away") return a.say("dark and gray, as basalt so hot as on Venus"), mixed(gray, .1);
+    if (a("iron") < .01) return a.say("no iron that could rust"), mixed(gray, whole);
+    return a.say("iron in the rock has rusted under the air, as on Mars"), mixed(rust, .68 * whole); // Mars sends back more of the infrared
+}
 bool hasAir(Ask& a) { return a.value("air").text == "can stay"; }
 
 // The year of the planet, also for its moons: light comes from the star.
 double yearOf(Ask& a) { return a.kind() == Moon ? a.up("period") : a("period"); }
+
+// ---- Where it stands, which no data say (places.h)
+places::Path pathOf(Ask& a) {
+    places::Path p;
+    p.size = 1, p.eccentricity = std::clamp(a("eccentricity"), 0., .99), p.lean = a("inclination") * pi / 180;
+    return places::invent(p, a.self().id), p;
+}
+Value madeUp(Ask& a, const places::Vec& v) {
+    a.note(true, "made up from the name, since no data say it");
+    Value out;
+    return out.list = {v[0], v[1], v[2]}, out;
+}
 
 } // namespace
 
@@ -422,6 +506,33 @@ std::vector<Rule> rules() {
             std::sort(out.begin(), out.end());
             return out.empty() ? Value::nothing("no moon pulls there in step") : Value(out); }},
 
+        // ---- A belt: countless bodies that never became a planet, kept as one thing. b1 lies beyond the last planet, b2 between two
+        {"belt-places", "", Star, "one beyond the last planet and one between two. None if somebody says that no candidates are missing", [](Ask& a) { return a.stated("candidates") && a("candidates") < 1 ? 0. : 2.; }, [](System&, Body&) { return false; }},
+        {"room", "", Belt, "beyond the last planet up to the edge of the disk, and in the widest gap beside a giant, which keeps bodies from growing together. Where no giant explains the gap it has to have room for a whole planet that is missing: its outer edge 10 times as far as the inner one, a free choice. "
+                           "Under a millionth of an Earth nothing is listed", [](Ask& a) -> Value {
+            if (a.pinned()) return "yes";
+            if (const Gap gap = gapFor(a); !gap.is()) return Value::nothing(gap.none);
+            if (a("leftover") * a("survives") < 1e-6) return Value::nothing("the planets left nothing there");
+            return a("mass") < 1e-6 ? Value::nothing("it has ground itself to dust") : Value("yes"); }},
+        {"inner", "km", Belt, "what the planet inside of it sweeps clean: 1.3 (mass / star)^(2/7) of its orbit (Wisdom 1980), and for one as heavy as Neptune up to where three of its turns are two there. But no less than a quarter of the outer edge: further in the bodies meet so often that they are gone, a free choice", [](Ask& a) -> Value {
+            const Gap gap = gapFor(a); a.say(gap.beside); return gap.is() ? Value(gap.inner * au / 1000) : Value::nothing(gap.none); }},
+        {"outer", "km", Belt, "the same for the planet outside of it, which sweeps, if it is as heavy as Neptune, up to where one of its turns is two there. Beyond the last planet the edge of the disk", [](Ask& a) -> Value {
+            const Gap gap = gapFor(a); a.say(gap.beside); return gap.is() ? Value(gap.outer * au / 1000) : Value::nothing(gap.none); }},
+        {"orbit", "au", Belt, "its middle, as far from both edges in the logarithm", [](Ask& a) { return std::sqrt(a("inner") * a("outer")) * 1000 / au; }},
+        {"leftover", "earth", Belt, "the solids between its edges that no planet took", leftIn},
+        {"survives", "", Belt, "odds: the share of them that is still there, evenly in its logarithm from .00003 to .003. Most is thrown out early. A free choice", [](Ask& a) { return logEven(a.dice(), 3e-5, 3e-3); }},
+        {"eccentricity", "", Belt, "odds: the mean of its bodies, evenly in its logarithm from .03 to .15. A free choice", [](Ask& a) { return logEven(a.dice(), .03, .15); }},
+        {"inclination", "degree", Belt, "the mean of its bodies: half of the eccentricity, in radians, as meetings share the motion out evenly", [](Ask& a) { return a("eccentricity") / 2 / degree; }},
+        {"cold", "", Belt, "was ice at hand at its middle: 0 inside the frost line, 1 beyond, smooth between .8 and 1.25 of it", [](Ask& a) { return smooth(.8, 1.25, a("orbit") / a.up("frost-line")); }},
+        {"ice", "", Belt, "odds: as for planets, .2 to .6 where ice was at hand, up to .002 elsewhere", [](Ask& a) {
+            const double u = a.dice(), cold = a("cold"); return cold * (.2 + .4 * u) + (1 - cold) * logEven(u, 1e-5, 2e-3); }},
+        {"mass", "earth", Belt, "what survives of the leftover, but no more than is left after its bodies ground each other down for so long (Wyatt and others 2007, equation 19). How much they withstand, 10,000 J/kg, is a free choice", [](Ask& a) {
+            const double was = a("leftover") * a("survives"), end = was > 0 && a("outer") > a("inner") ? groundDown(a, largestIn(was, a("ice"))) : was;
+            a.say(end < was ? "ground down" : "not ground down yet"); return std::min(was, end); }},
+        {"largest", "m", Belt, "of its bodies, from side to side. It has half of the mass, if the number above a size falls with its square", [](Ask& a) { return largestIn(a("mass"), a("ice")); }},
+        {"bodies", "", Belt, "larger than 1 km, if their number falls with the square of the size", [](Ask& a) { return std::floor(std::pow(a("largest") / 1000, 2)); }},
+        {"class", "", Belt, "from what it is made of", [](Ask& a) { return a("ice") > .1 ? "ice and rock" : "rock"; }},
+
         // ---- What follows from mass, radius and place
         {"density", "g/cm3", any, "from mass and radius", [](Ask& a) { return 5.5134 * a("mass") / std::pow(a("radius"), 3); }},
         {"gravity", "m/s2", any, "from mass and radius", [](Ask& a) { return G * a("mass") * earthMass / std::pow(a("radius") * earthRadius, 2); }},
@@ -451,6 +562,7 @@ std::vector<Rule> rules() {
         // ---- Warmth and air, without weather
         {"albedo", "", world, "odds: what it sends back of the light, .3 to .5 with a hull of hydrogen, .4 to .8 with ice outside, else .08 to .35. A climate would work it out", [](Ask& a) {
             const double u = a.dice(); const double cold = smooth(.05, .2, a("ice")); return a("hydrogen") > 0 ? .3 + .2 * u : cold * (.4 + .4 * u) + (1 - cold) * (.08 + .27 * u); }},
+        {"ground-color", "", world, "from ice, iron, air and albedo: the shares of red, green and blue light that bare ground sends back. Without air the hue of soil from the Moon (sample 62231 in Pieters 1999), under air the rust of Mars (Mallama and others 2017), gray for ice, and dark gray where it is as hot as on Venus (Pieters and others 1986)", groundColor},
         {"balance", "K", world, "warmth in balance with the light. Not that of the ground: air keeps more, 34 K on the Earth", [](Ask& a) { return balanceOf(a("light"), a("albedo")); }},
         {"air", "", world, "can it keep one: light under .43 (escape / 5.03)^4, the line through Mars (Zahnle and Catling 2017). Below 30 K even nitrogen lies on the ground", [](Ask& a) {
             if (a("hydrogen") > 0) return "hydrogen";
@@ -501,7 +613,18 @@ std::vector<Rule> rules() {
             if (a("hydrogen") > 0) return Value::nothing("there is no ground");
             const double fades = 2.9 * a("radius") * a("radius"), give = a("gravity") / 9.82 * std::exp(4.57 / 2.9 - a.root("age") / fades) * std::pow(2, bell(a.dice()));
             return give < .001 ? 0. : give; }},
+
+        // ---- Where it stands. Lists of x, y and z: y is up from the plane of reference, the same axes for all bodies
+        {"to-nearest", "", world, "the way from what it goes around to the nearest point of its orbit, of length 1. Made up from the name", [](Ask& a) {
+            auto p = pathOf(a); p.eccentricity = 0; return madeUp(a, p.at(0)); }, {}, "places"},
+        {"ahead", "", world, "the way it goes there, of length 1. Made up from the name", [](Ask& a) {
+            auto p = pathOf(a); p.eccentricity = 0; return madeUp(a, p.at(pi / 2)); }, {}, "places"},
+        {"place", "au", world, "where on its orbit it stands, from the middle of what it goes around. Made up from the name, evenly in time", [](Ask& a) {
+            const auto p = pathOf(a); return madeUp(a, places::operator*(p.body(), a("orbit"))); }, {}, "places"},
+        {"axis", "", world, "around which it turns, toward its north and of length 1: as far from upright on its orbit as the tilt says, and which way is made up from the name", [](Ask& a) {
+            return madeUp(a, places::axisOf(pathOf(a), a("tilt") * pi / 180)); }, {}, "places"},
         {"planets", "", Star, "how many have room", [](Ask& a) { return double(a.count(Planet)); }},
+        {"belts", "", Star, "how many there are", [](Ask& a) { return double(a.count(Belt)); }, [](System& s, Body& b) { return s.get(b, "belts").number > 0; }},
         {"moons", "", Planet, "how many have room", [](Ask& a) { return double(a.count(Moon)); }},
 
         // ---- A word for it, read off at the end

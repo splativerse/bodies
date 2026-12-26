@@ -2,9 +2,10 @@
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-LOOKS, SCENES, KEPT = sys.argv[1], sys.argv[2], Path(sys.argv[3]).read_text()
+LOOKS, SCENES, KEPT, PLATE = sys.argv[1], sys.argv[2], Path(sys.argv[3]).read_text(), sys.argv[4]
 
 
 def looks(*words, given=KEPT, code=0):
@@ -17,14 +18,36 @@ one, giant, none = looks("--scenes", SCENES, "p12", "p4", "p99")
 assert one["id"] == "p12" and one["places"] == ["coast", "orbit", "home"] and "(viewpoint coast" in one["scene"]
 assert "(snow \"body.snow\")" in one["scene"] and one["files"]["body.snow"].count("\n") == 22, one["files"]
 assert any("stands in for p12" in said for said in one["said"])
-assert giant == {"id": "p4", "refused": "p4 is a giant. Ray draws only bodies with ground."} and "no p99" in none["refused"]
+assert giant == {"id": "p4", "refused": "p4 is a giant. This Ray draws only bodies with ground."} and "no p99" in none["refused"]
 
 ids = [json.loads(line)["id"] for line in KEPT.splitlines() if '"id"' in line]
 every = looks("--scenes", SCENES, "--quick")
 assert [e["id"] for e in every] == ids and all("scene" not in e for e in every)
 assert [e["id"] for e in every if "places" in e] == [i for i in ids if i not in ("star", "p4")]
 
+# A Ray that can draw more: another giant from space, stars, a night, and any place on a globe.
+CAN = ("--scenes", SCENES, "--can", "sky,bare,air,toward")
+giant, one = looks(*CAN, "p4", "p12")
+assert giant["places"] == ["orbit"] and "(ground off)" not in giant["scene"] and giant["files"]["sky.lights"], giant["places"]
+assert "night" in one["places"] and "(distant" in one["scene"] and "(far-lights \"sky.lights\")" in one["scene"] and "stand" not in one
+assert looks(*CAN, "--place", "night", "p12")[0]["scene"] != one["scene"], "the night has another hour"
+quick = {e["id"]: e.get("places") for e in looks(*CAN, "--quick")}
+assert quick["p4"] == ["orbit"] and "night" in quick["p12"] and quick["star"] is None
+ground, high = (looks(*CAN, "--at", at, "p12")[0]["stand"] for at in ("31.5,-14", "31.5,-14,orbit"))
+assert (ground["latitude"], ground["longitude"]) == (31.5, -14) and "height" not in ground and high["height"] > 1e5, (ground, high)
+
+# The maps of the bodies in the sky are files, and a second run draws none of them again.
+with tempfile.TemporaryDirectory() as folder:
+    maps = [looks(*CAN, "--plate", PLATE, "--maps", folder, "p4")[0]["scene"]]
+    files = {f: f.stat().st_mtime_ns for f in Path(folder).iterdir()}
+    assert any(f.name.startswith("map-") and str(f) in maps[0] for f in files), files
+    assert all(f.read_bytes()[:4] == b"\x89PNG" for f in files if f.name.startswith("map-"))
+    maps.append(looks(*CAN, "--plate", PLATE, "--maps", folder, "p4")[0]["scene"])
+    assert maps[0] == maps[1] and files == {f: f.stat().st_mtime_ns for f in Path(folder).iterdir()}
+
 assert "--scenes" in looks("p12", code=1)
+assert "wings" in looks("--scenes", SCENES, "--can", "wings", "p12", code=1)
+assert "--at" in looks("--scenes", SCENES, "--at", "95,3", "p12", code=1) and "--maps" in looks("--scenes", SCENES, "--plate", PLATE, "p12", code=1)
 assert "Line 2" in looks("--scenes", SCENES, given='{"id":"a"}\n{"id":\n', code=1)
 assert "Cannot read" in looks("--scenes", "/nowhere", "p12")[0]["refused"]
 print("The program answers for each body that it was asked about.")

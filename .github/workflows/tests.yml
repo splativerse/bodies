@@ -37,7 +37,7 @@ jobs:
       - name: Check that no test is missing
         run: |
           ctest --test-dir build -N > tests.txt
-          for name in climate system plate looks looks-program regions; do
+          for name in climate system plate neighborhood looks looks-program regions; do
             grep -q ": $name\$" tests.txt || { echo "::error::CMake left out the test $name"; exit 1; }
           done
       - run: ctest --test-dir build --parallel 4 --output-on-failure --no-tests=error

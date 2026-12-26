@@ -16,7 +16,7 @@ It reads the bodies as [system](../system/README.md) prints them with their clim
 | `snow` | The edge of the snow that stays all year, on land, between `snow` and `bare` |
 | `poles` | For `coarse` and `fine`, the class at the `south` and at the `north` pole |
 | `classes` | `letters`, `words`, `color` and the `share` of the whole surface, from 0 to 1. The sea is one of them and comes first, the others follow from cold to warm. `warmth` says where a class stands between the coldest at -1 and the warmest at 1, the same for all bodies |
-| `says` | Short sentences for a figure: what stands in for what, and what is not known |
+| `says` | Short sentences for a figure: what stands in for what, what is not known, and why the poles are warm if the axis leans by more than 54 degrees |
 | `reasons` | The same at more length |
 
 `outlines`, `coasts` and `snow` each have a `coarse` and a `fine` set of lines. A line has the class on its `left` and on its `right` as one goes along it with north above, `closed`, and `points` as pairs of degrees east and north. Every border is there once. Lines end where three classes meet and at the date line, and the last point of a closed line is its first. Two points are at most 5 degrees apart, so a globe may join them by straight lines.
@@ -25,7 +25,7 @@ To fill a region, note that a line around a pole is not closed: it runs from one
 
 ## What stands in for what
 
-- **Heights and coasts** are those of Ray's own planet, seed 1 with plates, for every body with ground. They stand in [ground.heights](ground.heights), 96 kB for cells of half a degree in whole meters. The program `tools/heights` of [Ray](https://github.com/aaronsb/ray) has written it, and its README has the form. The file names the commit of Ray that it comes from. `--heights FILE` reads another one.
+- **Heights and coasts** are those of Ray's own planet of seed 1, with the share of sea that Ray draws for this body: `looks::groundOf` and `looks::seaPercent` ([ground.h](../looks/ground.h)) say it to both. Each share gives other continents, and there are files for 0, 5, 10, 20, 30, 40, 50, 60, 71, 80, 90 and 95 % ([ground-71.heights](ground-71.heights) and the others, up to 220 kB for cells of half a degree in whole meters). The nearest one counts, and `says` names both shares if they differ. Then the coasts of the map lie a little beside those of Ray. A body without a sea has no coasts, and stands for another planet, without plates. The program `tools/heights` of [Ray](https://github.com/aaronsb/ray) writes the files, and its README has the form. Each names the commit of Ray that it comes from. `--heights FILE` reads another one.
 - **The climate** is that of the body, by latitude and height, from [climate](../climate/README.md).
 - **The classes** are those of Köppen and Geiger by warmth alone, as if enough rain fell everywhere. The climate has no rain by place, so there are no deserts and steppes, and no dry seasons. `Da` is cold land with a hot summer, where the full rule has `Dfa`, `Dsa` and `Dwa`. All tropical land is `A`. The limits, the words and the colors are the same as in Ray, which has the full rule.
 

@@ -3,10 +3,51 @@
 #include "looks.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
+#include <QSaveFile>
+#include <cmath>
 #include <cstdio>
+
+namespace {
+QByteArray line(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact) + "\n"; }
+bool keep(const QString& path, const QByteArray& data) {
+    QSaveFile to(path);
+    return to.open(QIODevice::WriteOnly) && to.write(data) == data.size() && to.commit();
+}
+
+// The map of a body, or the strip of a ring, that `plate` draws. Its name comes from what is in
+// it, so a scene is another one only if a map is. A second file has that name by what was asked,
+// so the next run need not draw it again.
+QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, const QString& of, int wide) {
+    QByteArray data; // of the body, of what it circles, of its rings and of the star
+    QString around;
+    for (const auto& b : bodies)
+        if (b.toObject()["id"] == of) around = b.toObject()["parent"].toString();
+    for (const auto& v : bodies) {
+        const auto b = v.toObject();
+        if (b["id"] == of || b["kind"] == "star" || (b["kind"] == "ring" && (b["parent"] == of || b["parent"] == around)) || b["id"] == around) data += line(b);
+    }
+    const auto name = [](const QByteArray& of) { return QString::fromLatin1(QCryptographicHash::hash(of, QCryptographicHash::Sha1).toHex().left(12)); };
+    const auto asked = maps.absoluteFilePath("asked-" + name(plate.toUtf8() + data + of.toUtf8() + QByteArray::number(wide)));
+    if (QFile before(asked); before.open(QIODevice::ReadOnly))
+        if (const auto file = QString::fromUtf8(before.readAll()); QFile::exists(file)) return file;
+    QProcess run;
+    run.start(plate, {"--map", of, QString::number(wide)});
+    run.write(data), run.closeWriteChannel();
+    if (!run.waitForFinished(10000)) return run.kill(), run.waitForFinished(), QString();
+    if (run.exitStatus() != QProcess::NormalExit || run.exitCode()) return {}; // an older plate knows no maps, and the body has one color
+    const auto png = run.readAllStandardOutput();
+    const auto file = maps.absoluteFilePath("map-" + name(png) + ".png");
+    if (!QFile::exists(file) && !keep(file, png)) return {};
+    keep(asked, file.toUtf8());
+    return file;
+}
+} // namespace
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -14,40 +55,70 @@ int main(int argc, char** argv) {
     options.setApplicationDescription("Reads the bodies of a system, one JSON object on a line, and prints for each body what Ray needs to show it.");
     options.addHelpOption();
     options.addPositionalArgument("body", "The bodies to look at, by their id. All of them if none is named.", "[body ...]");
-    options.addOptions({{"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."}});
+    options.addOptions({{"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
+                        {"can", "What this Ray can draw, as a list with commas: sky (other bodies and stars), bare (ground of one color, and a frozen sea), air (a planet without air), toward (a sun along the axes of the planet).", "words"},
+                        {"place", "Where somebody wants to go. The hour can depend on it.", "name"},
+                        {"at", "Or any place, in degrees north and east, on the ground or with ,orbit high above it.", "latitude,longitude[,orbit]"},
+                        {"plate", "The program that draws maps of the bodies in the sky. Without it each has one color.", "file"},
+                        {"maps", "The folder for these maps.", "folder"}});
     options.process(app);
     const auto fail = [](const QString& why) { return std::fprintf(stderr, "%s\n", qPrintable(why)), 1; };
     if (!options.isSet("scenes")) return fail("looks needs --scenes, the folder scenes of Ray.");
+    looks::Wish wish;
+    wish.names = options.isSet("quick"), wish.place = options.value("place");
+    for (const auto& word : options.value("can").split(',', Qt::SkipEmptyParts)) {
+        if (word == "sky") wish.sky = true;
+        else if (word == "bare") wish.bare = true;
+        else if (word == "air") wish.air = true;
+        else if (word == "toward") wish.toward = true;
+        else return fail("--can knows sky, bare, air and toward, and not " + word + ".");
+    }
+    if (options.isSet("at")) {
+        const auto parts = options.value("at").split(',');
+        bool north = false, east = false;
+        looks::Wish::At at{parts.value(0).toDouble(&north), parts.value(1).toDouble(&east), parts.size() == 3};
+        if (!north || !east || std::abs(at.latitude) > 90 || std::abs(at.longitude) > 180 || parts.size() > 3 || (at.orbit && parts[2] != "orbit")) return fail("--at takes latitude,longitude in degrees, or latitude,longitude,orbit.");
+        wish.at = at;
+    }
+    if (options.isSet("plate") != options.isSet("maps")) return fail("--plate and --maps go together: the program, and the folder for its maps.");
     QFile input;
     if (!input.open(stdin, QIODevice::ReadOnly)) return fail(input.errorString());
     QJsonArray bodies;
     QStringList all;
     int number = 0;
-    for (const auto& line : input.readAll().split('\n')) {
+    for (const auto& text : input.readAll().split('\n')) {
         ++number;
-        if (line.trimmed().isEmpty()) continue;
+        if (text.trimmed().isEmpty()) continue;
         QJsonParseError wrong;
-        const auto one = QJsonDocument::fromJson(line, &wrong).object();
+        const auto one = QJsonDocument::fromJson(text, &wrong).object();
         if (wrong.error != QJsonParseError::NoError) return fail(QString("Line %1 is no JSON: %2.").arg(number).arg(wrong.errorString()));
         if (!one.contains("id")) continue; // a title or something else about the whole system
         bodies << one, all << one["id"].toString();
     }
-    const bool quick = options.isSet("quick");
+    if (options.isSet("plate")) wish.map = [&](const QString& id, int wide) { return mapOf(options.value("plate"), QDir(options.value("maps")), bodies, id, wide); };
     const auto asked = options.positionalArguments();
     for (const auto& id : asked.isEmpty() ? all : asked) {
-        const auto made = looks::scene(bodies, id, options.value("scenes"), !quick);
+        const auto made = looks::scene(bodies, id, options.value("scenes"), wish);
         QJsonObject out{{"id", id}};
         if (!made.refused.isEmpty()) out["refused"] = made.refused;
         else {
-            out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(looks::places(made.text));
-            if (!quick) {
+            auto places = looks::places(made.text);
+            if (!made.home) places.removeAll("home");
+            out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
+            if (!wish.names) {
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 QJsonObject files;
                 if (!made.snow.isEmpty()) files[looks::snowFile] = made.snow;
+                if (!made.lights.isEmpty()) files[looks::lightsFile] = made.lights;
                 out["files"] = files;
+                if (const auto& s = made.stand) {
+                    QJsonObject stand{{"planet", s->planet}, {"latitude", s->latitude}, {"longitude", s->longitude}, {"heading", s->heading}, {"pitch", s->pitch}};
+                    if (s->height) stand["height"] = *s->height;
+                    out["stand"] = stand;
+                }
             }
         }
-        std::printf("%s\n", QJsonDocument(out).toJson(QJsonDocument::Compact).constData());
+        std::printf("%s", line(out).constData());
     }
     return 0;
 }
