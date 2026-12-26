@@ -23,10 +23,11 @@ cmake -B build && cmake --build build && ctest --test-dir build
 | [plate](plate/README.md) | A small picture of any body |
 | [looks](looks/README.md) | What the engine gets to know of a body. Only this folder knows both sides |
 | [regions](regions/README.md) | Climates, coasts and snow of a body as lines, for whoever draws a globe or a map |
+| [sample](sample/README.md) | Prototype for named scenes on bodies and local observations at one instant |
 
 ## What it needs
 
-CMake 3.16, a compiler for C++20, and Python 3 for some of the tests. `looks` and `regions` also need Qt 6 (Core), and are left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
+CMake 3.16, a compiler for C++20, and Python 3 for some of the tests. `looks`, `regions` and `sample` also need Qt 6 (Core), and are left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
 
 ## License
 

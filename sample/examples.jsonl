@@ -1,0 +1,5 @@
+{"id":"gallery","kind":"scene","parent":"p4.m1","asset":"showcase/basic","latitude":15,"longitude":-30,"height":100}
+{"id":"workshop","kind":"scene","parent":"gallery","generator":"example.workshop","x":12,"y":0,"z":-8}
+{"id":"harbour","kind":"scene","parent":"p12","generator":"example.town","latitude":0,"longitude":0,"height":0}
+{"id":"optics","kind":"scene","parent":"p12","asset":"showcase/teapot","latitude":-10,"longitude":15,"height":10}
+{"id":"studio","kind":"scene","parent":"gallery","asset":"showcase/lighting","x":-25,"y":0,"z":0}

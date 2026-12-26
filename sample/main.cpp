@@ -1,0 +1,68 @@
+#include "frames.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <iostream>
+#include <iterator>
+
+namespace {
+QString text(const std::string& s) { return QString::fromStdString(s); }
+double number(const char* arg) {
+    bool ok;
+    const double n = QString::fromUtf8(arg).toDouble(&ok);
+    if (!ok || !std::isfinite(n)) throw std::invalid_argument("expected a finite number");
+    return n;
+}
+double checked(double x) {
+    if (!std::isfinite(x)) throw std::invalid_argument("result exceeds the numeric range");
+    return x;
+}
+QJsonObject answer(const graph::Value& v, const std::string& unit) {
+    QJsonObject out{{"unit", text(unit)}};
+    if (!v.is()) {
+        out["value"] = QJsonValue::Null;
+        out["none"] = text(v.none);
+    } else if (v.list.empty()) out["value"] = checked(v.number);
+    else {
+        QJsonArray a;
+        for (const auto x : v.list) a.append(checked(x));
+        out["value"] = a;
+    }
+    return out;
+}
+}
+
+int main(int argc, char** argv) try {
+    if (argc < 8) {
+        std::cerr << "Usage: sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl\n";
+        return 2;
+    }
+    const auto& module = frames::world();
+    auto data = graph::fromLines(module, {std::istreambuf_iterator<char>(std::cin), {}});
+    graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
+    frames::validate(world, argv[1]);
+    graph::Providers providers;
+    frames::registerProviders(providers);
+    graph::Sample sample(world, providers, {argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])});
+    QJsonArray entries;
+    for (int i = 7; i < argc; ++i) {
+        frames::validate(world, argv[i]);
+        QJsonObject row{{"id", QString::fromUtf8(argv[i])}};
+        for (auto key : {"bodies.offset", "bodies.distance", "bodies.height", "bodies.gravity"})
+            row[key] = answer(sample.get(argv[i], key), providers.find(key)->unit);
+        entries.append(row);
+    }
+    auto& frame = sample.frame;
+    const auto& p = sample.point;
+    QJsonObject out{{"frame", text(frame.id)}, {"metres", QJsonArray{p.metres[0], p.metres[1], p.metres[2]}},
+                    {"seconds", p.seconds}, {"radius", p.radius}, {"targets", entries}};
+    if (frame.kind == frames::Scene) {
+        out["parent"] = text(frame.parent->id);
+        const auto key = frame.stated.count("asset") ? "asset" : "generator";
+        out[key] = text(world.get(frame, key).text);
+    }
+    std::cout << QJsonDocument(out).toJson(QJsonDocument::Compact).constData() << '\n';
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}
