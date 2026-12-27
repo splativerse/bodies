@@ -1,0 +1,21 @@
+# Working on Bodies
+
+Read [the module overview](README.md) and the relevant provider README.
+The atlas, system generator, surface samplers and scene adapters have
+different responsibilities. Keep each usable with its declared dependencies.
+
+- Declare required graph properties, kinds and edges at registration. Test
+  by extension identity. Preserve units, coordinate frame, sample footprint,
+  time, provenance and the difference between zero and unavailable data.
+- Model causes before adding a classification. Hold a seed fixed, vary
+  one physical input and inspect the resulting graph explanation. Keep
+  interior estimates separate from visible surface state.
+- Treat illumination and medium as independent inputs. Preserve a vacuum
+  control and report unsupported render forms and approximations. Supply
+  data for maps and diagnostics without deciding UI colors or scheduling.
+- Keep standalone diagnostics callable during migration to the planned
+  [tool registry](https://github.com/splativerse/splativerse/blob/main/programs/README.md#tool-registration-and-composition).
+  Compare selected sites with identical inputs and document model limits.
+- Configure and build as in README.md. Pick the affected CTest area such
+  as atlas, system, scene-anchors, looks, neighborhood or regions. Use
+  ./build/bin/system --schema to inspect the assembled system vocabulary.
