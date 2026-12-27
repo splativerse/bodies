@@ -215,10 +215,11 @@ assert out.returncode == 1 and b"cannot be written" in out.stderr and out.stdout
 
 # A map shows all sides: the same bands as the ball, whose mean is the albedo of the data.
 class Map(Picture):
-    def __init__(self, *bodies, name="a", wide=256):
+    def __init__(self, *bodies, name="a", wide=256, mode="--map"):
         lines = "\n".join(map(json.dumps, bodies)).encode()
-        out = subprocess.run([sys.argv[1], "--map", name, str(wide)], input=lines, capture_output=True)
+        out = subprocess.run([sys.argv[1], mode, name, str(wide)], input=lines, capture_output=True)
         assert out.returncode == 0, out.stderr.decode()
+        self.relief = b"radiusHeightRange\0" in out.stdout
         self.said, self.wide, self.high = out.stderr.decode(), *struct.unpack(">II", out.stdout[16:24])
         at, data = 8, b""
         while at < len(out.stdout):
@@ -271,4 +272,13 @@ assert gone.returncode == 1 and gone.stdout == b"" and b"no map" in gone.stderr
 # What cannot be drawn ends with a reason and no picture.
 for out in (run(STAR, name="x"), run(STAR, {"id": "a", "kind": "planet"}), subprocess.run([sys.argv[1]], input=b"garbage {{{", capture_output=True)):
     assert out.returncode == 1 and out.stdout == b"" and out.stderr.startswith(b"plate: ")
+
+# A surface carries unlit colour and an independently filterable height.
+cold = {**EARTH, "air": "lost", "class": "ice and rock", "ice": .5, "balance": 100}
+surface = Map(STAR, cold, mode="--surface-map")
+values = {a for row in surface.rows for a in row[3::4]}
+assert surface.relief and min(values) == 0 and max(values) == 255 and len(values) > 40
+plain = Map(STAR, cold)
+assert not plain.relief and all(a == 255 for row in plain.rows for a in row[3::4])
+assert Map(STAR, GIANT, mode="--surface-map").rows == Map(STAR, GIANT).rows
 print("all kinds as they should be")

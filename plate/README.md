@@ -11,6 +11,13 @@
 
 `--map BODY WIDTH` unrolls a body, for a program that lights it by itself: longitude to the right from 180 degrees west to 180 east, latitude up, half as high as wide. Each value is the share of light that a place sends back, and its mean over the ball is the `albedo` of the data. A body that always turns the same side to its star has the star over longitude 0. Craters are painted, with dark floors and bright edges, since a map has no slopes to light. Of a ring it gives a strip from the inner edge to the outer one, and its alpha is what the ring holds back straight from above.
 
+`--surface-map BODY WIDTH` is for rendering. Where a cratered ice or
+airless surface supplies relief, RGB carries unlit colour and alpha carries
+linear height. The PNG text key `radiusHeightRange` gives the full span in
+units of the body's radius. These are illustrative slopes. They cannot
+supply physical altitude or collision data. Use `--map` for ordinary
+display. Ring strips retain their opacity in both modes.
+
 Without a name it draws the last body it reads. The background is transparent. The ball fills 92 % of the width at its equator, whatever its true size. The tilt leans to the right, and the light comes from the upper left.
 
 `ctest --test-dir build -R plate` checks that the same data gives the same picture, and that kinds of bodies differ as they should.

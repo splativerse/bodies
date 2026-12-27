@@ -45,6 +45,37 @@ With `--can sky`, for a Ray that knows `distant` with a `light` of its own and `
 
 Ray's own ground stands in for that of every body, with its own size and air. `said` holds plain sentences about what the picture does not show, such as ice. A body of which nothing says how much light it gets has no scene, and `refused` says why.
 
+## Shared surface relief
+
+In the kept system 190, try `go p8 globe` and orbit with a right drag in
+mouse look. These Ray captures use the same view, body and star.
+
+| Colour alone | Colour and relief |
+| --- | --- |
+| ![p8 with a smooth lighting normal](figures/p8-colour.png) | ![p8 with sunlit rims and shaded crater floors](figures/p8-relief.png) |
+
+```mermaid
+flowchart LR
+    Body[Seeded body] --> Field[Surface colour and height]
+    Field --> Portrait[CPU portrait]
+    Field --> Map[Tagged surface map]
+    Map --> Globe[Ray lights the globe]
+    Body --> Terrain[Local terrain substitute]
+```
+
+`plate` samples one height field for the portrait and the globe. The packed
+PNG contains the relief in straight alpha, as described in the
+[map contract](../plate/README.md). Ray filters the height separately
+and uses the viewing angle and incident light to shade each resolved patch.
+The map carries no baked sun direction. This example uses a 2048 × 1024
+map. Ray reported 4.0 MB for colour and height together, up from 2.7 MB
+for colour alone.
+
+The CPU portrait still has its own light and framing. The closer
+`orbit` and `surface` destinations still use local terrain. Matching their
+features requires a surface provider with physical heights and a common
+frame. A map made for shading cannot supply those measurements.
+
 ## The ground
 
 [ground.h](ground.h) says which ground of Ray stands in, by the water of the body. Whoever draws a map of a body has to ask there too.

@@ -334,7 +334,15 @@ struct Look {
         }
         return h;
     }
-    double height(const V& p) const { return cratered(p) + (air ? .10 * std::max(land(p), level) : !icy ? .05 * rough(p * 2.2, 6, grain + 20) : .035 * rough(p * 3, 6, grain + 20)); }
+    // The portrait and the exported map use the same illustrative relief.
+    static constexpr double reliefGain = 2.2;
+    double height(const V& p) const {
+        // Keep the broad relief of ice subdued even where air can stay.
+        // Impact rims and floors have their own independent scale.
+        const double base = air ? (icy ? .035 : .10) * std::max(land(p), level)
+                                : icy ? .035 * rough(p * 3, 6, grain + 20) : .05 * rough(p * 2.2, 6, grain + 20);
+        return cratered(p) + base;
+    }
 
     // What a place sends back of the light. The axis of the ball is its y.
     V color(const V& p, double toStar, double& smooth) const {
@@ -484,7 +492,7 @@ struct Ring {
 };
 
 // ---- PNG, not packed, so that no library is needed
-static std::string picture(const std::vector<unsigned char>& pixels, int size, int high, const std::string& guessed, const std::string& ball) {
+static std::string picture(const std::vector<unsigned char>& pixels, int size, int high, const std::string& guessed, const std::string& ball, double heightRange = 0) {
     std::string out("\x89PNG\r\n\x1a\n", 8);
     std::array<uint32_t, 256> table;
     for (uint32_t n = 0; n < 256; ++n) {
@@ -501,6 +509,7 @@ static std::string picture(const std::vector<unsigned char>& pixels, int size, i
     };
     chunk("IHDR", big(uint32_t(size)) + big(uint32_t(high)) + std::string("\x08\x06\0\0\0", 5));
     if (!guessed.empty()) chunk("tEXt", std::string("guessed") + '\0' + guessed);
+    if (heightRange > 0) chunk("tEXt", std::string("radiusHeightRange") + '\0' + std::to_string(heightRange));
     if (!ball.empty()) chunk("tEXt", std::string("ball") + '\0' + ball);
     std::string raw, packed("\x78\x01", 2);
     for (int y = 0; y < high; ++y) raw += '\0', raw.append(reinterpret_cast<const char*>(&pixels[size_t(y) * size * 4]), size_t(size) * 4);
@@ -530,7 +539,7 @@ static unsigned char byteOf(double share) { return (unsigned char)std::lround(25
 // albedo in the data. One that always turns the same side to its star has that at longitude 0.
 // Of a ring it is a strip from the inner edge to the outer one, and alpha is what it holds
 // back straight from above.
-static std::string unrolled(const std::vector<Body>& all, const std::string& wanted, int wide, std::string& said) {
+static std::string unrolled(const std::vector<Body>& all, const std::string& wanted, int wide, std::string& said, bool surface) {
     Body star, body, planet;
     int rings = 0;
     for (const Body& b : all) {
@@ -562,6 +571,11 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
     const Look look(body, star, seedOf(star, body));
     const int high = wide / 2;
     std::vector<V> seen(size_t(wide) * size_t(high));
+    // In a packed map alpha is a linear scalar. Leave rings, gas and wet
+    // material boundaries on their existing paths until they supply slopes.
+    const bool relief = surface && !look.craters.empty() && (look.icy || !look.air) && !look.veiled;
+    std::vector<float> heights;
+    if (relief) heights.reserve(seen.size());
     V sum{};
     double weight = 0;
     for (int y = 0; y < high; ++y) {
@@ -572,8 +586,8 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
             double smooth = 0;
             // A moon turns away from the star and back, and gets the mean of that.
             V c = look.color(p, body.word("kind") == "moon" ? .25 : p[2], smooth);
-            // A map has no slopes to light, so craters are painted: dark floors and bright edges.
-            if (look.bands == 0) c = c * std::clamp(1 + 9 * (1 - smooth) * look.cratered(p), .55, 1.35);
+            if (relief) heights.push_back(float(look.height(p)));
+            else if (look.bands == 0) c = c * std::clamp(1 + 9 * (1 - smooth) * look.cratered(p), .55, 1.35);
             if (look.air) c = mix(mix(c, V{.80, .81, .83}, look.clouded(p)), V{.60, .37, .13}, .93 * look.haze);
             seen[size_t(y) * size_t(wide) + size_t(x)] = c, sum = sum + c * around, weight += around;
         }
@@ -581,11 +595,13 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
     const double mean = (sum[0] + sum[1] + sum[2]) / 3 / weight, gain = body.number("albedo", mean) / std::max(1e-9, mean);
     std::vector<unsigned char> pixels;
     pixels.reserve(seen.size() * 4);
-    for (const V& c : seen) {
-        for (const double part : c) pixels.push_back(byteOf(part * gain));
-        pixels.push_back(255);
+    const auto [low, highPoint] = std::minmax_element(heights.begin(), heights.end());
+    const double range = heights.empty() ? 0 : *highPoint - *low;
+    for (size_t i = 0; i < seen.size(); ++i) {
+        for (const double part : seen[i]) pixels.push_back(byteOf(part * gain));
+        pixels.push_back(range > 0 ? static_cast<unsigned char>(std::lround(255. * (heights[i] - *low) / range)) : 255);
     }
-    return picture(pixels, wide, high, said = look.guessed(), "");
+    return picture(pixels, wide, high, said = look.guessed(), "", range * Look::reliefGain);
 }
 
 // Draws one body of the data. Without a picture `said` gives the reason, else
@@ -682,7 +698,7 @@ static std::string draw(const std::vector<Body>& all, const std::string& wanted,
                     const V e = unit(std::abs(p[1]) < .9 ? V{p[2], 0, -p[0]} : V{0, -p[2], p[1]}), f{p[1] * e[2] - p[2] * e[1], p[2] * e[0] - p[0] * e[2], p[0] * e[1] - p[1] * e[0]};
                     constexpr double d = .006;
                     const double h = look.height(p), he = look.height(unit(p + e * d)), hf = look.height(unit(p + f * d));
-                    n = unit(normal - back(e * ((he - h) / d) + f * ((hf - h) / d)) * (2.2 * (1 - smooth)));
+                    n = unit(normal - back(e * ((he - h) / d) + f * ((hf - h) / d)) * (Look::reliefGain * (1 - smooth)));
                 }
                 double lit = std::max(0., dot(n, sun)) * ramp(-.05, .12, facing);
                 if (look.bands > 0) lit = std::pow(lit, .85) * (.55 + .45 * std::max(0., normal[2])); // light goes into gas and comes out again
@@ -750,18 +766,19 @@ static std::string draw(const std::vector<Body>& all, const std::string& wanted,
 
 int main(int count, char** words) {
     // --fill FOLDER ID...: many at once, each in its place as soon as it is done.
-    const bool fill = count > 3 && !std::strcmp(words[1], "--fill"), map = count == 4 && !std::strcmp(words[1], "--map");
+    const bool surface = count == 4 && !std::strcmp(words[1], "--surface-map");
+    const bool fill = count > 3 && !std::strcmp(words[1], "--fill"), map = surface || (count == 4 && !std::strcmp(words[1], "--map"));
     const std::string wanted = map ? words[2] : count > 1 ? words[1] : "";
     const int size = map ? std::atoi(words[3]) : !fill && count > 2 ? std::atoi(words[2]) : 192;
     if (!fill && ((count > 3 && !map) || size < 8 || size > (map ? 4096 : 2048) || (map && size % 2) || wanted.rfind("--", 0) == 0)) {
-        std::fprintf(stderr, "system SEED | plate [BODY] [SIZE] > picture.png\nsystem SEED | plate --fill FOLDER BODY...\nsystem SEED | plate --map BODY WIDTH > map.png\nReads bodies, one a line, and draws the one with this id, or the last. Without a star in the data the light is white.\n--fill draws each of the named bodies into FOLDER/BODY.png and prints its id when the file is there.\n--map draws all sides of a body, longitude to the right and latitude up, half as high as wide, or a ring from its inner edge to the outer one.\n");
+        std::fprintf(stderr, "system SEED | plate [BODY] [SIZE] > picture.png\nsystem SEED | plate --fill FOLDER BODY...\nsystem SEED | plate --map BODY WIDTH > map.png\nReads bodies, one a line, and draws the one with this id, or the last. Without a star in the data the light is white.\n--fill draws each of the named bodies into FOLDER/BODY.png and prints its id when the file is there.\n--surface-map adds relief in tagged alpha where available.\n--map draws all sides of a body, longitude to the right and latitude up, half as high as wide, or a ring from its inner edge to the outer one.\n");
         return 2;
     }
     std::vector<Body> all;
     for (std::string line; std::getline(std::cin, line);) all.push_back(read(line));
     std::string said;
     if (!fill) {
-        const std::string png = map ? unrolled(all, wanted, size, said) : draw(all, wanted, size, said);
+        const std::string png = map ? unrolled(all, wanted, size, said, surface) : draw(all, wanted, size, said);
         if (png.empty()) return std::fprintf(stderr, "plate: %s\n", said.c_str()), 1;
         if (!said.empty()) std::fprintf(stderr, "guessed: %s\n", said.c_str());
         return std::fwrite(png.data(), 1, png.size(), stdout) != png.size();

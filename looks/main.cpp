@@ -63,7 +63,7 @@ looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodie
             return cached.fileName();
     }
     QProcess run;
-    run.start(plate, {"--map", of, QString::number(wide)});
+    run.start(plate, {"--surface-map", of, QString::number(wide)});
     if (!run.waitForStarted(3000)) return {{}, "generator unavailable"};
     run.write(data), run.closeWriteChannel();
     if (!run.waitForFinished(10000)) {
