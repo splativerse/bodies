@@ -246,6 +246,15 @@ int main(int, char** argv) {
         const auto shore = place(day.text, wet ? "coast" : "surface")[0], sun = sunOf(day.text);
         if (id == "p12") {
             check(night.illumination != day.illumination, "night changes the map");
+            const auto quick = looks::scene(kept,id,scenes,{.names=true,.sky=true,.place="night"});
+            check(quick.illumination == night.illumination, "quick night uses the same hour");
+            const auto globe = looks::scene(kept,id,scenes,{.sky=true,.space=true,.place="globe"});
+            const auto preview = looks::scene(kept,id,scenes,{.names=true,.sky=true,.space=true,.place="globe"});
+            check(!preview.illumination.isEmpty() && preview.illumination == globe.illumination,
+                  "the globe preview uses the rendered meridian");
+            const auto direction = globe.illumination.at(0).toObject()["toward"].toArray();
+            check(direction.at(0).toDouble() > .86 && std::abs(direction.at(2).toDouble()) < .01,
+                  "the sun stands near 90 east on the kept globe");
             auto pair = kept;
             QJsonObject other;
             for (const auto& b : kept) if (b.toObject()["id"] == "p4") other = b.toObject();
