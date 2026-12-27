@@ -1,6 +1,6 @@
 # bodies
 
-A plugin of [Splativerse](https://github.com/splativerse/splativerse): stars, planets, moons and rings, from dust to galaxies.
+Domain modules for [Splativerse](https://github.com/splativerse/splativerse): stars, planets, moons and rings, from dust to galaxies.
 
 - One seed gives one star system. Each value is drawn from odds or follows from other values, and names the source of its rule.
 - It reads the graph of [latentverse](https://github.com/splativerse/latentverse) and adds to it under its own name.
@@ -17,6 +17,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 
 | Folder | What it is |
 | --- | --- |
+| [atlas](atlas/README.md) | Selectable relationships, periodic space and age queries on named frames |
 | [system](system/README.md) | Star systems from a seed or a file, as a module of latentverse |
 | [climate](climate/README.md) | Warmth, ice and snow of a body from their causes |
 | [neighborhood](neighborhood/README.md) | Made-up stars around a star, for its sky |

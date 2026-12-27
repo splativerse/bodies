@@ -1,0 +1,16 @@
+{"id":"arc","kind":"supercluster"}
+{"id":"cluster","kind":"galaxy-cluster","parent":"arc"}
+{"id":"group","kind":"galaxy-group","parent":"cluster"}
+{"id":"spiral","began":0.2,"duration":2,"kind":"galaxy","parent":"group"}
+{"id":"neighbours","kind":"star-cluster","parent":"spiral"}
+{"id":"binary","kind":"system","parent":"neighbours"}
+{"id":"centre","kind":"barycenter","parent":"binary"}
+{"id":"first","kind":"star","parent":"binary","orbits":"centre"}
+{"id":"second","kind":"star","parent":"binary","orbits":"centre"}
+{"id":"home","began":9.2,"duration":0.05,"kind":"planet","parent":"binary","orbits":"centre"}
+{"id":"satellite","kind":"moon","parent":"home","orbits":"home"}
+{"id":"gallery","kind":"scene","parent":"satellite","asset":"showcase/basic"}
+{"id":"studio","kind":"scene","parent":"gallery","asset":"showcase/lighting","x":-25,"y":0,"z":0}
+{"id":"halo","kind":"ring","parent":"home","orbits":"home"}
+{"id":"ice","kind":"fragment","parent":"halo","orbits":"home"}
+{"id":"wanderer","kind":"planet"}

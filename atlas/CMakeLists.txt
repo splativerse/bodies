@@ -1,0 +1,5 @@
+add_executable(atlas main.cpp)
+target_link_libraries(atlas PRIVATE scene_graph)
+if(BODIES_TESTS AND Python3_FOUND)
+    add_test(NAME atlas COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test.py $<TARGET_FILE:atlas>)
+endif()

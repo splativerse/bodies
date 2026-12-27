@@ -1,7 +1,7 @@
 # Sampling a scene in a system
 
 `sample` is a separate program for inspecting positions and forces. It extends the system module before reading a world. The existing `system` program does not accept the extra scene nodes.
-Use the [Latentverse revision pinned by CMake](../CMakeLists.txt) or a matching sibling checkout with `sample.h`.
+Use the [Latentverse revision pinned by CMake](../CMakeLists.txt) or a matching sibling checkout with `sample.h` and `scene/scene.h`.
 Building this target requires Qt 6 Core. No renderer or display is needed.
 
 ```sh
@@ -12,6 +12,8 @@ cat system/kept-190.jsonl sample/examples.jsonl | build/bin/sample gallery 0 0 0
 
 The workshop is 12 m east and 8 m north of the gallery. Both are attached to a moon.
 The gallery is 100 m above the moon's reference sphere. Run the same command with 5000 in place of the fourth zero to advance the clock. The workshop stays in place locally while the planet moves in the gallery's sky.
+
+For standalone playback use Latentverse's `scene` command. It has no system generator or Qt dependency. Both programs accept `--resolve ID` and `--path ID`. The sampler adds placement in orbital and geographic frames to the shared scene definition.
 
 ## Entries
 

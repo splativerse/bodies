@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "scene/scene.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -36,10 +37,8 @@ int main(int argc, char** argv) try {
     const auto& module = frames::world();
     graph::Providers providers;
     frames::registerProviders(providers);
-    if (argc == 2 && std::string(argv[1]) == "--schema") {
-        std::cout << graph::schemaOf(module, &providers);
-        return 0;
-    }
+    if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)
+        return graph::sceneCommand(module, argc, argv, &providers, frames::validate);
     if (argc < 8) {
         std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl\n";
         return 2;

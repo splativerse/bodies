@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "scene/scene.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -12,14 +13,9 @@ constexpr double earth = 6371000., au = 149597870700., degree = pi / 180;
 constexpr auto bodies = Star | Planet | Moon;
 
 void addScenes(graph::Module& m) {
-    m.attach({Scene, "scene"}, bodies | Scene);
-    const auto hidden = [](Graph&, Entry&) { return false; };
-    // The system's presence and sibling order columns also apply to named children.
-    m.rules.push_back({m.there, "", Scene, "explicit scene", [](graph::Ask&) { return 1.; }, hidden});
-    m.rules.push_back({m.order, "au", Scene, "named scenes sort together", [](graph::Ask&) { return 0.; }, hidden});
-    for (const auto name : {"asset", "generator", "latitude", "longitude", "height", "x", "y", "z"}) {
-        const std::string key = name;
-        const auto unit = key == "asset" || key == "generator" ? "" : key == "latitude" || key == "longitude" ? "degree" : "m";
+    graph::attachScenes(m, Scene, bodies, "au");
+    for (const std::string key : {"latitude", "longitude", "height"}) {
+        const auto unit = key == "height" ? "m" : "degree";
         m.rules.push_back({key, unit, Scene, "declared by the scene", [](graph::Ask&) { return Value::nothing("unspecified"); },
                            [key](Graph&, Entry& e) { return e.stated.count(key) != 0; }});
     }
@@ -62,14 +58,7 @@ struct Anchor {
 Anchor anchor(Graph& g, Entry& e) {
     const auto has = [&](const char* key) { return e.stated.count(key) != 0; };
     const auto get = [&](const char* key) { return number(g, e, key); };
-    const auto& source = g.get(e, has("asset") ? "asset" : "generator");
-    if (has("asset") == has("generator") || !source.isText || source.text.empty())
-        throw std::invalid_argument(e.id + " needs one asset or generator id");
-    constexpr auto letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    if (source.text.find_first_of(letters) != 0 ||
-        source.text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-") != std::string::npos ||
-        source.text.find("..") != std::string::npos)
-        throw std::invalid_argument(e.id + " has an invalid source id");
+    graph::sceneSource(g, e);
     const auto geographic = has("latitude") || has("longitude") || has("height");
     if (!geographic) return {{get("x"), get("y"), get("z")}, {}};
     if (has("x") || has("y") || has("z") || !(e.parent->kind & (Planet | Moon)))
