@@ -50,6 +50,8 @@ struct Sky {
 };
 // Of a body that has turned so far that the sun stands over longitude 0. Nothing if the data do not say where it stands.
 std::optional<Sky> of(const QJsonArray& bodies, const QString& id);
+// Is a whole-body view possible? A family view also needs a drawable moon.
+bool canFrame(const QJsonArray& bodies, const QString& id, bool family);
 // A body seen from space, with its sunlit side, its rings and some of its moons. Here
 // directions go along the picture: x to the right, y up and z back to the eye, which is where
 // places count from. The body itself is one of `others`, so many meters away as `away` says.

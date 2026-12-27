@@ -31,6 +31,13 @@ std::optional<Vec> placeOf(const QJsonArray& bodies, QJsonObject body) {
     }
     return {};
 }
+bool drawable(const QJsonObject& o) {
+    return (o["kind"] == "planet" || o["kind"] == "moon") &&
+           !o["class"].toObject()["value"].toString().isEmpty() && value(o, "radius") > 0;
+}
+bool companion(const QJsonObject& moon, const QString& id) {
+    return moon["kind"] == "moon" && moon["parent"] == id && drawable(moon) && value(moon, "orbit") > 0;
+}
 Vec axisIn(const QJsonObject& body) { return axisOf(pathOf(body), value(body, "tilt") * degree); }
 
 // The light of a whole ball after Lambert, against that when it is full.
@@ -79,7 +86,7 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
         const auto o = b.toObject();
         if (o["kind"] == "ring" && (itself || o["parent"] != id) && value(o, "inner") > 0 && value(o, "outer") > value(o, "inner"))
             out.rings.push_back({o["id"].toString(), o["parent"].toString(), value(o, "inner") * 1000 * grown, value(o, "outer") * 1000 * grown});
-        if ((!itself && o["id"] == id) || (o["kind"] != "planet" && o["kind"] != "moon") || o["class"].toObject()["value"].isNull()) continue;
+        if ((!itself && o["id"] == id) || !drawable(o)) continue;
         const auto there = placeOf(bodies, o);
         const double r = value(o, "radius") * earth;
         if (!there || !(r > 0)) continue;
@@ -122,11 +129,18 @@ std::optional<Sky> of(const QJsonArray& bodies, const QString& id) {
     return around(bodies, id, *here, {x, pole, z}, 1 / radius, false);
 }
 
+bool canFrame(const QJsonArray& bodies, const QString& id, bool family) {
+    const auto body = find(bodies, id);
+    const auto middle = placeOf(bodies, body);
+    if (!drawable(body) || !middle || !(length(*middle) > 0)) return false;
+    return !family || std::any_of(bodies.begin(), bodies.end(), [&](const auto& b) { return companion(b.toObject(), id); });
+}
+
 std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family) {
     const auto body = find(bodies, id);
     const auto middle = placeOf(bodies, body);
     const double radius = value(body, "radius") * earth;
-    if (!middle || !(length(*middle) > 0) || !(radius > 0)) return {};
+    if (!middle || !canFrame(bodies, id, family)) return {};
     const auto sun = unit(*middle * -1), pole = axisIn(body);
     double reach = radius;
     for (const auto& b : bodies)
@@ -134,7 +148,7 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     if (family) {
         for (const auto& b : bodies) {
             const auto moon = b.toObject();
-            if (moon["kind"] != "moon" || moon["parent"] != id) continue;
+            if (!companion(moon, id)) continue;
             const auto orbit = pathOf(moon);
             reach = std::max(reach, (orbit.size * (1 + orbit.eccentricity) + value(moon,"radius") * earth) * 1.18);
         }
@@ -147,7 +161,7 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     const auto one = unit(std::abs(dot(sun, pole)) > .99 ? cross(sun, {1, 0, 0}) : cross(sun, pole)), two = cross(sun, one);
     std::vector<std::pair<Vec, double>> moons;
     for (const auto& b : bodies)
-        if (const auto o = b.toObject(); o["kind"] == "moon" && o["parent"] == id)
+        if (const auto o = b.toObject(); companion(o, id))
             if (const auto at = placeOf(bodies, o)) moons.push_back({*at - *middle, value(o, "radius") * earth});
     Vec best{};
     double least = 1e9;

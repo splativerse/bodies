@@ -77,7 +77,7 @@ Start `./splat kinds` and open the places for a body. The [example system](../sy
 
 - **Provider contract.** With `planet ground` in `ray --forms`, the space scene turns off the stand-in planet. Older engines keep their previous places and may show their own planet behind the camera. Supply `--plate` and `--maps` for texture maps. Without these, bodies have solid colours.
 - **Geometry.** Where Ray offers both `distant focus` and `track`, the reference body supplies metres per scene unit. The positions and ellipses come from the same orbital elements used by Navigator. Only the local family supplies paths. Their phase and orientation are illustrative. The renderer projects the supplied ellipses with the live lens.
-- **Lengths.** A uniform scale places the reference centre 10,000 km away in scene units. That keeps camera motion practical across body sizes and preserves angular sizes. The HUD reports physical lengths. There is no collision barrier at the disc.
+- **Lengths.** A uniform scale places the reference centre 10,000 km away in scene units. That keeps camera motion practical across body sizes and preserves angular sizes. The HUD reports physical lengths. During free movement Ray keeps the camera just outside each sphere.
 - **Lighting.** The adapter limits exposure to make distant and close planets visible. The maps show reflected light, including on molten terrain. Ray draws spherical bodies and one ring per body.
 
 ## One star at every hour

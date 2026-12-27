@@ -1,6 +1,7 @@
 // looks as a program: reads bodies as `system` prints them, and says for each one
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
+#include "sky.h"
 #include "../system/stars.h"
 #include "../modules/surface/surface.h"
 #include "scene/scene.h"
@@ -147,16 +148,11 @@ int main(int argc, char** argv) {
         if (!made.refused.isEmpty()) out["refused"] = made.refused;
         else {
             auto places = looks::places(made.text);
-            if (wish.names && wish.space && made.home) places << "globe";
             if (!made.home) places.removeAll("home");
-            if (wish.names && wish.space && wish.guides && !places.contains("moons"))
-                for (const auto& b : bodies) {
-                    const auto moon = b.toObject();
-                    if (moon["parent"] == id && moon["kind"] == "moon" && moon["orbit"].toObject()["value"].toDouble() > 0) {
-                        places << "moons";
-                        break;
-                    }
-                }
+            if (wish.names && wish.space) {
+                if (made.home && sky::canFrame(bodies, id, false)) places << "globe";
+                if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true)) places << "moons";
+            }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (!wish.names) {
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);

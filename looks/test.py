@@ -67,7 +67,7 @@ ground, high = (looks(*CAN, "--at", at, "p12")[0]["stand"] for at in ("31.5,-14"
 assert (ground["latitude"], ground["longitude"]) == (31.5, -14) and "height" not in ground and high["height"] > 1e5, (ground, high)
 
 # The list spans scenes. Each actual scene must contain the requested viewpoint.
-spatial = forms.replace("planet bare", "planet ground bare").replace("distant light", "distant light focus track")
+spatial = gravity.replace("planet bare", "planet ground bare").replace("distant light", "distant light focus track")
 solid, gas = registered(spatial, "--quick", "p12", "p4")
 assert "globe" in solid["places"] and gas["places"] == ["orbit", "moons"], (solid, gas)
 for body, place in (("p12", "globe"), ("p4", "moons"), ("p4", "orbit")):
@@ -77,6 +77,15 @@ for body, place in (("p12", "globe"), ("p4", "moons"), ("p4", "orbit")):
     assert "(viewpoint " + place + " " in text and "(surface-gravity " not in text
     if place == "moons":
         assert "(track (center " in text and ") (u " in text and ") (v " in text
+
+for field in ("class", "radius"):
+    damaged = [dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row for row in rows]
+    data = "\n".join(map(json.dumps, damaged))
+    assert "globe" not in registered(spatial, "--quick", "p12", given=data)[0].get("places", [])
+    assert "refused" in registered(spatial, "--place", "globe", "p12", given=data)[0]
+no_moons = "\n".join(json.dumps(row) for row in rows if row.get("kind") != "moon")
+assert "moons" not in registered(spatial, "--quick", "p4", given=no_moons)[0]["places"]
+assert "refused" in registered(spatial, "--place", "moons", "p4", given=no_moons)[0]
 
 # The maps of the bodies in the sky are files, and a second run draws none of them again.
 with tempfile.TemporaryDirectory() as folder:
