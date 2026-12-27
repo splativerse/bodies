@@ -21,6 +21,8 @@ Vec up(const Spot& at);
 Seen seen(const Vec& toward, const Spot& at);
 Vec toward(const Seen& how, const Spot& at);
 
+// The same ellipse as the Spatial view, in the frame of this sky.
+struct Track { Vec center, u, v; };
 struct Other {
     QString id, kind, about;     // what it is, and what it circles
     Vec at;                      // from the middle of the body one stands on, along its axes, y to its north pole, in meters
@@ -32,6 +34,7 @@ struct Other {
     double light = 1;            // which it gets from there, against the light on the body one stands on
     Vec front;                   // the side that it always turns to what it circles, or nothing if it turns freely
     double magnitude = 99;       // as an astronomer would say it. The sun has -26.7
+    std::optional<Track> track = {};
 };
 struct Ring {
     QString id, about;
@@ -51,7 +54,7 @@ std::optional<Sky> of(const QJsonArray& bodies, const QString& id);
 // directions go along the picture: x to the right, y up and z back to the eye, which is where
 // places count from. The body itself is one of `others`, so many meters away as `away` says.
 struct Before { Sky sky; double grown; }; // grown: one true meter, in those of the picture
-std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away);
+std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family = false);
 Sky turned(Sky sky, double noon); // the same when the sun stands over this longitude, in radians
 
 // The share of red, green and blue that a body sends back.

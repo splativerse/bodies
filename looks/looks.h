@@ -31,6 +31,8 @@ struct Wish {
     bool bare = false;  // whether Ray can draw ground of one color where nothing grows, and a frozen sea
     bool air = false;    // whether Ray can take the air away, and the clouds with it
     bool toward = false; // whether Ray takes the way to the sun along the axes of the planet
+    bool space = false;  // Ray can remove the proxy landscape
+    bool guides = false; // Ray accepts an ellipse and a physical reference
     // Unrolls a body into a map so many pixels wide, or a ring into a strip (plate). The file, or nothing.
     // Without it each body has one color.
     std::function<QString(const QString& id, int wide)> map = {};

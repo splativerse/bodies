@@ -66,6 +66,18 @@ assert quick["p4"] == ["orbit"] and "night" in quick["p12"] and quick["star"] is
 ground, high = (looks(*CAN, "--at", at, "p12")[0]["stand"] for at in ("31.5,-14", "31.5,-14,orbit"))
 assert (ground["latitude"], ground["longitude"]) == (31.5, -14) and "height" not in ground and high["height"] > 1e5, (ground, high)
 
+# The list spans scenes. Each actual scene must contain the requested viewpoint.
+spatial = forms.replace("planet bare", "planet ground bare").replace("distant light", "distant light focus track")
+solid, gas = registered(spatial, "--quick", "p12", "p4")
+assert "globe" in solid["places"] and gas["places"] == ["orbit", "moons"], (solid, gas)
+for body, place in (("p12", "globe"), ("p4", "moons"), ("p4", "orbit")):
+    scene, = registered(spatial, "--place", place, body)
+    text = scene["scene"]
+    assert scene["places"] == [place] and "(ground off)" in text and text.count("(focus ") == 1
+    assert "(viewpoint " + place + " " in text and "(surface-gravity " not in text
+    if place == "moons":
+        assert "(track (center " in text and ") (u " in text and ") (v " in text
+
 # The maps of the bodies in the sky are files, and a second run draws none of them again.
 with tempfile.TemporaryDirectory() as folder:
     maps = [looks(*CAN, "--plate", PLATE, "--maps", folder, "p4")[0]["scene"]]
