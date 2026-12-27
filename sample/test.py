@@ -81,5 +81,5 @@ assert schema["module"] == "sample" and "scene" in schema["kinds"]
 assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in ("height", "offset", "gravity", "distance")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(not p["footprints"] for p in schema["providers"])
-assert schema["extensions"][0]["name"] == "bodies.scenes"
-assert any(r["type"] == "edge" and r["kind"] == "planet" and r["name"] == "moon" for r in schema["extensions"][0]["requires"])
+scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]
+assert any(r["type"] == "edge" and r["kind"] == "planet" and r["name"] == "moon" for r in scenes["requires"])
