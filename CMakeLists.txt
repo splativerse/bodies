@@ -30,7 +30,7 @@ if(NOT TARGET graph)
 endif()
 
 find_package(Python3 COMPONENTS Interpreter)
-find_package(Qt6 QUIET COMPONENTS Core)
+find_package(Qt6 QUIET COMPONENTS Core OPTIONAL_COMPONENTS Gui)
 add_subdirectory(atlas)
 add_subdirectory(climate)
 add_subdirectory(system)

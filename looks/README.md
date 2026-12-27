@@ -108,4 +108,8 @@ For example, if the desert map generator cannot start, `looks` still emits the s
 
 This is an excerpt. The session reports new messages through its existing `said` channel. A generated map has `actual` set to `map` and no reason. A ring has its own ID and requests a `ring strip`. Ray requires a strip to render a ring, so an unavailable strip yields `omitted` and leaves the parent visible. If several rings qualify, only the broadest fits the current form. An object too small for a texture never requests one. The `--quick` place listing performs no texture work.
 
+The adapter uses Qt Gui to decode generated and cached PNGs and verify their dimensions before giving them to Ray. A Core-only build can still produce the scene. When asked for maps it reports the missing decoder and uses plain spheres.
+
+![Same desert globe and camera with the map provider unavailable and with its texture restored.](figures/best-effort.png)
+
 A missing class still permits a globe when placement, light and radius are known. Missing placement or radius prevents a credible projection and the requested view is refused. Diagnostics describe the adapter's output. They cannot detect a later GPU or scene-loading failure.

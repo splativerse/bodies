@@ -394,6 +394,12 @@ int main(int, char** argv) {
         planet["radius"] = v(4), planet["albedo"] = v(.4), planet["tilt"] = v(130), ringed[1] = planet;
         ringed[2] = QJsonObject{{"id", "p1.r1"}, {"kind", "ring"}, {"parent", "p1"}, {"class", v("ice and rock")}, {"inner", v(45000)}, {"outer", v(60000)}};
     }
+    {
+        const auto fallback = looks::scene(ringed, "p1", scenes, {.sky = true, .rings = false});
+        const auto ring = fallback.render.value("p1.r1").toObject();
+        check(ring["actual"] == "omitted" && ring["reason"] == "unsupported rings" &&
+              !fallback.text.contains("(rings ") && fallback.text.contains("(distant "), "keep the giant when its ring cannot be drawn");
+    }
     for (const auto& [all, id] : {std::pair{kept, QString("p4")}, {ringed, QString("p1")}}) {
         QStringList drawn;
         const auto made = looks::scene(all, id, scenes, {.sky = true, .map = [&](const QString& of, int) { return drawn << of, "map-" + of; }});

@@ -271,9 +271,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
 
     const bool family = wish.space && wish.guides && wish.place == "moons" && !wish.at;
     // Without a class there is no basis for choosing a landscape.
-    if (cls.isEmpty() && (!wish.space || wish.at))
+    if (cls.isEmpty() && (!wish.sky || wish.at))
         return {{}, {}, {}, {}, {}, id + " has no known surface. It needs a renderer with a space view."};
-    const bool globe = wish.space && (wish.place == "globe" || cls.isEmpty()) && !wish.at;
+    const bool globe = (wish.space && wish.place == "globe" && !wish.at) || cls.isEmpty();
     const auto round = around(body, bodies);
     const auto star = find(bodies, round["parent"].toString());
     const auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), floats || globe || family);
@@ -308,7 +308,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         QStringList said{id + " from space, " + QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(from / 1000) * 1000, 'f', 0) + " km from its middle. The place is our choice.",
             "Which way its moons stand is made up, as in the orbits, and so are the stars."};
         if (!wish.space) said << "Behind you is Ray's own planet, a placeholder in this renderer.";
-        else if (render.records[id].toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
+        else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
         said << render.notices << light.said();
         return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, render.records};

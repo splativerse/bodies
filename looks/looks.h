@@ -38,9 +38,9 @@ struct Wish {
     bool toward = false; // whether Ray takes the way to the sun along the axes of the planet
     bool space = false;  // Ray can remove the proxy landscape
     bool guides = false; // Ray accepts an ellipse and a physical reference
+    bool pictures = true, rings = true; // legacy --can sky includes both
     // Unrolls a body into a map so many pixels wide, or a ring into a strip (plate). The file, or nothing.
     // Without it each body has one color.
-    bool pictures = true, rings = true; // legacy --can sky includes both
     std::function<Map(const QString& id, int wide)> map = {};
     QString place = {};      // where somebody wants to go. `night` has another hour than all others
     struct At { double latitude = 0, longitude = 0; bool orbit = false; };
