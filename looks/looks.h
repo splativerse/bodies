@@ -24,6 +24,7 @@ struct Scene {
     QString refused;  // why there is no picture. Then the rest is empty
     std::optional<Stand> stand = {}; // if somebody wished for a place. `there` is a viewpoint near it with the right lens
     bool home = true; // the scene starts at a place of its own, in a valley, and not where one goes
+    QJsonArray illumination = {}; // geographic directions to stars at this scene hour
     QJsonObject render = {}; // requested and delivered representations by graph id
 };
 struct Map {

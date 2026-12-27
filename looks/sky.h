@@ -58,6 +58,8 @@ bool canFrame(const QJsonArray& bodies, const QString& id, bool family);
 // places count from. The body itself is one of `others`, so many meters away as `away` says.
 struct Before { Sky sky; double grown; }; // grown: one true meter, in those of the picture
 std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family = false);
+// Unit vectors from the surface frame's origin to each located star.
+QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& frame);
 Sky turned(Sky sky, double noon); // the same when the sun stands over this longitude, in radians
 
 // The share of red, green and blue that a body sends back.

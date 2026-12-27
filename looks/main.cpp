@@ -185,6 +185,7 @@ int main(int argc, char** argv) {
                 if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true)) places << "moons";
             }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
+            if (!made.illumination.isEmpty()) out["illumination"] = made.illumination;
             if (!wish.names) {
                 if (!made.render.isEmpty()) out["render"] = made.render;
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);

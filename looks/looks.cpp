@@ -311,7 +311,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
         said << render.notices << light.said();
-        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, render.records};
+        const auto geographic = sky::of(bodies,id);
+        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, geographic ? sky::illumination(bodies,id,*geographic) : QJsonArray{}, render.records};
     }
     // Another coast than in that scene, where few clouds stand before a low sun
     // over the sea, so that its color and strength show at a glance.
@@ -430,5 +431,5 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
-    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, render.records};
+    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, sky::illumination(bodies,id,now), render.records};
 }

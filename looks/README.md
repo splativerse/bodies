@@ -113,3 +113,13 @@ The adapter uses Qt Gui to decode generated and cached PNGs and verify their dim
 ![Same desert globe and camera with the map provider unavailable and with its texture restored.](figures/best-effort.png)
 
 A missing class still permits a globe when placement, light and radius are known. Missing placement or radius prevents a credible projection and the requested view is refused. Diagnostics describe the adapter's output. They cannot detect a later GPU or scene-loading failure.
+
+## Surface illumination
+
+The JSON response includes `illumination` for the scene's orbital positions
+and chosen hour. Each entry has a star `id` and a unit vector `toward` from
+the body to that star in the body's geographic axes. A point at latitude φ
+and east longitude λ has normal (cos φ sin λ, sin φ, cos φ cos λ).
+A negative dot product puts that point on the night side for this star.
+A second star can still light it. An empty array means no direction was
+available. This is a snapshot and excludes terrain, eclipse and cloud shadows.
