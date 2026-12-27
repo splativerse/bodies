@@ -124,6 +124,27 @@ int main(int, char** argv) {
 
     const auto hot = read(looks::scene(system(9000, 200, 2, 3), "p1", scenes).text);
     check(hot.b / hot.r > e.b / e.r, "a hot star is bluer");
+    // Vary one input at a time. Keep total incident flux and disc size fixed
+    // even when the synthetic emitter would be an unlikely main-sequence star.
+    double previousRatio = 0;
+    for (double kelvin : {3900., 5772., 9000.}) {
+        auto graph = system(kelvin, 109.1, 1, 1, "rock", "boils away");
+        auto rock = graph[1].toObject();
+        rock["sea"] = v(0);
+        const auto make = [&](const char* air) {
+            rock["air"] = v(air);
+            graph[1] = rock;
+            return looks::scene(graph, "p1", scenes, {.sky=true, .bare=true, .air=true, .toward=true});
+        };
+        const auto air = make("can stay"), vacuum = make("lost");
+        const auto a = read(air.text), b = read(vacuum.text);
+        check(!air.text.contains("(air 0)") && vacuum.text.contains("(air 0)") &&
+              !air.ground.isEmpty() && air.ground == vacuum.ground, "vacuum changes the medium and preserves the surface");
+        check(a.r > 0 && a.b / a.r > previousRatio && a.r == b.r && a.g == b.g &&
+              a.b == b.b && a.strength == b.strength && a.size == b.size,
+              "the incident source stays independent of the receiving atmosphere");
+        previousRatio = a.b / a.r;
+    }
     const auto close = looks::scene(system(5772, 109.1, .048, 417), "p1", scenes);
     check(near(read(close.text).strength, 4 * 3.6) && close.said.join(" ").contains("weaker"), "too much light is cut, and said");
     check(read(close.text).size <= 5.001, "the disc has a widest size");

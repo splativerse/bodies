@@ -96,10 +96,34 @@ Sky of(std::uint64_t seed, double faintest) {
                 } else star.temperature = along(temperatures, star.absolute);
                 star.kind = classOf(star.temperature);
                 star.id = (giant ? "g" : "s") + std::to_string(bin + 1) + "-" + std::to_string(k);
+                // Derive a repeatable system from the catalogue identity without
+                // consuming a draw or depending on sort order or limiting magnitude.
+                star.systemSeed = Dice::mixed(Dice(seed,1 + 2*std::uint64_t(bin) + giant,k).at) >> 11;
                 sky.stars.push_back(star);
             }
         }
     std::sort(sky.stars.begin(), sky.stars.end(), [](const Star& a, const Star& b) { return a.magnitude < b.magnitude || (a.magnitude == b.magnitude && a.id < b.id); });
     return sky;
+}
+bool centerOn(Sky& sky, const std::string& host, double homeTemperature, double homeLight) {
+    auto found = std::find_if(sky.stars.begin(),sky.stars.end(),[&](const Star& s) { return s.id == host; });
+    if (found == sky.stars.end() || !(homeTemperature > 0 && homeLight > 0)) return false;
+    const Vec shift = found->toward * found->distance;
+    const Vec center = sky.center*sky.centerDistance - shift;
+    sky.centerDistance = length(center);
+    sky.center = unit(center);
+    *found = {};
+    found->id = "home";
+    found->kind = classOf(homeTemperature);
+    found->temperature = homeTemperature;
+    found->absolute = 4.8 - 2.5*std::log10(homeLight);
+    for (auto& s : sky.stars) {
+        const auto v = s.id == "home" ? shift*(-1.) : s.toward*s.distance - shift;
+        s.distance = length(v);
+        s.toward = unit(v);
+        s.magnitude = seen(s.absolute,s.distance);
+    }
+    std::sort(sky.stars.begin(),sky.stars.end(),[](const Star& a,const Star& b){ return a.magnitude < b.magnitude; });
+    return true;
 }
 } // namespace neighborhood

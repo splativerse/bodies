@@ -7,6 +7,29 @@
 ./build/bin/neighborhood 190 --lights > sky.lights # for far-lights in a scene of Ray
 ```
 
+## Opening a sampled star
+
+Each generated star has a `system` object. Its seed is derived from the
+catalogue seed and stable star ID, limited to 53 bits for JSON readers.
+Pass its `stated` properties to the system generator. This keeps the star
+you open at the temperature of the point you selected. The provider
+supplies mass and luminosity in solar units, radius in Earth radii and
+temperature in kelvin. Consumers need no stellar evolution model.
+
+These are estimates for exploring a generated neighborhood. Absolute
+visual magnitude stands in for bolometric magnitude, the temperature
+and luminosity set the radius, and an approximate main sequence relation
+sets a mass between 0.08 and 8 solar masses. Giants and very cool stars
+are particularly uncertain. Each recipe starts a single host system.
+
+`centerOn` translates the same finite population into the selected
+star's frame for the sky in Ray. It removes that star from the background,
+adds the old origin and recomputes directions, distances and apparent
+brightness. Navigator translates its bounded sample of that population
+from the original coordinates on every change of host. Returning home
+restores the original graph inputs. The sample has no new stars beyond
+its original boundary.
+
 ## The data
 
 The first line says where the numbers come from and which units they have. The second one is the center of the galaxy, with the `pole` at a right angle to its plane. Each line after that is a star.

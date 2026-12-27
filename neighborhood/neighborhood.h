@@ -22,6 +22,7 @@ struct Star {
     double temperature = 0; // in K
     std::string kind;       // O B A F G K M
     bool giant = false;
+    std::uint64_t systemSeed = 0; // local system generation key, exact in JSON doubles
 };
 struct Sky {
     std::vector<Star> stars; // the brightest first
@@ -32,6 +33,10 @@ struct Sky {
 
 constexpr double visible = 6.5, close = 5; // all stars down to this magnitude, and all within so many parsecs
 Sky of(std::uint64_t seed, double faintest = visible);
+
+// Move to a named host in the same finite catalogue. Home replaces
+// the host and the directions and apparent magnitudes change together.
+bool centerOn(Sky& sky, const std::string& host, double homeTemperature, double homeLight);
 
 double lux(double magnitude); // of the light that arrives
 } // namespace neighborhood

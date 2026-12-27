@@ -170,9 +170,16 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, cons
 }
 
 // The stars around, along the axes of the body one stands on.
-QString starsOf(const sky::Sky& now, double seed) {
+QString starsOf(const sky::Sky& now, const QJsonObject& host) {
+    const auto frame = host["neighborhood"].toObject();
+    auto sky = neighborhood::of(std::uint64_t(frame.value("seed").toDouble(host["seed"].toDouble())));
+    if (!frame.isEmpty() && !neighborhood::centerOn(sky,frame["host"].toString().toStdString(),
+            frame["homeTemperature"].toDouble(),frame["homeLight"].toDouble())) {
+        qWarning("Cannot place the requested star in its neighborhood");
+        return {};
+    }
     QString text = "# x y z, lux, red green blue. Made up from the seed (neighborhood)\n";
-    for (const auto& s : neighborhood::of(std::uint64_t(seed)).stars) {
+    for (const auto& s : sky.stars) {
         if (s.magnitude > neighborhood::visible) continue;
         using places::operator+, places::operator*;
         const auto v = now.axes[0] * s.toward[0] + now.axes[1] * s.toward[1] + now.axes[2] * s.toward[2];
@@ -334,7 +341,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
         said << render.notices << light.said();
-        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, lights, render.records};
+        return {text, {}, starsOf(out->now, star), "space around " + id, said, {}, {}, false, lights, render.records};
     }
     // Another coast than in that scene, where few clouds stand before a low sun
     // over the sea, so that its color and strength show at a glance.
@@ -395,7 +402,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         // Above all mountains, and never quite straight down, which a scene does not allow.
         text += viewpoint(frame, "there", sky::up(there) * (planetRadius + (high ? orbitHeight : 9000)), sky::toward({std::max(to.to.height, -89.9 * degree), to.to.azimuth}, there), to.half, "j") + "\n";
     }
-    const auto lights = wish.sky && !wish.names ? starsOf(now, star["seed"].toDouble()) : QString();
+    const auto lights = wish.sky && !wish.names ? starsOf(now, star) : QString();
     QString table;
     const auto c = groundColor(body).value_or(sky::colorOf(body));
     const auto bare = " (bare " + three({c[0], c[1], c[2]}, 4) + ")";

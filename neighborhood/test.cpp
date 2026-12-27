@@ -65,6 +65,13 @@ int main() {
     const auto& star = one.stars[0];
     check(one.stars.size() == 9352 && star.id == "s6-1" && std::abs(star.magnitude + 3.107739) < 1e-5 && std::abs(star.distance - 3.60326) < 1e-5 && std::abs(star.toward[0] + .321609) < 1e-5 && std::abs(one.center[1] - .28607) < 1e-5, "the sky of seed 190 is another one than on the day it was made", star.magnitude, -3.107739);
     check(std::abs(neighborhood::lux(0) - 2.128e-6) < 1e-9, "the light of magnitude 0", neighborhood::lux(0), 2.128e-6);
+    auto shifted = one;
+    check(neighborhood::centerOn(shifted,star.id,5772,1), "open a neighbouring star");
+    const auto home = std::find_if(shifted.stars.begin(),shifted.stars.end(),[](const auto& s){return s.id=="home";});
+    check(home != shifted.stars.end() && std::abs(home->distance-star.distance)<1e-7 &&
+          std::abs(home->toward[0]+star.toward[0])<1e-7, "home lies in the reverse direction");
+    check(std::none_of(shifted.stars.begin(),shifted.stars.end(),[&](const auto& s){return s.id==star.id;}),
+          "the current host must not also be a distant light");
     std::puts(bad ? "failed" : "The stars are as many, as bright and as close to the plane as the tables say.");
     return bad != 0;
 }
