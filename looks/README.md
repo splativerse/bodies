@@ -60,14 +60,25 @@ Ray's own ground stands in for that of every body, with its own size and air. `s
 
 Bare ground has the color of the row `ground-color`, or without one that of the ball of the body in the sky. Above 1,000 K it would glow. Ray's ground has no light of its own, so it is painted in the color of that glow, and `said` calls it paint. The first two have a `coast`. The other two have a `surface`, a summit with an open view. Clouds cover the share that the row `cloud` says, from .05 to .95. Ray draws no fewer, and dry or frozen ground without such a row gets the fewest. A sea without it has those of Ray. Where the air is lost, a Ray whose `--forms` name `air` for `planet` gets `(air 0)`, a black sky without clouds. With another one the sky is a stand-in, and `said` tells so. A Ray without the words `bare` and `ice` shows the greens of the Earth there, with a clearing around the start, and open water in place of ice. `said` tells so.
 
-## Giants
+## Whole bodies and their moons
 
-A giant or a planet hulled in hydrogen has no ground. With `--can sky` it has one place, `orbit`, from where it is 40 degrees wide, or its rings 60. The star stands 60 degrees to the side, so three quarters of the disc have light. Of all such places it is one that is a little above the sunlit side of the rings and has moons in the picture.
+Start `./splat kinds` and open the places for a body. The [example system](../system/kinds.jsonl) supplies deliberate examples of the [thirteen queries](../system/kinds.txt). The generator reads properties such as iron fraction, air, ice, relief and heating. A body's name does not select its appearance. For example, airless metal-rich ground has darker, greyer patches. Dry basins under air accumulate warm dust. These colours illustrate the inputs and are not a measured spectrum.
 
-- **Around the camera.** Ray takes a camera only up to 100,000 km from its own planet, and has no scene without one. So the camera hangs 90,000 km above that planet, looks away from it, and the system stands around the camera. The planet of Ray then is a small ball below and behind.
-- **Lengths** are scaled so that the giant is 10,000 km away, whatever its size. All angles are true from the start of the scene. In flight without a run the way to its middle takes about 8 seconds, and a turn around it about 50. Nothing stops the camera there: it goes in, sees nothing of the giant from inside, and comes out behind it.
-- **Light** is drawn at half to one and a half times that of the Earth, since nothing else is lit there and a camera would set itself to the giant.
-- Ray draws giants round, though they are a little flat, and one ring of several.
+![Ray renders of all thirteen examples, followed by the moon system, coast and studio camera guides.](figures/body-views.png)
+
+| Try in the session | What to look for |
+| --- | --- |
+| `go iron globe` then `go desert globe` | Compare exposed rock and dust-filled basins. |
+| `go lakes globe`, `go continents globe`, `go ocean globe` | Compare the amount of water with the land and cloud cover. |
+| `go ice-giant orbit` then `go giant orbit` | Compare the atmospheres and the broadest ring around each. |
+| `go giant moons` then `ray hud maximum` | See the moon paths, the size of the giant and the width of the view at its centre. |
+
+`globe` adds a whole-body map for solid planets and moons. The local `orbit` and ground places still use Ray's terrain. Coastlines can differ between those two representations. Hydrogen envelopes and giants have an `orbit` view and no ground. For a parent with moons, `moons` backs the camera out to include the outer paths. The phase angle stays at 60 degrees, with three quarters of the disc illuminated.
+
+- **Provider contract.** With `planet ground` in `ray --forms`, the space scene turns off the stand-in planet. Older engines keep their previous places and may show their own planet behind the camera. Supply `--plate` and `--maps` for texture maps. Without these, bodies have solid colours.
+- **Geometry.** Where Ray offers both `distant focus` and `track`, the reference body supplies metres per scene unit. The positions and ellipses come from the same orbital elements used by Navigator. Only the local family supplies paths. Their phase and orientation are illustrative. The renderer projects the supplied ellipses with the live lens.
+- **Lengths.** A uniform scale places the reference centre 10,000 km away in scene units. That keeps camera motion practical across body sizes and preserves angular sizes. The HUD reports physical lengths. During free movement Ray keeps the camera just outside each sphere.
+- **Lighting.** The adapter limits exposure to make distant and close planets visible. The maps show reflected light, including on molten terrain. Ray draws spherical bodies and one ring per body.
 
 ## One star at every hour
 

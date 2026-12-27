@@ -1,6 +1,7 @@
 // looks as a program: reads bodies as `system` prints them, and says for each one
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
+#include "sky.h"
 #include "../system/stars.h"
 #include "../modules/surface/surface.h"
 #include "scene/scene.h"
@@ -11,6 +12,8 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -38,7 +41,9 @@ QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, 
         if (b["id"] == of || b["kind"] == "star" || (b["kind"] == "ring" && (b["parent"] == of || b["parent"] == around)) || b["id"] == around) data += line(b);
     }
     const auto name = [](const QByteArray& of) { return QString::fromLatin1(QCryptographicHash::hash(of, QCryptographicHash::Sha1).toHex().left(12)); };
-    const auto asked = maps.absoluteFilePath("asked-" + name(plate.toUtf8() + data + of.toUtf8() + QByteArray::number(wide)));
+    // A rebuilt generator can change the map even with identical graph inputs.
+    const auto revision = QByteArray::number(QFileInfo(plate).lastModified().toMSecsSinceEpoch());
+    const auto asked = maps.absoluteFilePath("asked-" + name(plate.toUtf8() + revision + data + of.toUtf8() + QByteArray::number(wide)));
     if (QFile before(asked); before.open(QIODevice::ReadOnly))
         if (const auto file = QString::fromUtf8(before.readAll()); QFile::exists(file)) return file;
     QProcess run;
@@ -66,6 +71,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
         return it != ray.end() && std::find(it->second.begin(), it->second.end(), field) != it->second.end();
     };
     wish.sky = has("distant", "light") && ray.count("far-lights");
+    wish.space = wish.sky && has("planet", "ground");
+    wish.guides = has("distant", "track") && has("distant", "focus");
     wish.air = has("planet", "air");
     wish.bare = has("planet", "bare") && has("planet", "ice");
     wish.toward = has("sun", "toward");
@@ -142,6 +149,10 @@ int main(int argc, char** argv) {
         else {
             auto places = looks::places(made.text);
             if (!made.home) places.removeAll("home");
+            if (wish.names && wish.space) {
+                if (made.home && sky::canFrame(bodies, id, false)) places << "globe";
+                if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true)) places << "moons";
+            }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (!wish.names) {
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);

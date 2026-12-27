@@ -31,6 +31,13 @@ std::optional<Vec> placeOf(const QJsonArray& bodies, QJsonObject body) {
     }
     return {};
 }
+bool drawable(const QJsonObject& o) {
+    return (o["kind"] == "planet" || o["kind"] == "moon") &&
+           !o["class"].toObject()["value"].toString().isEmpty() && value(o, "radius") > 0;
+}
+bool companion(const QJsonObject& moon, const QString& id) {
+    return moon["kind"] == "moon" && moon["parent"] == id && drawable(moon) && value(moon, "orbit") > 0;
+}
 Vec axisIn(const QJsonObject& body) { return axisOf(pathOf(body), value(body, "tilt") * degree); }
 
 // The light of a whole ball after Lambert, against that when it is full.
@@ -79,13 +86,22 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
         const auto o = b.toObject();
         if (o["kind"] == "ring" && (itself || o["parent"] != id) && value(o, "inner") > 0 && value(o, "outer") > value(o, "inner"))
             out.rings.push_back({o["id"].toString(), o["parent"].toString(), value(o, "inner") * 1000 * grown, value(o, "outer") * 1000 * grown});
-        if ((!itself && o["id"] == id) || (o["kind"] != "planet" && o["kind"] != "moon") || o["class"].toObject()["value"].isNull()) continue;
+        if ((!itself && o["id"] == id) || !drawable(o)) continue;
         const auto there = placeOf(bodies, o);
         const double r = value(o, "radius") * earth;
         if (!there || !(r > 0)) continue;
         const auto way = *there - here;
         const double far = length(way), fromStar = length(*there);
         Other one{o["id"].toString(), o["kind"].toString(), o["parent"].toString(), along(way) * grown, along(axisIn(o)), r * grown, r * grown, colorOf(o), along(*there * (-1 / fromStar)), dot(here, here) / (fromStar * fromStar), {}, 99};
+        // Show the local family only. A remote system's paths would
+        // collapse to a point, and the focus planet's path crosses the eye.
+        if (o["kind"] == "moon" && (one.about == id || (body["kind"] == "moon" && one.about == out.about))) {
+            const auto p = pathOf(o);
+            const auto center = (p.at(0) + p.at(pi)) * .5;
+            if (p.size > 0)
+                one.track = Track{one.at + along(center - p.body()) * grown,
+                                  along(p.at(0) - center) * grown, along(p.at(pi/2) - center) * grown};
+        }
         if (o["kind"] == "moon" || !o["sun-day"].toObject()["value"].isDouble())
             if (const auto center = placeOf(bodies, find(bodies, one.about))) one.front = along(unit(*center - *there));
         const double albedo = (one.color[0] + one.color[1] + one.color[2]) / 3, share = 2. / 3 * albedo * lit(angle(way, *there)) * std::pow(r / far, 2) * one.light;
@@ -113,15 +129,30 @@ std::optional<Sky> of(const QJsonArray& bodies, const QString& id) {
     return around(bodies, id, *here, {x, pole, z}, 1 / radius, false);
 }
 
-std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away) {
+bool canFrame(const QJsonArray& bodies, const QString& id, bool family) {
+    const auto body = find(bodies, id);
+    const auto middle = placeOf(bodies, body);
+    if (!drawable(body) || !middle || !(length(*middle) > 0)) return false;
+    return !family || std::any_of(bodies.begin(), bodies.end(), [&](const auto& b) { return companion(b.toObject(), id); });
+}
+
+std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family) {
     const auto body = find(bodies, id);
     const auto middle = placeOf(bodies, body);
     const double radius = value(body, "radius") * earth;
-    if (!middle || !(length(*middle) > 0) || !(radius > 0)) return {};
+    if (!middle || !canFrame(bodies, id, family)) return {};
     const auto sun = unit(*middle * -1), pole = axisIn(body);
     double reach = radius;
     for (const auto& b : bodies)
         if (const auto r = b.toObject(); r["kind"] == "ring" && r["parent"] == id) reach = std::max(reach, value(r, "outer") * 1000);
+    if (family) {
+        for (const auto& b : bodies) {
+            const auto moon = b.toObject();
+            if (!companion(moon, id)) continue;
+            const auto orbit = pathOf(moon);
+            reach = std::max(reach, (orbit.size * (1 + orbit.eccentricity) + value(moon,"radius") * earth) * 1.18);
+        }
+    }
     const double far = std::max(radius / std::sin(20 * degree), reach / std::sin(30 * degree)), half = std::asin(radius / far);
     // Three quarters of the disc have light where the star stands 60 degrees beside the
     // eye. Of all these places it is one a little above the plane of the rings, on the
@@ -130,12 +161,19 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     const auto one = unit(std::abs(dot(sun, pole)) > .99 ? cross(sun, {1, 0, 0}) : cross(sun, pole)), two = cross(sun, one);
     std::vector<std::pair<Vec, double>> moons;
     for (const auto& b : bodies)
-        if (const auto o = b.toObject(); o["kind"] == "moon" && o["parent"] == id)
+        if (const auto o = b.toObject(); companion(o, id))
             if (const auto at = placeOf(bodies, o)) moons.push_back({*at - *middle, value(o, "radius") * earth});
     Vec best{};
     double least = 1e9;
     for (int k = 0; k < 360; ++k) {
         const auto way = sun * .5 + (one * std::cos(k * degree) + two * std::sin(k * degree)) * std::sqrt(.75);
+        // The family view looks down on the orbital plane. Preserve the
+        // phase angle and choose the clearest view of the paths.
+        if (family) {
+            const double cost = -std::abs(way[1]);
+            if (cost < least && std::abs(dot(way,pole)) < .9999) least = cost, best = way;
+            continue;
+        }
         double cost = std::abs(std::asin(std::clamp(dot(way, pole), -1., 1.)) - above) / degree;
         for (const auto& [at, r] : moons) {
             const auto to = at - way * far;
@@ -155,7 +193,10 @@ Sky turned(Sky sky, double noon) {
     const double c = std::cos(noon), s = std::sin(noon);
     const auto east = [&](Vec& v) { v = {c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]}; };
     east(sky.sun);
-    for (auto& o : sky.others) east(o.at), east(o.axis), east(o.sun), east(o.front);
+    for (auto& o : sky.others) {
+        east(o.at), east(o.axis), east(o.sun), east(o.front);
+        if (o.track) east(o.track->center), east(o.track->u), east(o.track->v);
+    }
     for (auto& v : sky.axes) east(v);
     return sky;
 }

@@ -249,6 +249,13 @@ struct Look {
             const V gray = mix(V{.20, .185, .17}, V{.12, .11, .10}, std::clamp(iron * 1.5, 0., 1.)), brown{.21, .155, .11};
             pale = mix(gray, brown, air ? .5 + .4 * mine : .6 * mine), dark = pale * .55;
             if (air) pale = mix(pale, {.36, .24, .14}, .5);
+            else {
+                // A neutral metal-rich surface with dark excavated patches.
+                // Keep its mean reflectance set by the body's albedo.
+                const double metal = ramp(.35, .75, iron);
+                pale = mix(pale, {.18, .19, .205}, metal);
+                dark = mix(dark, {.039, .044, .052}, metal);
+            }
         } else {
             // Ice with the dark dust of its rock. Old ice in strong cold turns red
             // under the light of its star, as on Pluto.
@@ -391,6 +398,12 @@ struct Look {
             // ground the climate leaves bare: old ice, and long leads where it broke.
             const double lead = std::abs(noise(p * 2.6 + V{noise(p * 5, grain + 53), 0, noise(p * 5, grain + 54)} * .35, grain + 52));
             return ice * (.86 + .22 * rough(p * 5, 4, grain + 55)) * (1 - .38 * (1 - ramp(.006, .03, lead)));
+        }
+        // Dry basins collect pale dust. Higher ground exposes darker rock.
+        // Use the same relief and water level as the submerged shelves.
+        if (water <= 1 && !icy) {
+            const double dust = 1 - ramp(-.24, .18, rock + .12 * rough(p * 8, 3, grain + 58));
+            c = mix(c * .74, V{.46, .26, .11}, .84 * dust);
         }
         if (known) return mix(c, ice, .92 * (1 - ramp(269.5, 272.5, here)));
         return water > 1 ? mix(c, ice, .9 * (1 - ramp(255, 266, here + 12 * (level - rock)))) : c;

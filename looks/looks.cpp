@@ -81,7 +81,7 @@ double turnOf(const places::Vec& axis, const places::Vec& front) {
 }
 
 // What stands in the sky, in the words of Ray. `eye` is where one looks from.
-QString inSky(const sky::Sky& now, const looks::Wish& wish, const places::Vec& eye = {}) {
+QString inSky(const sky::Sky& now, const looks::Wish& wish, const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
     // From a third of a degree on a body is some pixels wide, and has a face. The map
     // gets about as many pixels as Ray draws of the ball, in a window of usual size.
     const auto wideOf = [](double angle) { return angle < .3 * degree ? 0 : angle < 5 * degree ? 512 : 2048; };
@@ -94,6 +94,11 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, const places::Vec& e
         const auto map = file(o.id, wideOf(2 * o.radius / far));
         text += "(distant \"" + o.id + "\" (at " + three(o.at, 0) + ") (r " + plain(o.radius, 0) + ") (axis " + three(o.axis, 9) + ")";
         if (places::length(o.front) > 0) text += " (turn " + plain(turnOf(o.axis, o.front), 4) + ")";
+        if (wish.guides && o.id == focus) text += " (focus " + plain(metres, 12) + ")";
+        if (wish.guides && o.track) {
+            const auto& t = *o.track;
+            text += "\n  (track (center " + three(t.center, 4) + ") (u " + three(t.u, 4) + ") (v " + three(t.v, 4) + "))";
+        }
         // A map holds the whole color.
         text += map.isEmpty() ? " (color " + three(o.color, 5) + ")" : " (picture \"" + map + "\")";
         text += "\n  (light (toward " + three(o.sun, 9) + ") (strength " + plain(o.light, 9) + "))";
@@ -122,18 +127,17 @@ QString starsOf(const sky::Sky& now, double seed) {
     return text;
 }
 
-// A body without ground, seen from space. Everything stands around a camera that is far from
-// Ray's own planet, since a scene has to have that planet. It is behind the camera, beside the
-// star, so it is small and mostly dark there.
+// The camera stays in the same local numerical range at any physical scale.
+// A renderer without the ground switch still has its planet behind the camera.
 struct Space { sky::Sky now; places::Vec eye, toward; double farther; }; // farther: a true meter against one of the scene
-const sky::Other& find(const sky::Sky& now, const QString& id) { return *std::find_if(now.others.begin(), now.others.end(), [&](const auto& o) { return o.id == id; }); }
+constexpr double spaceDistance = 1e7;
 constexpr double spaceHalf = 31 * degree; // of a lens of 20 mm
-std::optional<Space> space(const QJsonArray& bodies, const QString& id) {
+std::optional<Space> space(const QJsonArray& bodies, const QString& id, bool family) {
     using places::operator+, places::operator*;
     // Ray takes places of a camera up to 100,000 km and flies about 1,200 km in a second out there.
     // So its middle is 8 seconds away and the way around it takes 50, whatever its size.
-    constexpr double height = 9e7, away = 1e7, up = 50 * degree;
-    auto made = sky::before(bodies, id, away);
+    constexpr double height = 9e7, up = 50 * degree;
+    auto made = sky::before(bodies, id, spaceDistance, family);
     if (!made) return {};
     Space out{std::move(made->sky), coasts.fromMiddle({0, height, 0}), {}, 1 / made->grown};
     // The picture has no horizon, but Ray holds its upper edge to the y of the scene.
@@ -141,7 +145,13 @@ std::optional<Space> space(const QJsonArray& bodies, const QString& id) {
     const auto turn = [&](places::Vec& v) { v = right * v[0] + top * v[1] + back * v[2]; };
     turn(out.now.sun);
     for (auto& v : out.now.axes) turn(v);
-    for (auto& o : out.now.others) turn(o.at), turn(o.axis), turn(o.sun), turn(o.front), o.at = out.eye + o.at;
+    for (auto& o : out.now.others) {
+        turn(o.at), turn(o.axis), turn(o.sun), turn(o.front), o.at = out.eye + o.at;
+        if (o.track) {
+            turn(o.track->center), turn(o.track->u), turn(o.track->v);
+            o.track->center = out.eye + o.track->center;
+        }
+    }
     out.toward = back * -1;
     return out;
 }
@@ -226,30 +236,43 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (floats && !wish.sky) return {{}, {}, {}, {}, {}, what + ". This Ray draws only bodies with ground."};
     if (floats && wish.at) return {{}, {}, {}, {}, {}, what + ", so it has no ground to stand on."};
 
+    const bool family = wish.space && wish.guides && wish.place == "moons" && !wish.at;
+    const bool globe = wish.space && wish.place == "globe" && !wish.at;
     const auto round = around(body, bodies);
     const auto star = find(bodies, round["parent"].toString());
-    const auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), floats);
+    const auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), floats || globe || family);
     if (!light.known) return {{}, {}, {}, {}, {}, "Nothing says how much light reaches " + id + "."};
 
     QFile file(scenes + "/planet/continents.scene");
     if (!file.open(QIODevice::ReadOnly)) return {{}, {}, {}, {}, {}, "Cannot read " + file.fileName() + "."};
     auto text = QString::fromUtf8(file.readAll());
     text.replace("\"plants.inc\"", "\"" + scenes + "/planet/plants.inc\"");
-    if (floats) {
-        const auto out = space(bodies, id);
+    if (floats || globe || family) {
+        const auto out = space(bodies, id, family);
+        if (!out && family) return {{}, {}, {}, {}, {}, "No moon system can be drawn for " + id + "."};
         if (!out) return {{}, {}, {}, {}, {}, "Nothing says where " + id + " stands."};
         // The camera starts there too, so that nothing leads down to the stand-in.
         static const QRegularExpression views(R"(\((camera|viewpoint) .*\)\n?)");
         text.remove(views);
-        const auto view = viewpoint(coasts, "orbit", out->eye, out->toward, spaceHalf, "o", 1e5);
-        text += view + "\n" + QString(view).replace("(viewpoint orbit", "(camera").remove(QRegularExpression(R"( \(focal-length .*\)(?=\)$))")) + "\n";
+        if (wish.space) {
+            static const QRegularExpression planetForm(R"(^\s*\(planet\s+)", QRegularExpression::MultilineOption);
+            const auto start = planetForm.match(text);
+            if (!start.hasMatch()) return {{}, {}, {}, {}, {}, "Missing planet form in continents.scene."};
+            text.insert(start.capturedEnd(), "(ground off) ");
+        }
+        const QString name = family ? "moons" : globe ? "globe" : "orbit";
+        const auto view = viewpoint(coasts, name, out->eye, out->toward, spaceHalf, "o", spaceDistance);
+        text += view + "\n" + QString(view).replace("(viewpoint " + name, "(camera").remove(QRegularExpression(R"( \(focal-length .*\)(?=\)$))")) + "\n";
         if (wish.names) return {text, {}, {}, {}, {}, {}, {}, false};
-        text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, out->eye) + "(far-lights \"" + lightsFile + "\")\n";
+        text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, out->eye, id, out->farther) + "(far-lights \"" + lightsFile + "\")\n";
         text.replace(QRegularExpression(R"re(\(snow "([^"]+)"\))re"), "(snow \"" + scenes + "/planet/\\1\")");
         if (!putSun(text, coasts, out->now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
-        const double from = places::length(places::operator-(find(out->now, id).at, out->eye)) * out->farther / 1000;
+        const double from = spaceDistance * out->farther / 1000;
         QStringList said{id + " from space, " + QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(from / 1000) * 1000, 'f', 0) + " km from its middle. The place is our choice.",
-            "Which way its moons stand is made up, as in the orbits, and so are the stars.", "Behind you is Ray's own planet, which does not belong here. Ray has no scene without it."};
+            "Which way its moons stand is made up, as in the orbits, and so are the stars."};
+        if (!wish.space) said << "Behind you is Ray's own planet, a placeholder in this renderer.";
+        else if (text.contains("(picture ")) said << "The globe uses a generated map. Local terrain can differ.";
+        if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
         said << light.said();
         return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false};
     }
