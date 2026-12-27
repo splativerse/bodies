@@ -26,6 +26,11 @@ A kind is a query on values ([kinds.txt](kinds.txt)), and all its limits are fre
 
 **Worlds rich in carbon never come out:** no row says how much carbon a star has. They should be very rare. Of 849 stars like the Sun only four come near as many atoms of carbon as .8 for each of oxygen ([Brewer and Fischer 2016](https://arxiv.org/abs/1608.06286)).
 
+[Heat below the surface](geology.md) can now distinguish two cold bodies
+with the same water inventory. Search for `buried-water=possible` to find
+those where internal heating can melt ice under a lid. Very deep columns
+may reach an unmodelled ice phase first and stay unclassified.
+
 ## Values that are missing
 
 | Value | From | For |
@@ -33,7 +38,7 @@ A kind is a query on values ([kinds.txt](kinds.txt)), and all its limits are fre
 | `dust` | air, wind, water | haze and dunes |
 | `cloud-tops` | `balance` | the look of giants |
 | `rain`, `basins` | warmth, sea, relief | lakes at heights of their own |
-| `heat-below`, then `ice-shell` and `surface-age` | age, rock, tides | ice worlds with a sea below, and craters |
+| `surface-age` | heat below, impacts, resurfacing | craters and young terrain |
 | `mantle-lost` | a rare blow, drawn | iron worlds. It would change bodies of plain seeds |
 | `carbon-oxygen` | drawn for the star | carbon worlds |
 

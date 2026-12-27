@@ -40,6 +40,7 @@ One body stands on each line, as JSON: the star, then each planet from the insid
 ./build/bin/system --find "class=rock air sea<.2 warmth>270" --seeds 1000 --with climate
 ./build/bin/system --queries system/kinds.txt --most 0 --with climate   # how many of each kind
 ./build/bin/system - --find "water=liquid" < system/sun.jsonl
+./build/bin/system - --find "buried-water=possible" < system/sun.jsonl
 ```
 
 `--find` looks through the seeds from 1 on, or through one system on standard input, and prints a line for each body that meets all conditions, with its seed. Behind them comes a line with the counts. A condition is a name with a word or a number, in the usual unit, or a name alone for some of it. `star.class=G` asks about the star. A word such as `ice` finds `ice and rock` too, unless a body that meets the rest is just that word. Each system works out only what is asked for, and conditions that need the climate come last, so 1,000 systems took .4 and .9 seconds for the first two lines here, on four cores.
@@ -105,6 +106,7 @@ Each of them has the `note` that it is made up. The size, the shape and the lean
 
 - **`sea`** is the share of the ground under a sea. It follows from the water that a body got, which is the row `ice`, and from the relief of its ground. The relief is chosen so that the water of the Earth covers .71 of it.
 - **`volcanoes`** is the gas that comes out of the ground, 1 for the Earth. It fades with age, and faster in small bodies, with a drawn factor of 2 up or down. The heat of tides is not in it, so Io gets too little.
+- **[Internal heat and ice](geology.md)** give a first estimate of melting below a frozen surface from the rock, age and orbit. `--why europa.ice-shell` on `sun.jsonl` shows how far down the ice reaches.
 - **`--with climate`** works out warmth, snow and cloud by [climate](../climate/README.md): `warmth`, `latitudes`, `snow-line`, `white`, `cloud`, `freezes`, `settled` and what the air came to be. It takes 1 to 60 ms for a body. `--why p3.warmth` works without it.
 - **`water` follows the climate** with this option, where there is one: what thaws at some time of the year may be liquid. Without it the word goes by the light alone, as air and sea do in any case. `--why` says which of them decided.
 - **`albedo` and `balance` stay the guess** without a climate, since air and water are worked out from them first. The light that the climate sends back is `climate-albedo`.

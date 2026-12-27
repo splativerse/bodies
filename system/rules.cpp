@@ -5,6 +5,7 @@
 // answer is none. A name has one unit for all bodies, so a file can be sorted.
 #include "stars.h"
 #include "glow.h"
+#include "physics.h"
 #include "places.h"
 #include <algorithm>
 #include <array>
@@ -17,9 +18,8 @@ using Body = graph::Entry;
 using System = graph::Graph;
 namespace {
 
-constexpr double G = 6.6743e-11, earthMass = 5.9722e24, earthRadius = 6.371e6, sunMass = 332946; // the last in Earths
-constexpr double sunRadius = 109.076, au = 1.495978707e11, day = 86400, year = 365.25; // radii of the Earth, meters, seconds, days
-constexpr double pi = 3.14159265358979323846, sunlike = 5772;
+using namespace physics;
+constexpr double sunMass = 332946, sunRadius = 109.076, year = 365.25, sunlike = 5772;
 
 // ---- From an even number between 0 and 1 to the odds that are meant
 double logEven(double u, double low, double high) { return low * std::pow(high / low, u); }
@@ -548,7 +548,7 @@ std::vector<Rule> rules() {
         // ---- Its turning
         {"first-day", "hour", world, "odds: evenly in its logarithm, 6 to 40 at birth", [](Ask& a) { return logEven(a.dice(), 6, 40); }},
         {"lock-time", "Gyr", world, "until one side faces what it goes around, by tides (Gladman and others 1996). A factor of ten or worse", [](Ask& a) {
-            const bool gas = a("hydrogen") > .05; const double Q = gas ? 1e5 : 100, k2 = gas ? .4 : .3, R = a("radius") * earthRadius, spin = 2 * pi / (a("first-day") * 3600);
+            const bool gas = a("hydrogen") > .05; const double Q = gas ? 1e5 : solidQ, k2 = gas ? .4 : solidK2, R = a("radius") * earthRadius, spin = 2 * pi / (a("first-day") * 3600);
             const double pull = a.up("mass") * earthMass; return spin * std::pow(a("orbit") * au, 6) * .33 * a("mass") * earthMass * Q / (3 * G * pull * pull * k2 * R * R * R) / (year * day * 1e9); }},
         {"day", "hour", world, "one turn against the stars: the first day, slowed evenly until lock-time, then the period", [](Ask& a) {
             const double left = 1 - a.root("age") / a("lock-time"), locked = a("period") * 24; return left <= 0 ? locked : std::min(a("first-day") / left, std::max(locked, a("first-day"))); }},

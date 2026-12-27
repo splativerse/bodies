@@ -145,10 +145,36 @@ static void keepsRules(uint64_t seed) {
 }
 
 // Our own system: masses, orbits, matter and days are stated, the rest is compared.
+static void geologyTest(const Read& read) {
+    const auto query = [&](const char* id, const char* name, const char* change = nullptr) {
+        Read data = read;
+        if (change) state(data, change);
+        System g(data.seed, data.statements);
+        return g.get(*g.find(id), name);
+    };
+    check(systems().extensions.count("bodies.geology.ice"), "the heat and ice rules should declare their dependencies");
+    const double rock = query("europa", "heat-rock").number, tide = query("europa", "heat-tide").number;
+    check(rock > .003 && rock < .005 && tide > .03 && tide < .06, "Europa's rock and tide heat fluxes in W/m2");
+    check(query("europa", "heat-rock", "star.age=1").number > rock, "younger silicates should release more heat");
+    // The graph keeps six significant digits.
+    check(std::abs(query("europa", "heat-tide", "europa.eccentricity=.0188").number / tide - 4) < 2e-5, "double the eccentricity, quadruple the heating");
+    check(!query("europa", "heat-tide", "europa.eccentricity=.2").is(), "the small-eccentricity approximation has a limit");
+    check(query("europa", "heat-tide", "europa.period=4.16731").is(), "a rounded synchronous day still locks to its period");
+    const auto earth = query("earth", "heat-below");
+    check(earth.is() && !earth.note.empty() && earth.number == query("earth", "heat-rock").number, "asynchronous heat should identify the missing tide");
+    check(!query("jupiter", "heat-below").is() && !query("io", "ice-shell").is(), "no solid surface on Jupiter or ice inventory on Io");
+    const double lid = query("europa", "ice-shell").number, water = query("europa", "ice-column").number;
+    check(lid > 10 && lid < 20 && lid < water && query("europa", "buried-water").text == "possible", "Europa can melt ice below the lid");
+    const char* circular = "europa.eccentricity=0";
+    check(query("europa", "ice-shell", circular).number == water && query("europa", "buried-water", circular).text == "frozen", "without eccentricity Europa freezes through in this model");
+    check(query("ganymede", "buried-water").none.find("high-pressure") != std::string::npos, "a deep column can leave the domain of ice Ih");
+}
+
 static void ownSystem(const std::string& file) {
     std::ifstream in(file);
     if (!in) { check(false, file + " cannot be read"); return; }
     const Read read = fromLines({std::istreambuf_iterator<char>(in), {}});
+    geologyTest(read);
     System s(read.seed, read.statements);
     struct Row { const char *id, *name; double real, within; };
     double worst = 0;
