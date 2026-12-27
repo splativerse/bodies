@@ -69,3 +69,18 @@ assert observe(13.52, "age", "home")["none"] == "not yet forming"
 assert observe(14, "age")["none"] == "before time zero"
 assert observe(0, "age", "wanderer")["none"] == "unknown start"
 assert observe(0, "age", world=example.replace('"began":0.2', '"began":0.2,"ended":9'))["none"] == "ended"
+
+galaxy = run("--browse", "spiral")
+assert galaxy["path"] == path[:5] and len(galaxy["spans"]) == 5
+assert galaxy["focus"]["morphology"] == "barred spiral" and galaxy["focus"]["ageGyr"] == 13.6
+assert galaxy["spans"][0] == 2**90 and galaxy["spans"][-1] == 1e21
+assert [e["id"] for e in galaxy["siblings"]] == ["veil"]
+assert [e["id"] for e in galaxy["children"] if e.get("component") == "arm"] == ["arm-a", "arm-b"]
+assert run("--browse", "studio")["focus"]["offset"] == [-25, 0, 0]
+assert run("--near", "any", "0", "0", "0")["focus"]["id"] == "arc"
+assert run("--near", "galaxy", "0", "0", "0")["focus"]["id"] == "spiral"
+run("--near", "galaxy", "0", "0", "0", data=short, reject=True)
+run("--browse", "unknown", reject=True)
+seam = f'''{{"id":"edge","kind":"star","dx":{2**89},"dy":0,"dz":0}}
+{{"id":"local","kind":"star","dx":0,"dy":0,"dz":0}}'''
+assert run("--near", "star", f"-{half}:2", "0", "0", data=seam)["focus"]["id"] == "edge"

@@ -41,3 +41,15 @@ build/bin/atlas --inspect spiral.age < atlas/example.jsonl
 ```
 
 The fictional galaxy is 13.6 Gyr old in the first query. The second sees it only 0.08 Gyr into a two-billion-year formation process. Missing dates stay unknown. A time before formation or after the end yields a reason. These coarse queries use the graph's six significant digits. They do not integrate cosmological expansion, derive lookback from distance or change the appearance or visibility of authored scenes.
+
+## Browse a reference frame
+
+```sh
+build/bin/atlas --near any 0 0 0 < atlas/example.jsonl
+build/bin/atlas --browse spiral < atlas/example.jsonl
+build/bin/atlas --inspect spiral.morphology < atlas/example.jsonl
+```
+
+The galaxies module registers morphology and optional regions with a component role. Space supplies a viewing width (`span`) and local offsets in metres (`dx`, `dy`, `dz`, or the existing scene coordinates). These are illustrative placements in the example. A frame can contain a moon, so its width can exceed the body's diameter. The atlas evaluates properties through the selected graph modules, including age and phase when history is present.
+
+A browse result gives the placement path, the corresponding widths in the same order, the focus and up to 128 children and 128 siblings with full counts. Offsets use each item's parent frame. A missing offset means the placement is unknown. Nearest accepts a kind or `any` and three universal axes in the same format as `--delta`. It scans this finite graph, skips incomplete placements and minimizes distance to the spherical viewing extent, then width and identifier. A placed item without a width is a point. This is a reference implementation for small authored worlds.

@@ -3,6 +3,7 @@
 #include "scene/scene.h"
 #include "space.h"
 #include "history.h"
+#include "browse.h"
 #include <iostream>
 #include <stdexcept>
 
@@ -42,7 +43,11 @@ void galaxies(Module& m) {
     frame(m, "galaxy-cluster", {"frame", "supercluster"});
     frame(m, "galaxy-group", {"frame", "supercluster", "galaxy-cluster"});
     frame(m, "galaxy", {"frame", "supercluster", "galaxy-cluster", "galaxy-group"});
-    frame(m, "star-cluster", {"frame", "galaxy"});
+    frame(m, "galaxy-region", {"galaxy"});
+    frame(m, "star-cluster", {"frame", "galaxy", "galaxy-region"});
+    const auto unknown = [](Ask&) { return Value::nothing("unspecified"); };
+    m.rules.push_back({"morphology", "", selected(m, {"galaxy"}), "galaxy morphology", unknown});
+    m.rules.push_back({"component", "", selected(m, {"galaxy-region"}), "structural role", unknown});
 }
 
 void systems(Module& m) {
@@ -73,8 +78,8 @@ void debris(Module& m) {
 }
 
 struct Extension { const char* name; void (*install)(Module&); bool hostsScenes = true; };
-constexpr Extension modules[] = {{"space", space::install, false}, {"galaxies", galaxies}, {"systems", systems}, {"stars", stars},
-                                 {"planets", planets}, {"debris", debris}, {"history", history::install, false}};
+constexpr Extension modules[] = {{"galaxies", galaxies}, {"systems", systems}, {"stars", stars},
+                                 {"planets", planets}, {"debris", debris}, {"history", history::install, false}, {"space", space::install, false}};
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -106,6 +111,8 @@ int main(int argc, char** argv) try {
         std::cout << result << "]\n";
         return 0;
     }
+    if (first < argc && (std::string(argv[first]) == "--browse" || std::string(argv[first]) == "--near"))
+        return atlas::browse(m, argc - first, argv + first);
     return graph::sceneCommand(std::move(m), argc - first + 1, argv + first - 1);
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
