@@ -74,10 +74,32 @@ constexpr double orbitHeight = 5e6; // as in that scene
 
 // The degrees by which a body is turned around its axis, so that longitude 0 lies in this
 // direction. Ray takes the shortest turn from y to the axis first, and z goes along.
-double turnOf(const places::Vec& axis, const places::Vec& front) {
-    const auto& a = axis;
-    const places::Vec zero = a[1] < -1 + 1e-12 ? places::Vec{0, 0, -1} : places::Vec{-a[0] * a[2] / (1 + a[1]), -a[2], 1 - a[2] * a[2] / (1 + a[1])};
+places::Vec zeroOf(const places::Vec& a) {
+    return a[1] < -1 + 1e-12 ? places::Vec{0, 0, -1} : places::Vec{-a[0] * a[2] / (1 + a[1]), -a[2], 1 - a[2] * a[2] / (1 + a[1])};
+}
+double turnOf(const places::Vec& a, const places::Vec& front) {
+    const auto zero = zeroOf(a);
     return std::atan2(places::dot(front, places::cross(a, zero)), places::dot(front, zero)) / degree;
+}
+
+// Convert the picture axes into the geographic axes of the rendered
+// globe. Locked moons have a turn relative to the default meridian.
+QJsonArray globeLights(const QJsonArray& bodies, const QString& id, const sky::Sky& picture) {
+    using namespace places;
+    for (const auto& o : picture.others) {
+        if (o.id != id) continue;
+        const auto zero = zeroOf(o.axis);
+        const auto angle = length(o.front) > 0 ? turnOf(o.axis,o.front)*degree : 0.;
+        const auto front = zero*std::cos(angle) + cross(o.axis,zero)*std::sin(angle);
+        const auto east = cross(o.axis,front);
+        sky::Sky geographic{};
+        for (size_t i=0; i<3; ++i) {
+            const auto& a = picture.axes[i];
+            geographic.axes[i] = {dot(a,east),dot(a,o.axis),dot(a,front)};
+        }
+        return sky::illumination(bodies,id,geographic);
+    }
+    return {};
 }
 
 // Keep the original request alongside the scene that Ray can actually draw.
@@ -300,7 +322,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         const QString name = family ? "moons" : globe ? "globe" : "orbit";
         const auto view = viewpoint(coasts, name, out->eye, out->toward, spaceHalf, "o", spaceDistance);
         text += view + "\n" + QString(view).replace("(viewpoint " + name, "(camera").remove(QRegularExpression(R"( \(focal-length .*\)(?=\)$))")) + "\n";
-        if (wish.names) return {text, {}, {}, {}, {}, {}, {}, false};
+        const auto lights = globeLights(bodies,id,out->now);
+        if (wish.names) return {text, {}, {}, {}, {}, {}, {}, false, lights};
         text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, render, out->eye, id, out->farther) + "(far-lights \"" + lightsFile + "\")\n";
         text.replace(QRegularExpression(R"re(\(snow "([^"]+)"\))re"), "(snow \"" + scenes + "/planet/\\1\")");
         if (!putSun(text, coasts, out->now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
@@ -311,7 +334,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
         said << render.notices << light.said();
-        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, render.records};
+        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, lights, render.records};
     }
     // Another coast than in that scene, where few clouds stand before a low sun
     // over the sea, so that its color and strength show at a glance.
@@ -340,7 +363,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto there = wish.at ? sky::Spot{wish.at->latitude * degree, wish.at->longitude * degree} : here;
     const bool high = wish.at && wish.at->orbit;
     const auto day = sky::turned(*made, wish.toward ? sky::morning(*made, there, high ? lowAbove : low) : clearOf(*made, sky::morning(*made, there, high ? lowAbove : low), there, frame));
-    const auto after = wish.sky && !wish.names ? sky::turned(*made, sky::night(*made, here)) : day;
+    const auto after = wish.sky && (!wish.names || dark) ? sky::turned(*made, sky::night(*made, here)) : day;
     const auto& now = dark ? after : day;
     auto drawn = day; // nobody looks at a planet that Ray does not draw
     if (!wish.sky) drawn.others.clear();
@@ -430,5 +453,5 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
-    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, render.records};
+    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, sky::illumination(bodies,id,now), render.records};
 }

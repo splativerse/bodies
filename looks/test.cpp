@@ -1,5 +1,6 @@
 // What looks makes of a few bodies. Without a card, and without Ray.
 #include "looks.h"
+#include "sky.h"
 #include "air.h"
 #include "ground.h"
 #include "shares.h"
@@ -243,6 +244,27 @@ int main(int, char** argv) {
         const bool wet = day.text.contains("viewpoint coast");
         check(wet == (id == "p12" || id == "p6" || id == "p3"), "a coast only where there is a sea");
         const auto shore = place(day.text, wet ? "coast" : "surface")[0], sun = sunOf(day.text);
+        if (id == "p12") {
+            check(night.illumination != day.illumination, "night changes the map");
+            const auto quick = looks::scene(kept,id,scenes,{.names=true,.sky=true,.place="night"});
+            check(quick.illumination == night.illumination, "quick night uses the same hour");
+            const auto globe = looks::scene(kept,id,scenes,{.sky=true,.space=true,.place="globe"});
+            const auto preview = looks::scene(kept,id,scenes,{.names=true,.sky=true,.space=true,.place="globe"});
+            check(!preview.illumination.isEmpty() && preview.illumination == globe.illumination,
+                  "the globe preview uses the rendered meridian");
+            const auto direction = globe.illumination.at(0).toObject()["toward"].toArray();
+            check(direction.at(0).toDouble() > .86 && std::abs(direction.at(2).toDouble()) < .01,
+                  "the sun stands near 90 east on the kept globe");
+            auto pair = kept;
+            QJsonObject other;
+            for (const auto& b : kept) if (b.toObject()["id"] == "p4") other = b.toObject();
+            other["kind"] = "star";
+            other["id"] = "companion";
+            pair.append(other);
+            const auto lights = sky::illumination(pair,id,*sky::of(pair,id));
+            check(lights.size() == 2 && lights.at(1).toObject()["toward"] != lights.at(0).toObject()["toward"],
+                  "each orbiting star supplies its own direction");
+        }
         // Where the scene has its start on Ray's planet, in degrees north and east.
         const auto body = [&] { for (const auto& b : kept) if (b.toObject()["id"] == id) return b.toObject(); return QJsonObject(); }();
         const auto& own = looks::shareOf(looks::seaPercent(body));
@@ -252,6 +274,12 @@ int main(int, char** argv) {
         // A Ray that takes the sun along the axes of the planet gets the hour that was meant, and the plain numbers.
         const auto free = looks::scene(kept, id, scenes, {.sky = true, .toward = true});
         const auto way = QRegularExpression(R"(\(sun \(toward (\S+) (\S+) (\S+)\) \(color)").match(free.text);
+        const auto light = free.illumination.first().toObject();
+        const auto toward = light["toward"].toArray();
+        check(light["id"] == "star" && toward.size() == 3 &&
+              angle({toward.at(0).toDouble(),toward.at(1).toDouble(),toward.at(2).toDouble()},
+                    {way.captured(1).toDouble(),way.captured(2).toDouble(),way.captured(3).toDouble()}) < .001,
+              "standpoint and the lit scene use the same hour");
         const auto spot = [&](const places::Vec& v) { // from the scene to the axes of the planet
             const double n = startNorth * places::pi / 180, e = startEast * places::pi / 180, ahead = v[1] * std::cos(n) + v[2] * std::sin(n);
             return places::Vec{ahead * std::sin(e) + v[0] * std::cos(e), v[1] * std::sin(n) - v[2] * std::cos(n), ahead * std::cos(e) - v[0] * std::sin(e)};

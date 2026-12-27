@@ -190,6 +190,29 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     return Before{around(bodies, id, *middle + best * far, {right, top, best}, grown, true), grown};
 }
 
+QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& frame) {
+    QJsonArray lights;
+    const auto body = find(bodies,id);
+    const auto here = placeOf(bodies,body);
+    if (!here) return lights;
+    const auto root = [&](QJsonObject o) {
+        while (!o["parent"].toString().isEmpty()) o = find(bodies,o["parent"].toString());
+        return o["id"].toString();
+    }; // placeOf has already checked these parent chains
+    const auto system = root(body);
+    for (const auto& row : bodies) {
+        const auto star = row.toObject();
+        if (star["kind"] != "star") continue;
+        const auto there = placeOf(bodies,star);
+        if (!there || root(star) != system || !(length(*there-*here) > 0)) continue;
+        const auto d = unit(*there-*here);
+        const auto& axes = frame.axes;
+        const auto v = axes[0]*d[0] + axes[1]*d[1] + axes[2]*d[2];
+        lights.append(QJsonObject{{"id",star["id"]},{"toward",QJsonArray{v[0],v[1],v[2]}}});
+    }
+    return lights;
+}
+
 Sky turned(Sky sky, double noon) {
     const double c = std::cos(noon), s = std::sin(noon);
     const auto east = [&](Vec& v) { v = {c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]}; };
