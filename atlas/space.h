@@ -54,6 +54,19 @@ inline std::string address(Axis a) {
 
 inline void install(graph::Module& m) {
     const auto root = m.kinds.front().bit;
+    graph::Kinds objects = 0, frames = 0;
+    for (const auto& k : m.kinds) {
+        if (k.bit == root) continue;
+        objects |= k.bit;
+        if (k.name != "scene") frames |= k.bit;
+    }
+    const auto unknown = [](graph::Ask&) { return graph::Value::nothing("unplaced"); };
+    m.rules.push_back({"span", "m", objects, "width of the local view", unknown});
+    m.ranges["span"] = {0, std::ldexp(1., periodPower)};
+    if (frames) for (const auto key : {"dx", "dy", "dz"}) {
+        m.rules.push_back({key, "m", frames, "offset from parent", unknown});
+        m.ranges[key] = {-std::ldexp(1., periodPower-1), std::ldexp(1., periodPower-1)};
+    }
     m.rules.push_back({"topology", "", root, "periodic in three axes", [](graph::Ask&) { return "flat-3-torus"; }});
     m.rules.push_back({"period-power", "", root, "log2 of the period in metres", [](graph::Ask&) { return periodPower; }});
     m.rules.push_back({"cell-power", "", root, "log2 of a cell side in metres", [](graph::Ask&) { return cellPower; }});
