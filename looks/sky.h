@@ -35,6 +35,7 @@ struct Other {
     Vec front;                   // the side that it always turns to what it circles, or nothing if it turns freely
     double magnitude = 99;       // as an astronomer would say it. The sun has -26.7
     std::optional<Track> track = {};
+    bool classified = true;
 };
 struct Ring {
     QString id, about;

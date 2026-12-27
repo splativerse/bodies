@@ -33,7 +33,7 @@ std::optional<Vec> placeOf(const QJsonArray& bodies, QJsonObject body) {
 }
 bool drawable(const QJsonObject& o) {
     return (o["kind"] == "planet" || o["kind"] == "moon") &&
-           !o["class"].toObject()["value"].toString().isEmpty() && value(o, "radius") > 0;
+           value(o, "radius") > 0;
 }
 bool companion(const QJsonObject& moon, const QString& id) {
     return moon["kind"] == "moon" && moon["parent"] == id && drawable(moon) && value(moon, "orbit") > 0;
@@ -93,6 +93,7 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
         const auto way = *there - here;
         const double far = length(way), fromStar = length(*there);
         Other one{o["id"].toString(), o["kind"].toString(), o["parent"].toString(), along(way) * grown, along(axisIn(o)), r * grown, r * grown, colorOf(o), along(*there * (-1 / fromStar)), dot(here, here) / (fromStar * fromStar), {}, 99};
+        one.classified = !o["class"].toObject()["value"].toString().isEmpty();
         // Show the local family only. A remote system's paths would
         // collapse to a point, and the focus planet's path crosses the eye.
         if (o["kind"] == "moon" && (one.about == id || (body["kind"] == "moon" && one.about == out.about))) {

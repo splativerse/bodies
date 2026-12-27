@@ -80,18 +80,45 @@ double turnOf(const places::Vec& axis, const places::Vec& front) {
     return std::atan2(places::dot(front, places::cross(a, zero)), places::dot(front, zero)) / degree;
 }
 
+// Keep the original request alongside the scene that Ray can actually draw.
+// The graph still holds the generating properties at the same id.
+struct Render {
+    QJsonObject records;
+    QStringList notices;
+    QString picture(const looks::Wish& wish, const QString& id, int width, bool ring, bool classified = true) {
+        if (!width) return {}; // intentional distance simplification
+        const auto make = [&]() -> looks::Map {
+            if (!classified) return {{}, "missing body class"};
+            if (ring && !wish.rings) return {{}, "unsupported rings"};
+            if (!ring && !wish.pictures) return {{}, "unsupported picture"};
+            if (!wish.map) return {{}, "no map provider"};
+            return wish.map(id,width);
+        };
+        const auto map = make();
+        const QString requested = ring ? "ring strip" : "map";
+        const QString actual = !map.file.isEmpty() ? requested : ring ? "omitted" : "sphere";
+        QJsonObject record{{"requested",requested},{"width",width},{"actual",actual}};
+        if (map.file.isEmpty()) {
+            const QString why = map.reason.isEmpty() ? "no map returned" : map.reason;
+            record["reason"] = why;
+            notices << (ring ? id + " omitted (" : id + " shown as a plain sphere (") + why + ").";
+        }
+        records[id] = record;
+        return map.file;
+    }
+};
+
 // What stands in the sky, in the words of Ray. `eye` is where one looks from.
-QString inSky(const sky::Sky& now, const looks::Wish& wish, const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
+QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
     // From a third of a degree on a body is some pixels wide, and has a face. The map
     // gets about as many pixels as Ray draws of the ball, in a window of usual size.
     const auto wideOf = [](double angle) { return angle < .3 * degree ? 0 : angle < 5 * degree ? 512 : 2048; };
-    const auto file = [&](const QString& id, int wide) { return wide && wish.map ? wish.map(id, wide) : QString(); };
     // From the middle of a planet its surface is so much nearer to a ring.
     const double nearer = places::length(eye) > 0 ? 0 : planetRadius;
     QString text;
     for (const auto& o : now.others) {
         const double far = places::length(places::operator-(o.at, eye));
-        const auto map = file(o.id, wideOf(2 * o.radius / far));
+        const auto map = render.picture(wish, o.id, wideOf(2 * o.radius / far), false, o.classified);
         text += "(distant \"" + o.id + "\" (at " + three(o.at, 0) + ") (r " + plain(o.radius, 0) + ") (axis " + three(o.axis, 9) + ")";
         if (places::length(o.front) > 0) text += " (turn " + plain(turnOf(o.axis, o.front), 4) + ")";
         if (wish.guides && o.id == focus) text += " (focus " + plain(metres, 12) + ")";
@@ -106,8 +133,14 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, const places::Vec& e
         const sky::Ring* broad = nullptr;
         for (const auto& r : now.rings)
             if (r.about == o.id && r.inner >= o.radius && r.outer + nearer < far && (!broad || r.outer - r.inner > broad->outer - broad->inner)) broad = &r;
+        for (const auto& r : now.rings) {
+            if (r.about != o.id || &r == broad || !wideOf(2 * r.outer / far)) continue;
+            const QString reason = r.inner < o.radius || r.outer + nearer >= far ? "ring outside supported bounds" : "one ring per body";
+            render.records[r.id] = QJsonObject{{"requested","ring strip"},{"actual","omitted"},{"reason",reason}};
+            render.notices << r.id + " omitted (" + reason + ").";
+        }
         if (broad)
-            if (const auto strip = file(broad->id, wideOf(2 * broad->outer / far)); !strip.isEmpty())
+            if (const auto strip = render.picture(wish, broad->id, wideOf(2 * broad->outer / far), true); !strip.isEmpty())
                 text += "\n  (rings (inner " + plain(broad->inner, 0) + ") (outer " + plain(broad->outer, 0) + ") (picture \"" + strip + "\"))";
         text += ")\n";
     }
@@ -237,7 +270,10 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (floats && wish.at) return {{}, {}, {}, {}, {}, what + ", so it has no ground to stand on."};
 
     const bool family = wish.space && wish.guides && wish.place == "moons" && !wish.at;
-    const bool globe = wish.space && wish.place == "globe" && !wish.at;
+    // Without a class there is no basis for choosing a landscape.
+    if (cls.isEmpty() && (!wish.space || wish.at))
+        return {{}, {}, {}, {}, {}, id + " has no known surface. It needs a renderer with a space view."};
+    const bool globe = wish.space && (wish.place == "globe" || cls.isEmpty()) && !wish.at;
     const auto round = around(body, bodies);
     const auto star = find(bodies, round["parent"].toString());
     const auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), floats || globe || family);
@@ -247,6 +283,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (!file.open(QIODevice::ReadOnly)) return {{}, {}, {}, {}, {}, "Cannot read " + file.fileName() + "."};
     auto text = QString::fromUtf8(file.readAll());
     text.replace("\"plants.inc\"", "\"" + scenes + "/planet/plants.inc\"");
+    Render render;
     if (floats || globe || family) {
         const auto out = space(bodies, id, family);
         if (!out && family) return {{}, {}, {}, {}, {}, "No moon system can be drawn for " + id + "."};
@@ -264,17 +301,17 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         const auto view = viewpoint(coasts, name, out->eye, out->toward, spaceHalf, "o", spaceDistance);
         text += view + "\n" + QString(view).replace("(viewpoint " + name, "(camera").remove(QRegularExpression(R"( \(focal-length .*\)(?=\)$))")) + "\n";
         if (wish.names) return {text, {}, {}, {}, {}, {}, {}, false};
-        text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, out->eye, id, out->farther) + "(far-lights \"" + lightsFile + "\")\n";
+        text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, render, out->eye, id, out->farther) + "(far-lights \"" + lightsFile + "\")\n";
         text.replace(QRegularExpression(R"re(\(snow "([^"]+)"\))re"), "(snow \"" + scenes + "/planet/\\1\")");
         if (!putSun(text, coasts, out->now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
         const double from = spaceDistance * out->farther / 1000;
         QStringList said{id + " from space, " + QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(from / 1000) * 1000, 'f', 0) + " km from its middle. The place is our choice.",
             "Which way its moons stand is made up, as in the orbits, and so are the stars."};
         if (!wish.space) said << "Behind you is Ray's own planet, a placeholder in this renderer.";
-        else if (text.contains("(picture ")) said << "The globe uses a generated map. Local terrain can differ.";
+        else if (render.records[id].toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
-        said << light.said();
-        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false};
+        said << render.notices << light.said();
+        return {text, {}, starsOf(out->now, star["seed"].toDouble()), "space around " + id, said, {}, {}, false, render.records};
     }
     // Another coast than in that scene, where few clouds stand before a low sun
     // over the sea, so that its color and strength show at a glance.
@@ -324,7 +361,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (wish.sky) {
         const auto to = wish.names ? view : sky::byNight(after, here);
         text += viewpoint(frame, "night", shore, sky::toward(to.to, here), to.half, "n") + "\n";
-        if (!wish.names) text += "; What stands in its sky, where the orbits show it.\n" + inSky(now, wish) + "(far-lights \"" + lightsFile + "\")\n";
+        if (!wish.names) text += "; What stands in its sky, where the orbits show it.\n" + inSky(now, wish, render) + "(far-lights \"" + lightsFile + "\")\n";
     }
     std::optional<Stand> stand;
     if (wish.at) {
@@ -392,5 +429,6 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
     for (auto adapt : wish.adapters) adapt(body, text, said);
-    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand};
+    said << render.notices;
+    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, render.records};
 }

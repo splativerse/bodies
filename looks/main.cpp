@@ -31,7 +31,7 @@ bool keep(const QString& path, const QByteArray& data) {
 // The map of a body, or the strip of a ring, that `plate` draws. Its name comes from what is in
 // it, so a scene is another one only if a map is. A second file has that name by what was asked,
 // so the next run need not draw it again.
-QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, const QString& of, int wide) {
+looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, const QString& of, int wide) {
     QByteArray data; // of the body, of what it circles, of its rings and of the star
     QString around;
     for (const auto& b : bodies)
@@ -44,16 +44,26 @@ QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, 
     // A rebuilt generator can change the map even with identical graph inputs.
     const auto revision = QByteArray::number(QFileInfo(plate).lastModified().toMSecsSinceEpoch());
     const auto asked = maps.absoluteFilePath("asked-" + name(plate.toUtf8() + revision + data + of.toUtf8() + QByteArray::number(wide)));
-    if (QFile before(asked); before.open(QIODevice::ReadOnly))
-        if (const auto file = QString::fromUtf8(before.readAll()); QFile::exists(file)) return file;
+    const auto pngStart = QByteArray::fromHex("89504e470d0a1a0a"), pngEnd = QByteArray::fromHex("49454e44ae426082");
+    if (QFile before(asked); before.open(QIODevice::ReadOnly)) {
+        QFile cached(QString::fromUtf8(before.readAll()));
+        if (cached.open(QIODevice::ReadOnly) && cached.read(8) == pngStart && cached.seek(cached.size()-8) && cached.read(8) == pngEnd)
+            return cached.fileName();
+    }
     QProcess run;
     run.start(plate, {"--map", of, QString::number(wide)});
+    if (!run.waitForStarted(3000)) return {{}, "generator unavailable"};
     run.write(data), run.closeWriteChannel();
-    if (!run.waitForFinished(10000)) return run.kill(), run.waitForFinished(), QString();
-    if (run.exitStatus() != QProcess::NormalExit || run.exitCode()) return {}; // an older plate knows no maps, and the body has one color
+    if (!run.waitForFinished(10000)) {
+        run.kill();
+        run.waitForFinished();
+        return {{}, "generator timed out"};
+    }
+    if (run.exitStatus() != QProcess::NormalExit || run.exitCode()) return {{}, "generator failed"};
     const auto png = run.readAllStandardOutput();
+    if (!png.startsWith(pngStart) || !png.endsWith(pngEnd)) return {{}, "invalid PNG"};
     const auto file = maps.absoluteFilePath("map-" + name(png) + ".png");
-    if (!QFile::exists(file) && !keep(file, png)) return {};
+    if (!keep(file, png)) return {{}, "map write failed"};
     keep(asked, file.toUtf8());
     return file;
 }
@@ -71,6 +81,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
         return it != ray.end() && std::find(it->second.begin(), it->second.end(), field) != it->second.end();
     };
     wish.sky = has("distant", "light") && ray.count("far-lights");
+    wish.pictures = has("distant", "picture");
+    wish.rings = has("distant", "rings");
     wish.space = wish.sky && has("planet", "ground");
     wish.guides = has("distant", "track") && has("distant", "focus");
     wish.air = has("planet", "air");
@@ -155,6 +167,7 @@ int main(int argc, char** argv) {
             }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (!wish.names) {
+                if (!made.render.isEmpty()) out["render"] = made.render;
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 QJsonObject files;
                 if (!made.snow.isEmpty()) files[looks::snowFile] = made.snow;

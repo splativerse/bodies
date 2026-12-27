@@ -78,14 +78,40 @@ for body, place in (("p12", "globe"), ("p4", "moons"), ("p4", "orbit")):
     if place == "moons":
         assert "(track (center " in text and ") (u " in text and ") (v " in text
 
-for field in ("class", "radius"):
-    damaged = [dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row for row in rows]
-    data = "\n".join(map(json.dumps, damaged))
-    assert "globe" not in registered(spatial, "--quick", "p12", given=data)[0].get("places", [])
-    assert "refused" in registered(spatial, "--place", "globe", "p12", given=data)[0]
+def incomplete(field):
+    return "\n".join(json.dumps(dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row) for row in rows)
+
+# A missing class permits a sphere. A missing size prevents physical placement.
+data = incomplete("radius")
+assert "globe" not in registered(spatial, "--quick", "p12", given=data)[0].get("places", [])
+assert "refused" in registered(spatial, "--place", "globe", "p12", given=data)[0]
+data = incomplete("class")
+assert "globe" in registered(spatial, "--quick", "p12", given=data)[0]["places"]
+unknown, = registered(spatial, "--place", "globe", "p12", given=data)
+assert unknown["render"]["p12"]["reason"] == "missing body class" and "(focus " in unknown["scene"]
+assert "(ground off)" in unknown["scene"] and "inf km" not in str(unknown["said"])
 no_moons = "\n".join(json.dumps(row) for row in rows if row.get("kind") != "moon")
 assert "moons" not in registered(spatial, "--quick", "p4", given=no_moons)[0]["places"]
 assert "refused" in registered(spatial, "--place", "moons", "p4", given=no_moons)[0]
+
+# A failed map changes only the representation. Projection and graph identity survive.
+maps_supported = spatial.replace("distant light", "distant picture rings light")
+with tempfile.TemporaryDirectory() as folder:
+    def globe(*flags, given=KEPT, capabilities=maps_supported):
+        return registered(capabilities, "--place", "globe", "p12", *flags, given=given)[0]
+
+    failed = globe("--plate", "/no/such/plate", "--maps", folder)
+    assert failed["render"]["p12"] == {"requested": "map", "width": 2048, "actual": "sphere", "reason": "generator unavailable"}
+    assert any("p12" in s and "sphere" in s for s in failed["said"])
+    assert not any("uses a generated map" in s for s in failed["said"])
+    plain = globe(capabilities=spatial)
+    assert plain["render"]["p12"]["reason"] == "unsupported picture"
+    detailed = globe("--plate", PLATE, "--maps", folder)
+    assert detailed["render"]["p12"]["actual"] == "map" and "reason" not in detailed["render"]["p12"]
+    def geometry(scene):
+        return scene["scene"].split('(distant "p12"')[1].split("(focus ")[0]
+    assert geometry(detailed) == geometry(failed) and "(focus " in failed["scene"]
+    assert "render" not in registered(maps_supported, "--quick", "p12")[0]
 
 # The maps of the bodies in the sky are files, and a second run draws none of them again.
 with tempfile.TemporaryDirectory() as folder:
