@@ -368,5 +368,6 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
     }
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
+    for (auto adapt : wish.adapters) adapt(body, text, said);
     return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand};
 }

@@ -1,6 +1,11 @@
 // looks as a program: reads bodies as `system` prints them, and says for each one
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
+#include "../system/stars.h"
+#include "../modules/surface/surface.h"
+#include "scene/scene.h"
+#include <algorithm>
+#include <iostream>
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -49,6 +54,24 @@ QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, 
 }
 } // namespace
 
+// The producer owns the meaning of a form. Only this adapter needs to
+// understand which combinations of fields the landscape template uses.
+static void configure(graph::Module& graph, const QString& declarations, looks::Wish& wish) {
+    auto forms = graph::readForms(declarations.toUtf8().constData());
+    if (forms.empty()) return;
+    graph.registerCapabilities("ray", std::move(forms));
+    const auto& ray = graph.capabilities.at("ray");
+    const auto has = [&](const char* form, const char* field) {
+        const auto it = ray.find(form);
+        return it != ray.end() && std::find(it->second.begin(), it->second.end(), field) != it->second.end();
+    };
+    wish.sky = has("distant", "light") && ray.count("far-lights");
+    wish.air = has("planet", "air");
+    wish.bare = has("planet", "bare") && has("planet", "ice");
+    wish.toward = has("sun", "toward");
+    if (ray.count("surface-gravity")) wish.adapters.push_back(surface::registerGravity(graph));
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QCommandLineParser options;
@@ -56,6 +79,8 @@ int main(int argc, char** argv) {
     options.addHelpOption();
     options.addPositionalArgument("body", "The bodies to look at, by their id. All of them if none is named.", "[body ...]");
     options.addOptions({{"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
+                        {"ray-forms", "Register the forms advertised by the selected Ray.", "forms"},
+                        {"schema", "Show the system schema and registered rendering adapters, then exit."},
                         {"can", "What this Ray can draw, as a list with commas: sky (other bodies and stars), bare (ground of one color, and a frozen sea), air (a planet without air), toward (a sun along the axes of the planet).", "words"},
                         {"place", "Where somebody wants to go. The hour can depend on it.", "name"},
                         {"at", "Or any place, in degrees north and east, on the ground or with ,orbit high above it.", "latitude,longitude[,orbit]"},
@@ -63,8 +88,21 @@ int main(int argc, char** argv) {
                         {"maps", "The folder for these maps.", "folder"}});
     options.process(app);
     const auto fail = [](const QString& why) { return std::fprintf(stderr, "%s\n", qPrintable(why)), 1; };
-    if (!options.isSet("scenes")) return fail("looks needs --scenes, the folder scenes of Ray.");
     looks::Wish wish;
+    if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
+    if (options.isSet("ray-forms") || options.isSet("schema")) {
+        auto module = stars::systems();
+        try {
+            configure(module, options.value("ray-forms"), wish);
+        } catch (const std::exception& error) {
+            return fail(QString::fromUtf8(error.what()));
+        }
+        if (options.isSet("schema")) {
+            std::cout << graph::schemaOf(module);
+            return 0;
+        }
+    }
+    if (!options.isSet("scenes")) return fail("looks needs --scenes, the folder scenes of Ray.");
     wish.names = options.isSet("quick"), wish.place = options.value("place");
     for (const auto& word : options.value("can").split(',', Qt::SkipEmptyParts)) {
         if (word == "sky") wish.sky = true;

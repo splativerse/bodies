@@ -1,0 +1,71 @@
+"""Check placement paths with independent subsets of the vocabulary."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+example = Path(__file__).with_name("example.jsonl").read_text()
+
+
+def run(*args, data=example, reject=False):
+    r = subprocess.run([sys.argv[1], *args], input=data, capture_output=True, text=True)
+    if reject:
+        assert r.returncode and r.stderr and not r.stdout, r
+    else:
+        assert not r.returncode, r
+        return json.loads(r.stdout)
+
+
+for name, kind in [("galaxies", "galaxy"), ("systems", "system"), ("stars", "star"),
+                   ("planets", "planet"), ("debris", "asteroid")]:
+    schema = run("--with", name, "--schema")
+    assert kind in schema["kinds"] and len(schema["extensions"]) == 1
+    assert ("planet" in schema["kinds"]) == (name == "planets")
+    assert ("star" in schema["kinds"]) == (name == "stars")
+
+path = run("--path", "studio")
+assert [e["kind"] for e in path] == [
+    "frame", "supercluster", "galaxy-cluster", "galaxy-group", "galaxy", "star-cluster",
+    "system", "planet", "moon", "scene", "scene"]
+assert path[7]["references"] == [{"name": "orbits", "target": "centre"}]
+assert run("--resolve", "studio")["path"] == path
+assert run("--path", "ice")[-1]["references"][0]["target"] == "home"
+assert len(run("--path", "wanderer")) == 2
+short = """{"id":"sun","kind":"star"}
+{"id":"home","kind":"planet","orbits":"sun"}
+"""
+assert run("--with", "planets", "--with", "stars", "--path", "home", data=short)[1]["references"][0]["target"] == "sun"
+run("--with", "planets", "--path", "home", data=short, reject=True)
+run("--path", "studio", data=example.replace('"orbits":"centre"', '"orbits":"spiral"'), reject=True)
+run("--path", "studio", data=example.replace('"orbits":"centre"', '"orbits":"gone"'), reject=True)
+run("--path", "studio", data=example.replace('"parent":"home"', '"parent":"arc"'), reject=True)
+
+# Crossing three seams at once preserves both the local offset and the
+# shortest displacement. A complete circuit leaves the address unchanged.
+space = ["--with", "space"]
+assert run(*space, "--inspect", "world.topology", data="")["value"] == "flat-3-torus"
+half = 1 << 59
+start = [f"{half}:-0.25", f"{-half}:0.125", f"{half}:-0.5"]
+end = run(*space, "--move", *start, "0.5", "-0.25", "0.5")
+assert end == [f"{-half}:0.25", f"{half}:-0.125", f"{-half}:0"]
+assert run(*space, "--delta", *start, *end) == ["0:0.5", "0:-0.25", "0:0.5"]
+assert run(*space, "--move", *end, "-0.5", "0.25", "-0.5") == start
+assert run(*space, "--move", *start, f"{2*half}:0", f"{-2*half}:0", f"{4*half}:0") == start
+assert run(*space, "--move", "0", "0", "0", "1073741824", "0", "0") == ["1:0", "0:0", "0:0"]
+run(*space, "--move", *start, "NaN", "0", "0", reject=True)
+run("--with", "stars", "--move", *start, *start, reject=True)
+
+
+def observe(lookback, name, obj="spiral", world=example):
+    data = json.dumps({"id": "world", "epoch": 13.8, "lookback": lookback}) + "\n" + world
+    return run("--inspect", obj + "." + name, data=data)
+
+
+assert observe(0, "age")["value"] == 13.6
+assert observe(0, "phase")["value"] == "formed"
+assert observe(13.52, "age")["value"] == 0.08
+assert observe(13.52, "phase")["value"] == "forming"
+assert observe(13.52, "age", "home")["none"] == "not yet forming"
+assert observe(14, "age")["none"] == "before time zero"
+assert observe(0, "age", "wanderer")["none"] == "unknown start"
+assert observe(0, "age", world=example.replace('"began":0.2', '"began":0.2,"ended":9'))["none"] == "ended"

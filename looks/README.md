@@ -1,6 +1,6 @@
 # What a body looks like in Ray
 
-`looks` reads the bodies as `system` prints them and says what Ray needs to show some of them. It is the only place that knows both sides. Ray gets a sun with a color, a strength and a size, and balls that stand in its sky, and never a word about stars or orbits.
+`looks` adapts the output of [system](../system/README.md) to Ray's current landscape scenes. The generator supplies the body's physical properties. The adapter translates them into scene instructions such as the sun's color, intensity and size and the positions of distant objects. Ray still supplies the built-in terrain. Local authored scenes can play without this adapter.
 
 ```sh
 ./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/looks p12 p6 --scenes ../ray/scenes
@@ -22,7 +22,8 @@ It prints one JSON object on a line for each body that was asked about, in that 
 
 `--scenes` names the folder `scenes` of Ray, since the scene is made from its `planet/continents.scene`. The rest is for a Ray that can do more than the first one:
 
-- **`--can sky,bare,air,toward`** says what it can draw: other bodies and stars, ground of one color with a frozen sea, a planet without air, and a sun that stands along the axes of the planet. `ray --forms` tells.
+- **`--ray-forms FORMS`** takes the output of `ray --forms`. Use it with `--schema` to inspect the [registered adapters](../modules/README.md) without loading a system. The surface adapter supplies gravity when the engine supports it.
+- **`--can sky,bare,air,toward`** is the older alternative. It selects other bodies and stars, ground of one color with a frozen sea, a planet without air, and a sun that stands along the axes of the planet. `ray --forms` tells.
 - **`--place NAME`** is where somebody wants to go. `night` has another hour than the other places.
 - **`--at LATITUDE,LONGITUDE`** wishes for any place on the ground, or with `,orbit` high above it. The answer then has a **`stand`**: the planet as Ray names it in its addresses, the place, the heading and the pitch in degrees, and the height in meters, or none for on the ground. The scene has a viewpoint `there` near it.
 - **`--plate PROGRAM --maps FOLDER`** draws maps of the bodies in the sky into that folder. A map that is there is not drawn again.
@@ -55,7 +56,7 @@ Ray's own ground stands in for that of every body, with its own size and air. `s
 | Ice, and no sea | Mountains without a sea | White all year, steep rock shows |
 | Only rock, or the water boils away | The same mountains | Bare rock without snow |
 
-**The sea** has the share that the graph states, in whole percent from 3 to 95, or 71 if it states none. In Ray that is another planet for each percent, with other coasts and another start. [shares.h](shares.h) has the start and a coast of each, written by [heights](../heights), since only Ray's sources can work them out. An address there names the share too, such as `1-plates-sea0.11`.
+**The sea** has the share that the graph states, in whole percent from 3 to 95, or 71 if it states none. In Ray that is another planet for each percent, with other coasts and another start. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 Bare ground has the color of the row `ground-color`, or without one that of the ball of the body in the sky. Above 1,000 K it would glow. Ray's ground has no light of its own, so it is painted in the color of that glow, and `said` calls it paint. The first two have a `coast`. The other two have a `surface`, a summit with an open view. Clouds cover the share that the row `cloud` says, from .05 to .95. Ray draws no fewer, and dry or frozen ground without such a row gets the fewest. A sea without it has those of Ray. Where the air is lost, a Ray whose `--forms` name `air` for `planet` gets `(air 0)`, a black sky without clouds. With another one the sky is a stand-in, and `said` tells so. A Ray without the words `bare` and `ice` shows the greens of the Earth there, with a clearing around the start, and open water in place of ice. `said` tells so.
 

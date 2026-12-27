@@ -1,13 +1,12 @@
-// What a body looks like, in the words of a scene file for Ray. This is the only
-// place that knows both the graph and Ray's scenes. Ray itself hears nothing
-// about stars and orbits, it gets a sun with a color, a strength and a size,
-// and balls that stand in the sky (sky.h).
+// Adapt a resolved system to Ray's current landscape scenes.
 #pragma once
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <functional>
 #include <optional>
+#include <vector>
 namespace looks {
 // Where the camera stands for a place that somebody chose, in degrees. No scene
 // knows how high the ground is there, only Ray does.
@@ -35,9 +34,12 @@ struct Wish {
     // Unrolls a body into a map so many pixels wide, or a ring into a strip (plate). The file, or nothing.
     // Without it each body has one color.
     std::function<QString(const QString& id, int wide)> map = {};
-    QString place;      // where somebody wants to go. `night` has another hour than all others
+    QString place = {};      // where somebody wants to go. `night` has another hour than all others
     struct At { double latitude = 0, longitude = 0; bool orbit = false; };
     std::optional<At> at = {}; // or any place, in degrees, on the ground or high above it. Then the hour is that of this place
+    // Modules can append local scene forms for solid bodies.
+    using Adapter = void (*)(const QJsonObject&, QString&, QStringList&);
+    std::vector<Adapter> adapters = {};
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.
