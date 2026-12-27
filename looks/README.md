@@ -85,3 +85,31 @@ Start `./splat kinds` and open the places for a body. The [example system](../sy
 Ray reads the color, the strength and the `ambient` of a sun as the light on the ground where the scene starts, at the height that the sun has there, and works out from that what is above the air and elsewhere. The numbers of `continents.scene` hold for a sun 31 degrees high. With the same numbers and a sun 8 degrees high the clouds were lavender from orbit. So [air.h](air.h) carries them to the height of the hour, with the numbers of Ray's own air.
 
 That is exact for the sun. The sky has one number and no color, so below a low sun it would come out much too blue, or a forest much too dark. The hour therefore stays away from those at which the sun stands between 1 and 15 degrees high at the start: it moves to the nearest other one, and the words say how high the sun is then. The night keeps its hour. A Ray whose `--forms` name `toward` for `sun` takes the way to the sun along the axes of its planet, and counts the numbers for a sun 30 degrees high wherever the scene starts. It needs neither, and gets the hour that was meant.
+
+## Best-effort rendering
+
+Keep the full specification on the graph entity. For each requested distant texture, the adapter reports the request and the representation it supplied under the same entity ID. The emitted scene contains only supported forms. A client can log failures by reading entries with a `reason` and can retry from the unchanged graph when a provider becomes available.
+
+For example, if the desert map generator cannot start, `looks` still emits the sphere with its position, radius, orientation, light and applicable guides.
+
+```json
+{
+  "render": {
+    "desert": {
+      "requested": "map",
+      "width": 2048,
+      "actual": "sphere",
+      "reason": "generator unavailable"
+    }
+  },
+  "said": ["desert shown as a plain sphere (generator unavailable)."]
+}
+```
+
+This is an excerpt. The session reports new messages through its existing `said` channel. A generated map has `actual` set to `map` and no reason. A ring has its own ID and requests a `ring strip`. Ray requires a strip to render a ring, so an unavailable strip yields `omitted` and leaves the parent visible. If several rings qualify, only the broadest fits the current form. An object too small for a texture never requests one. The `--quick` place listing performs no texture work.
+
+The adapter uses Qt Gui to decode generated and cached PNGs and verify their dimensions before giving them to Ray. A Core-only build can still produce the scene. When asked for maps it reports the missing decoder and uses plain spheres.
+
+![Same desert globe and camera with the map provider unavailable and with its texture restored.](figures/best-effort.png)
+
+A missing class still permits a globe when placement, light and radius are known. Missing placement or radius prevents a credible projection and the requested view is refused. Diagnostics describe the adapter's output. They cannot detect a later GPU or scene-loading failure.

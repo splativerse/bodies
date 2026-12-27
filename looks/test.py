@@ -78,14 +78,66 @@ for body, place in (("p12", "globe"), ("p4", "moons"), ("p4", "orbit")):
     if place == "moons":
         assert "(track (center " in text and ") (u " in text and ") (v " in text
 
-for field in ("class", "radius"):
-    damaged = [dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row for row in rows]
-    data = "\n".join(map(json.dumps, damaged))
-    assert "globe" not in registered(spatial, "--quick", "p12", given=data)[0].get("places", [])
-    assert "refused" in registered(spatial, "--place", "globe", "p12", given=data)[0]
+def incomplete(field):
+    return "\n".join(json.dumps(dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row) for row in rows)
+
+# A missing class permits a sphere. A missing size prevents physical placement.
+data = incomplete("radius")
+assert "globe" not in registered(spatial, "--quick", "p12", given=data)[0].get("places", [])
+assert "refused" in registered(spatial, "--place", "globe", "p12", given=data)[0]
+data = incomplete("class")
+assert "globe" in registered(spatial, "--quick", "p12", given=data)[0]["places"]
+unknown, = registered(spatial, "--place", "globe", "p12", given=data)
+assert unknown["render"]["p12"]["reason"] == "missing body class" and "(focus " in unknown["scene"]
+assert "(ground off)" in unknown["scene"] and "inf km" not in str(unknown["said"])
+legacy, = registered(forms, "p12", given=data)
+assert "placeholder" in str(legacy["said"]) and legacy["render"]["p12"]["actual"] == "sphere"
+wide_system = [json.loads(row) for row in KEPT.splitlines() if row.strip()]
+for row in wide_system:
+    if row.get("kind") == "moon" and row.get("parent") == "p4":
+        row["orbit"]["value"] = 1
+wide, = registered(spatial, "--place", "moons", "p4", given="\n".join(map(json.dumps, wide_system)))
+assert "p4" not in wide.get("render", {})
 no_moons = "\n".join(json.dumps(row) for row in rows if row.get("kind") != "moon")
 assert "moons" not in registered(spatial, "--quick", "p4", given=no_moons)[0]["places"]
 assert "refused" in registered(spatial, "--place", "moons", "p4", given=no_moons)[0]
+
+assert "--scenes" in looks("p12", code=1)
+assert "wings" in looks("--scenes", SCENES, "--can", "wings", "p12", code=1)
+assert "--at" in looks("--scenes", SCENES, "--at", "95,3", "p12", code=1) and "--maps" in looks("--scenes", SCENES, "--plate", PLATE, "p12", code=1)
+assert "Line 2" in looks("--scenes", SCENES, given='{"id":"a"}\n{"id":\n', code=1)
+assert "Cannot read" in looks("--scenes", "/nowhere", "p12")[0]["refused"]
+
+# A failed map changes only the representation. Projection and graph identity survive.
+maps_supported = spatial.replace("distant light", "distant picture rings light")
+with tempfile.TemporaryDirectory() as folder:
+    def globe(*flags, given=KEPT, capabilities=maps_supported):
+        return registered(capabilities, "--place", "globe", "p12", *flags, given=given)[0]
+
+    failed = globe("--plate", "/no/such/plate", "--maps", folder)
+    if sys.argv[5:] == ["0"]:
+        assert failed["render"]["p12"]["reason"] == "PNG decoder unavailable"
+        sys.exit(0)
+    assert failed["render"]["p12"] == {"requested": "map", "width": 2048, "actual": "sphere", "reason": "generator unavailable"}
+    assert any("p12" in s and "sphere" in s for s in failed["said"])
+    assert not any("uses a generated map" in s for s in failed["said"])
+    plain = globe(capabilities=spatial)
+    assert plain["render"]["p12"]["reason"] == "unsupported picture"
+    detailed = globe("--plate", PLATE, "--maps", folder)
+    assert detailed["render"]["p12"]["actual"] == "map" and "reason" not in detailed["render"]["p12"]
+    def geometry(scene):
+        return scene["scene"].split('(distant "p12"')[1].split("(focus ")[0]
+    assert geometry(detailed) == geometry(failed) and "(focus " in failed["scene"]
+    assert "render" not in registered(maps_supported, "--quick", "p12")[0]
+    invalid = b"\x89PNG\r\n\x1a\nIEND\xaeB\x60\x82"
+    broken = next(Path(folder).glob("map-*.png"))
+    broken.write_bytes(invalid)
+    globe("--plate", PLATE, "--maps", folder)
+    assert broken.stat().st_size > len(invalid)
+    bad = Path(folder) / "bad-plate"
+    bad.write_text("#!/usr/bin/env python3\nimport sys\nsys.stdout.buffer.write(" + repr(invalid) + ")\n")
+    bad.chmod(0o700)
+    assert globe("--plate", str(bad), "--maps", folder)["render"]["p12"]["reason"] == "invalid PNG"
 
 # The maps of the bodies in the sky are files, and a second run draws none of them again.
 with tempfile.TemporaryDirectory() as folder:
@@ -96,9 +148,5 @@ with tempfile.TemporaryDirectory() as folder:
     maps.append(looks(*CAN, "--plate", PLATE, "--maps", folder, "p4")[0]["scene"])
     assert maps[0] == maps[1] and files == {f: f.stat().st_mtime_ns for f in Path(folder).iterdir()}
 
-assert "--scenes" in looks("p12", code=1)
-assert "wings" in looks("--scenes", SCENES, "--can", "wings", "p12", code=1)
-assert "--at" in looks("--scenes", SCENES, "--at", "95,3", "p12", code=1) and "--maps" in looks("--scenes", SCENES, "--plate", PLATE, "p12", code=1)
-assert "Line 2" in looks("--scenes", SCENES, given='{"id":"a"}\n{"id":\n', code=1)
-assert "Cannot read" in looks("--scenes", "/nowhere", "p12")[0]["refused"]
+
 print("The program answers for each body that it was asked about.")

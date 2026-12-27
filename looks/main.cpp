@@ -14,6 +14,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDateTime>
+#ifdef QT_GUI_LIB
+#include <QImage>
+#endif
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -23,6 +26,7 @@
 
 namespace {
 QByteArray line(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact) + "\n"; }
+#ifdef QT_GUI_LIB
 bool keep(const QString& path, const QByteArray& data) {
     QSaveFile to(path);
     return to.open(QIODevice::WriteOnly) && to.write(data) == data.size() && to.commit();
@@ -31,11 +35,19 @@ bool keep(const QString& path, const QByteArray& data) {
 // The map of a body, or the strip of a ring, that `plate` draws. Its name comes from what is in
 // it, so a scene is another one only if a map is. A second file has that name by what was asked,
 // so the next run need not draw it again.
-QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, const QString& of, int wide) {
+looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, const QString& of, int wide) {
     QByteArray data; // of the body, of what it circles, of its rings and of the star
     QString around;
-    for (const auto& b : bodies)
-        if (b.toObject()["id"] == of) around = b.toObject()["parent"].toString();
+    int high = wide / 2;
+    for (const auto& b : bodies) {
+        const auto body = b.toObject();
+        if (body["id"] != of) continue;
+        around = body["parent"].toString();
+        if (body["kind"] == "ring") high = 4;
+    }
+    const auto valid = [&](const QByteArray& png) {
+        return QImage::fromData(png, "PNG").size() == QSize(wide,high);
+    };
     for (const auto& v : bodies) {
         const auto b = v.toObject();
         if (b["id"] == of || b["kind"] == "star" || (b["kind"] == "ring" && (b["parent"] == of || b["parent"] == around)) || b["id"] == around) data += line(b);
@@ -44,19 +56,30 @@ QString mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodies, 
     // A rebuilt generator can change the map even with identical graph inputs.
     const auto revision = QByteArray::number(QFileInfo(plate).lastModified().toMSecsSinceEpoch());
     const auto asked = maps.absoluteFilePath("asked-" + name(plate.toUtf8() + revision + data + of.toUtf8() + QByteArray::number(wide)));
-    if (QFile before(asked); before.open(QIODevice::ReadOnly))
-        if (const auto file = QString::fromUtf8(before.readAll()); QFile::exists(file)) return file;
+
+    if (QFile before(asked); before.open(QIODevice::ReadOnly)) {
+        QFile cached(QString::fromUtf8(before.readAll()));
+        if (cached.open(QIODevice::ReadOnly) && valid(cached.readAll()))
+            return cached.fileName();
+    }
     QProcess run;
     run.start(plate, {"--map", of, QString::number(wide)});
+    if (!run.waitForStarted(3000)) return {{}, "generator unavailable"};
     run.write(data), run.closeWriteChannel();
-    if (!run.waitForFinished(10000)) return run.kill(), run.waitForFinished(), QString();
-    if (run.exitStatus() != QProcess::NormalExit || run.exitCode()) return {}; // an older plate knows no maps, and the body has one color
+    if (!run.waitForFinished(10000)) {
+        run.kill();
+        run.waitForFinished();
+        return {{}, "generator timed out"};
+    }
+    if (run.exitStatus() != QProcess::NormalExit || run.exitCode()) return {{}, "generator failed"};
     const auto png = run.readAllStandardOutput();
+    if (!valid(png)) return {{}, "invalid PNG"};
     const auto file = maps.absoluteFilePath("map-" + name(png) + ".png");
-    if (!QFile::exists(file) && !keep(file, png)) return {};
+    if (!keep(file, png)) return {{}, "map write failed"};
     keep(asked, file.toUtf8());
     return file;
 }
+#endif
 } // namespace
 
 // The producer owns the meaning of a form. Only this adapter needs to
@@ -71,6 +94,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
         return it != ray.end() && std::find(it->second.begin(), it->second.end(), field) != it->second.end();
     };
     wish.sky = has("distant", "light") && ray.count("far-lights");
+    wish.pictures = has("distant", "picture");
+    wish.rings = has("distant", "rings");
     wish.space = wish.sky && has("planet", "ground");
     wish.guides = has("distant", "track") && has("distant", "focus");
     wish.air = has("planet", "air");
@@ -140,7 +165,13 @@ int main(int argc, char** argv) {
         if (!one.contains("id")) continue; // a title or something else about the whole system
         bodies << one, all << one["id"].toString();
     }
-    if (options.isSet("plate")) wish.map = [&](const QString& id, int wide) { return mapOf(options.value("plate"), QDir(options.value("maps")), bodies, id, wide); };
+    if (options.isSet("plate")) {
+#ifdef QT_GUI_LIB
+        wish.map = [&](const QString& id, int wide) { return mapOf(options.value("plate"), QDir(options.value("maps")), bodies, id, wide); };
+#else
+        wish.map = [](const QString&, int) -> looks::Map { return {{}, "PNG decoder unavailable"}; };
+#endif
+    }
     const auto asked = options.positionalArguments();
     for (const auto& id : asked.isEmpty() ? all : asked) {
         const auto made = looks::scene(bodies, id, options.value("scenes"), wish);
@@ -155,6 +186,7 @@ int main(int argc, char** argv) {
             }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (!wish.names) {
+                if (!made.render.isEmpty()) out["render"] = made.render;
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 QJsonObject files;
                 if (!made.snow.isEmpty()) files[looks::snowFile] = made.snow;

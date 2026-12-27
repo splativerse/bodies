@@ -24,6 +24,11 @@ struct Scene {
     QString refused;  // why there is no picture. Then the rest is empty
     std::optional<Stand> stand = {}; // if somebody wished for a place. `there` is a viewpoint near it with the right lens
     bool home = true; // the scene starts at a place of its own, in a valley, and not where one goes
+    QJsonObject render = {}; // requested and delivered representations by graph id
+};
+struct Map {
+    QString file, reason;
+    Map(QString path, QString why = {}) : file(path), reason(why) {}
 };
 struct Wish {
     bool names = false; // quick, and good only to know which places there are
@@ -33,9 +38,10 @@ struct Wish {
     bool toward = false; // whether Ray takes the way to the sun along the axes of the planet
     bool space = false;  // Ray can remove the proxy landscape
     bool guides = false; // Ray accepts an ellipse and a physical reference
+    bool pictures = true, rings = true; // legacy --can sky includes both
     // Unrolls a body into a map so many pixels wide, or a ring into a strip (plate). The file, or nothing.
     // Without it each body has one color.
-    std::function<QString(const QString& id, int wide)> map = {};
+    std::function<Map(const QString& id, int wide)> map = {};
     QString place = {};      // where somebody wants to go. `night` has another hour than all others
     struct At { double latitude = 0, longitude = 0; bool orbit = false; };
     std::optional<At> at = {}; // or any place, in degrees, on the ground or high above it. Then the hour is that of this place
