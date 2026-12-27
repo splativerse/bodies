@@ -54,12 +54,35 @@ inline std::optional<Point> offset(Graph& g, Entry& e) {
 
 inline double metres(space::Axis a) { return double(a.cell) * space::width + a.metres; }
 
+struct RangeToFrame {
+    Point axes;
+    double centre = 0, radius = 0;
+};
+
+// Subtract cell indices before converting to metres. Two centres a few
+// metres apart can have identical rounded distances across a galaxy.
+// |a| - |b| = ((a - b) dot (a + b)) / (|a| + |b|).
+inline double compare(const RangeToFrame& a, const RangeToFrame& b) {
+    const bool inside = a.centre <= a.radius, other = b.centre <= b.radius;
+    if (inside || other) return int(other) - int(inside);
+    long double difference = 0;
+    for (int i = 0; i < 3; ++i) {
+        const auto x = a.axes[i], y = b.axes[i];
+        const long double delta = (x.cell - y.cell) * static_cast<long double>(space::width)
+                                  + (x.metres - y.metres);
+        const long double sum = (x.cell + y.cell) * static_cast<long double>(space::width)
+                                + (x.metres + y.metres);
+        difference += delta * sum;
+    }
+    return double(difference / (a.centre + b.centre) - (a.radius - b.radius));
+}
+
 // Only the finite named atlas is scanned. Compose frames in cells before
 // converting the shortest local displacement to a display distance.
 inline Entry& nearest(Graph& g, const std::string& kind, const Point& observer) {
     if (!g.module.extensions.count("bodies.space")) throw std::invalid_argument("requires space");
     Entry* best = nullptr;
-    double gap = HUGE_VAL, size = HUGE_VAL;
+    RangeToFrame previous{};
     for (auto* e : g.entries()) {
         if (!e->parent || (kind != "any" && g.module.kind(e->kind).name != kind)) continue;
         Point p{};
@@ -71,12 +94,15 @@ inline Entry& nearest(Graph& g, const std::string& kind, const Point& observer) 
             at = at->parent;
         }
         if (at->parent) continue;
-        double r = 0;
-        for (int i = 0; i < 3; ++i) r = std::hypot(r, metres(space::delta(observer[i], p[i])));
-        const double width = std::max(0., span(g, *e));
-        const double distance = std::max(0., r - width / 2);
-        if (!best || std::tie(distance, width, e->id) < std::tie(gap, size, best->id))
-            best = e, gap = distance, size = width;
+        RangeToFrame candidate{};
+        for (int i = 0; i < 3; ++i) {
+            candidate.axes[i] = space::delta(observer[i], p[i]);
+            candidate.centre = std::hypot(candidate.centre, metres(candidate.axes[i]));
+        }
+        candidate.radius = std::max(0., span(g, *e)) / 2;
+        const double order = best ? compare(candidate, previous) : -1.;
+        if (order < 0 || (order == 0 && std::tie(candidate.radius, e->id) < std::tie(previous.radius, best->id)))
+            best = e, previous = candidate;
     }
     if (!best) throw std::invalid_argument("no placed match for " + kind);
     return *best;

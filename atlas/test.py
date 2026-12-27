@@ -84,3 +84,6 @@ run("--browse", "unknown", reject=True)
 seam = f'''{{"id":"edge","kind":"star","dx":{2**89},"dy":0,"dz":0}}
 {{"id":"local","kind":"star","dx":0,"dy":0,"dz":0}}'''
 assert run("--near", "star", f"-{half}:2", "0", "0", data=seam)["focus"]["id"] == "edge"
+# The nested studio is 25 m from the centre of its 100 m gallery, both
+# far enough away for the two centre distances to round to the same double.
+assert run("--near", "scene", "0", "0", "0")["focus"]["id"] == "gallery"
