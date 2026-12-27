@@ -1,10 +1,12 @@
 # bodies
 
-Domain modules for [Splativerse](https://github.com/splativerse/splativerse): stars, planets, moons and rings, from dust to galaxies.
+Bodies provides optional modules for [Splativerse](https://github.com/splativerse/splativerse). A local [Latentverse](https://github.com/splativerse/latentverse) scene can run without any of them.
 
-- One seed gives one star system. Each value is drawn from odds or follows from other values, and names the source of its rule.
-- It reads the graph of [latentverse](https://github.com/splativerse/latentverse) and adds to it under its own name.
-- Catalogs of real stars and planets are fetched by whoever uses them, with the license of their makers. They are not part of this repository.
+- Use [atlas](atlas/README.md) to add selected kinds, references, periodic addresses or formation history to the local graph. It validates named instances. A planet can belong to a system and orbit a separate barycenter.
+- Use [system](system/README.md) to generate a physical system from a seed or load one from a file. This configuration starts at a star. The [sampler](sample/README.md) extends it with local scene placements and point queries.
+- Use [looks](looks/README.md) to translate a generated body into the scene language of the current Ray landscape renderer.
+
+Real catalogs remain separate downloads under their own licenses.
 
 ```sh
 cmake -B build && cmake --build build && ctest --test-dir build
@@ -22,7 +24,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 | [climate](climate/README.md) | Warmth, ice and snow of a body from their causes |
 | [neighborhood](neighborhood/README.md) | Made-up stars around a star, for its sky |
 | [plate](plate/README.md) | A small picture of any body |
-| [looks](looks/README.md) | What the engine gets to know of a body. Only this folder knows both sides |
+| [looks](looks/README.md) | Adapter from a physical system to a Ray landscape scene |
 | [regions](regions/README.md) | Climates, coasts and snow of a body as lines, for whoever draws a globe or a map |
 | [sample](sample/README.md) | Prototype for named scenes on bodies and local observations at one instant |
 
