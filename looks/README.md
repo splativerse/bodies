@@ -22,7 +22,8 @@ It prints one JSON object on a line for each body that was asked about, in that 
 
 `--scenes` names the folder `scenes` of Ray, since the scene is made from its `planet/continents.scene`. The rest is for a Ray that can do more than the first one:
 
-- **`--can sky,bare,air,toward`** says what it can draw: other bodies and stars, ground of one color with a frozen sea, a planet without air, and a sun that stands along the axes of the planet. `ray --forms` tells.
+- **`--ray-forms FORMS`** takes the output of `ray --forms`. Use it with `--schema` to inspect the [registered adapters](../modules/README.md) without loading a system. The surface adapter supplies gravity when the engine supports it.
+- **`--can sky,bare,air,toward`** is the older alternative. It selects other bodies and stars, ground of one color with a frozen sea, a planet without air, and a sun that stands along the axes of the planet. `ray --forms` tells.
 - **`--place NAME`** is where somebody wants to go. `night` has another hour than the other places.
 - **`--at LATITUDE,LONGITUDE`** wishes for any place on the ground, or with `,orbit` high above it. The answer then has a **`stand`**: the planet as Ray names it in its addresses, the place, the heading and the pitch in degrees, and the height in meters, or none for on the ground. The scene has a viewpoint `there` near it.
 - **`--plate PROGRAM --maps FOLDER`** draws maps of the bodies in the sky into that folder. A map that is there is not drawn again.

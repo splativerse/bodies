@@ -24,6 +24,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 | [climate](climate/README.md) | Warmth, ice and snow of a body from their causes |
 | [neighborhood](neighborhood/README.md) | Made-up stars around a star, for its sky |
 | [plate](plate/README.md) | A small picture of any body |
+| [modules](modules/README.md) | Optional rendering adapters, beginning with local surface gravity |
 | [looks](looks/README.md) | Adapter from a physical system to a Ray landscape scene |
 | [regions](regions/README.md) | Climates, coasts and snow of a body as lines, for whoever draws a globe or a map |
 | [sample](sample/README.md) | Prototype for named scenes on bodies and local observations at one instant |

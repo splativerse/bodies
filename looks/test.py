@@ -25,6 +25,36 @@ every = looks("--scenes", SCENES, "--quick")
 assert [e["id"] for e in every] == ids and all("scene" not in e for e in every)
 assert [e["id"] for e in every if "places" in e] == [i for i in ids if i not in ("star", "p4")]
 
+# Register optional adapters from the engine's actual forms. A missing
+# capability leaves the old scene intact. A giant never gets a local surface.
+forms = "planet bare ice air\nsun toward\ndistant light\nfar-lights"
+gravity = forms + "\nsurface-gravity"
+without, = looks("--schema", "--ray-forms", forms)
+with_surface, = looks("--schema", "--ray-forms", gravity)
+assert with_surface["kinds"] == without["kinds"]
+assert not any(m["name"] == "bodies.surface.gravity" for m in without["extensions"])
+module, = [m for m in with_surface["extensions"] if m["name"] == "bodies.surface.gravity"]
+assert {(r["kind"], r["name"], r["unit"]) for r in module["requires"]} == {
+    ("planet", "gravity", "m/s2"), ("moon", "gravity", "m/s2"), ("ray", "surface-gravity", "")}
+assert "duplicate form" in looks("--schema", "--ray-forms", "camera\ncamera", code=1)
+def registered(forms, *ids, given=KEPT):
+    return looks("--scenes", SCENES, "--ray-forms", forms, *ids, given=given)
+
+planet, satellite, giant = registered(gravity, "p12", "p4.m1", "p4")
+old, = registered(forms, "p12")
+assert "surface-gravity" not in old["scene"] and "surface-gravity" not in giant["scene"]
+rows = [json.loads(row) for row in KEPT.splitlines() if row.strip()]
+for item in (planet, satellite):
+    fact = next(row for row in rows if row.get("id") == item["id"])["gravity"]
+    assert f"(surface-gravity {fact['value']})" in item["scene"]
+assert planet["scene"].split("(surface-gravity")[0].rstrip() == old["scene"].rstrip()
+entry = next(row for row in rows if row.get("id") == "p12")
+for invalid in ({"value": 3, "unit": "kg"}, {"value": None}, {"value": 0, "unit": "m/s2"}):
+    entry["gravity"] = invalid
+    fallback, = registered(gravity, "p12", given="\n".join(map(json.dumps, rows)))
+    assert "surface-gravity" not in fallback["scene"] and any("gravity" in note for note in fallback["said"])
+    assert "body.snow" not in fallback["files"] and "earth.snow" in fallback["scene"]
+
 # A Ray that can draw more: another giant from space, stars, a night, and any place on a globe.
 CAN = ("--scenes", SCENES, "--can", "sky,bare,air,toward")
 giant, one = looks(*CAN, "p4", "p12")
