@@ -109,20 +109,28 @@ double turnOf(const places::Vec& a, const places::Vec& front) {
     return std::atan2(places::dot(front, places::cross(a, zero)), places::dot(front, zero)) / degree;
 }
 
+// Body X, Y, Z expressed in picture-world coordinates. Project the
+// meridian back onto the equator even at a nearly inverted pole.
+std::array<places::Vec,3> globeAxes(const places::Vec& axis, double turnDeg) {
+    using namespace places;
+    const auto pole = unit(axis), zero = zeroOf(pole);
+    const auto angle = turnDeg * degree;
+    const auto front = zero*std::cos(angle) + cross(pole,zero)*std::sin(angle);
+    const auto east = unit(cross(pole,front));
+    return {east, pole, cross(east,pole)};
+}
+
 // Convert the picture axes into the geographic axes of the rendered
 // globe. Locked moons have a turn relative to the default meridian.
 QJsonArray globeLights(const QJsonArray& bodies, const QString& id, const sky::Sky& picture, const sky::Snapshot* snapshot) {
     using namespace places;
     for (const auto& o : picture.others) {
         if (o.id != id) continue;
-        const auto zero = zeroOf(o.axis);
-        const auto angle = length(o.front) > 0 ? turnOf(o.axis,o.front)*degree : 0.;
-        const auto front = zero*std::cos(angle) + cross(o.axis,zero)*std::sin(angle);
-        const auto east = cross(o.axis,front);
+        const auto axes = globeAxes(o.axis, length(o.front) > 0 ? turnOf(o.axis,o.front) : 0.);
         sky::Sky geographic{};
         for (size_t i=0; i<3; ++i) {
             const auto& a = picture.axes[i];
-            geographic.axes[i] = {dot(a,east),dot(a,o.axis),dot(a,front)};
+            geographic.axes[i] = {dot(a,axes[0]),dot(a,axes[1]),dot(a,axes[2])};
         }
         return sky::illumination(bodies,id,geographic,snapshot);
     }
@@ -160,6 +168,32 @@ struct Render {
     }
 };
 
+// The camera reports its world position even if the scene file specifies a
+// tangent-frame starting view. Use the quantized distant sphere in that same
+// world, never the orbit in AU or the camera's temporary tangent frame.
+QJsonObject focusFrame(const looks::Wish& wish, const sky::Other& sphere,
+                       double radius, double scale, double turn) {
+    using namespace places;
+    if (!wish.space || !wish.epoch || !wish.snapshot || !wish.snapshot->axes.contains(sphere.id) ||
+        !std::isfinite(wish.snapshot->seconds) || !(radius >= 1 && radius <= 1e13) ||
+        !(scale >= 1e-12 && scale <= 1e12) || !std::isfinite(turn) ||
+        !(std::abs(length(sphere.axis)-1) < 1e-8 && std::abs(length(sphere.front)-1) < 1e-8 &&
+          std::abs(dot(sphere.axis,sphere.front)) < 1e-8)) return {};
+    Vec axis;
+    QJsonArray center;
+    for (int i=0; i<3; ++i) {
+        if (!(std::abs(sphere.at[i]) <= 1e16)) return {};
+        center.append(plain(sphere.at[i],0).toDouble());
+        axis[i] = plain(sphere.axis[i],9).toDouble();
+    }
+    const auto vector = [](const Vec& v) { return QJsonArray{v[0],v[1],v[2]}; };
+    QJsonArray basis;
+    for (const auto& v : globeAxes(axis,turn)) basis.append(vector(v));
+    return {{"id",sphere.id}, {"epochSeconds",wish.snapshot->seconds}, {"center",center},
+            {"axes",basis}, {"metresPerUnit",scale}, {"axis",vector(axis)},
+            {"turnDeg",turn}, {"radius",radius}};
+}
+
 // What stands in the sky, in the words of Ray. `eye` is where one looks from.
 QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, double nearer,
               const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
@@ -184,6 +218,8 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, doub
             record["turnDeg"] = turn.toDouble();
             record["radius"] = radius.toDouble();
             record["metresPerUnit"] = scale.toDouble();
+            const auto frame = focusFrame(wish,o,radius.toDouble(),scale.toDouble(),turn.toDouble());
+            if (!frame.isEmpty()) record["focusFrame"] = frame;
             if (render.records.contains(o.id)) render.records[o.id] = record;
         }
         if (wish.guides && o.track) {

@@ -81,3 +81,54 @@ for field, message in [("period", "period in day"), ("day", "day in hour"), ("pl
     changed = dict(rows["p12"], **{field:{"origin":"stated","value":None}})
     data = "\n".join(json.dumps(changed if r["id"]=="p12" else r) for r in rows.values())
     view(1, "--quick", source=data.encode(), error=message)
+
+
+# The published basis must be the one that actually orients the sphere in
+# Ray, including decimal rounding in the scene. Its inverse maps the scene
+# light back to the independent geographic illumination sample.
+giant = subprocess.check_output([system, "334", "--with", "climate", "--with", "places"])
+catalog = [row for row in map(json.loads, giant.splitlines()) if "id" in row]
+host = next(row for row in catalog if row["id"] == "p3")
+
+
+def focus(seconds, **kwargs):
+    return view(seconds, "--place", "orbit", source=giant, body="p3", **kwargs)
+
+
+def vector(line, field):
+    return list(map(float, re.search(r"\(" + field + r" ([^)]+)\)", line)[1].split()))
+
+
+def dot(a, b):
+    return sum(x*y for x, y in zip(a, b, strict=True))
+
+
+def cross(a, b):
+    return [a[i-2]*b[i-1]-a[i-1]*b[i-2] for i in range(3)]
+
+
+for seconds in (0, host["day"]["value"] * 900, -12345.125):
+    result = focus(seconds)
+    records = result["render"]
+    assert [name for name in records if "focusFrame" in records[name]] == ["p3"]
+    frame = records["p3"]["focusFrame"]
+    assert frame["id"] == "p3" and frame["epochSeconds"] == seconds
+    sphere = next(line for line in result["scene"].splitlines() if line.startswith('(distant "p3" '))
+    assert frame["center"] == vector(sphere, "at")
+    assert frame["axis"] == vector(sphere, "axis")
+    for key, field in (("turnDeg", "turn"), ("metresPerUnit", "focus"), ("radius", "r")):
+        assert frame[key] == vector(sphere, field)[0]
+    x, y, z = frame["axes"]
+    assert math.dist(y, frame["axis"]) < 1e-9
+    assert all(abs(math.hypot(*axis) - 1) < 1e-12 for axis in (x, y, z))
+    assert math.dist(cross(x, y), z) < 1e-12
+    sun = vector(result["scene"], "toward")
+    # Turn is written to 0.0001 degrees.
+    assert math.dist([dot(axis, sun) for axis in (x, y, z)], result["illumination"][0]["toward"]) < 1e-6
+
+for result in (focus(None), focus(0, capabilities=forms),
+               focus(0, capabilities=forms.replace(" ground", "") + "\nepoch"), view(0, "--place", "orbit")):
+    assert all("focusFrame" not in record for record in result.get("render", {}).values())
+host.pop("day")
+bad = "\n".join(map(json.dumps, catalog)).encode()
+view(1, "--place", "orbit", source=bad, body="p3", error="day in hour")

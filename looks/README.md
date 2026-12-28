@@ -312,6 +312,41 @@ Without this capability the graph snapshot remains available and local
 simulation clocks stay independent. Passage duration is independent of the
 paused epoch.
 
+### Follow a rotating globe
+
+At an explicit epoch, a full view with ground off can identify the rotating
+frame of its focused sphere. For example, inspect the reference layer of
+the third planet in system 334.
+
+```sh
+RAY=../ray/build/ray
+build/bin/system 334 --with climate --with places |
+    build/bin/looks --scenes ../ray/scenes --ray-forms "$("$RAY" --forms)" \
+        --epoch=-12345.125 --place orbit p3 |
+    jq '.render.p3.focusFrame'
+```
+
+The frame identifies the sphere by `id` and the signed snapshot time by
+`epochSeconds`. Its `center` and `radius` use Ray world units. Multiply a
+length by `metresPerUnit` to recover physical metres. The three vectors in
+`axes` are the body's local X, Y and Z expressed in the same world coordinates
+as the rendered camera. They form a right-handed orthonormal basis. Y points
+north and Z points to the equator at longitude zero. The adapter derives
+them from the same rotation as globe lighting, using the rounded `axis`
+and `turnDeg` sent to Ray.
+
+To measure a camera offset, subtract `center` from its world position, take
+the dot product with each basis vector and multiply by `metresPerUnit`.
+Use only the dot products for directions. At a later snapshot of the same
+body, expand those components in the new basis. Divide position offsets
+by the new scale and add the new center. Check the focus identity, scale
+and epoch against the rendered camera before transferring the pose.
+
+The field is absent for authored lighting, ground views, unresolved
+orientations and renderers without epoch, ground-off or focus support.
+The observer host decides whether to follow this frame. Producing the
+record leaves the scene and the camera unchanged.
+
 ### Preview the primary sun
 
 For a single star over local ground, both `--quick` and a full scene
