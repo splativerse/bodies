@@ -35,6 +35,8 @@ def sample(data, kept):
 
 
 generated = catalogue("17305")
+unsupported = scene(generated, forms.replace(" scatter-layered", ""))
+assert "surfaceStream" not in unsupported and "surface.json" not in unsupported.get("files", {})
 rows = list(map(json.loads, generated.splitlines()))
 host = next(row for row in rows if row.get("id") == "p2")
 

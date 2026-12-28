@@ -108,7 +108,9 @@ with tempfile.TemporaryDirectory() as cache:
     assert ice["instances"] == legacy_ice["instances"]
     assert ice["fines"]["share"] != mineral["fines"]["share"]
     assert water["fragments"]["referenceRadiusM"] == 6371000 != water["fragments"]["physicalRadiusM"]
-    caps = forms.replace("fragment-v1", "scatter-v1 scatter-prototypes scatter-stream scatter-solid-stream")
+    caps = forms.replace("fragment-v1", "scatter-v1 scatter-layered scatter-prototypes scatter-stream scatter-solid-stream")
+    unsupported = scene(rock, "p5", caps=caps.replace(" scatter-layered", ""), worker=looks)
+    assert "surfaceStream" not in unsupported and "surface.json" not in unsupported.get("files", {})
     for catalogue, host, material, radius in [(rock, "p5", "mineral", 2095517), (frozen, "p13", "water", 6371000)]:
         streamed = scene(catalogue, host, caps=caps, worker=looks)
         items = inspect(looks, cache, streamed, radius, "substrate.fragments/1/visible-2",

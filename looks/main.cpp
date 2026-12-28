@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
             configure(module, options.value("ray-forms"), wish);
             beltView = looks::registerDebris(module);
             fragments = looks::registerFragments(module);
-            stream = module.supports("ray","planet",{"scatter-v1","scatter-prototypes","scatter-stream"})
+            stream = module.supports("ray","planet",{"scatter-v1","scatter-layered","scatter-prototypes","scatter-stream"})
                 && !qEnvironmentVariableIsEmpty("SPLATIVERSE_REGION_WORKER");
             solidStream = stream && module.supports("ray","planet",{"scatter-solid-stream"});
 #ifdef BODIES_HAS_PLACEMENT

@@ -57,7 +57,10 @@ def inspect(looks, folder, scene, radius, revision, measurements):
         previous = json.loads(subprocess.check_output(command, text=True, input=json.dumps(queries[1]), timeout=10))
         assert previous["facts"] == facts and previous["rg8"] == plain["rg8"]
         assert any(not name.startswith("shape-") for name, _ in previous["models"])
-        for invalid in (dict(manifest, pool="wrong"), dict(manifest, palette=manifest["palette"][:-1])):
+        altered = [row.copy() for row in manifest["palette"]]
+        next(row for row in altered if row[3] > 1)[3] = 1.
+        for invalid in (dict(manifest, pool="wrong"), dict(manifest, palette=manifest["palette"][:-1]),
+                        dict(manifest, palette=altered)):
             resource.write_text(json.dumps(invalid))
             assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2
     records = base64.b64decode(plain["records"], validate=True)

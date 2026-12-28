@@ -206,7 +206,8 @@ A space view with ground disabled is still available on capable renderers.
 Catalogues without either property retain their original preview.
 
 **Continuous placement** starts when the launcher supplies a region worker
-and the renderer advertises `scatter-stream`. For an established community
+and the renderer advertises `scatter-v1`, `scatter-layered`,
+`scatter-prototypes` and `scatter-stream`. For an established community
 run `./splat 17305 --with biosphere --no-session` and enter `go p2 coast`.
 The location selects the observer. Other sites on this terrain use the
 same population rules. A sterile or unresolved site supplies no plants.
@@ -236,13 +237,15 @@ ground influence and cross-boundary placement. Static resources remain
 readable for historical scenes and compatibility tests.
 
 For living surfaces, `looks` prepares the [Life shapes](https://github.com/splativerse/life#generate-a-rooted-plant)
-once per scene. Revision 2 provides 24 tuft meshes and 18 woody meshes,
+for the scene. Revision 2 provides 24 tuft meshes and 18 woody meshes,
 including pole, compact and branching forms. The material library
 distinguishes opaque bark and translucent foliage. A positive trunk
 radius gives the renderer a solid contact dimension. Each worker checks
 the pool ID and reads a compact `palette` in `surface.json`. Each entry
 holds lineage ID, variant, model name and measured height in metres.
-The workers need no OBJ files. Older manifests without a palette or
+At startup each worker checks the height against the matching Life
+prototype and discards the geometry. Regional requests reuse the verified
+table and need no OBJ files. Older manifests without a palette or
 morphology revision use the original tuft names and stock trees.
 
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.

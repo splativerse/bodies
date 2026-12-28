@@ -25,8 +25,8 @@ QString hash(const QByteArray& data) {
 }
 
 #ifdef BODIES_HAS_PLACEMENT
-// Generate the mesh library only once, when publishing the scene. Workers
-// read a compact, pool-bound table of model names and measured heights.
+// Serialize the mesh library once when publishing the scene. Workers
+// verify the pool-bound table against Life before accepting requests.
 Prototypes shapesFor(const life::Pool& pool,QJsonObject& input) {
     Prototypes resources;
     QJsonArray palette;
@@ -66,6 +66,10 @@ struct Shapes {
                     if (row.size()!=4 || row.at(0).toString()!=QString::fromStdString(l.id) ||
                         row.at(1).toInt(-1)!=int(v) || row.at(2).toString()!=name || !(height>0 && height<=54))
                         throw std::runtime_error("Invalid surface palette entry");
+                    // The scale denominator must match the mesh bound to
+                    // this variant. Discard the geometry after this check.
+                    if (std::abs(height-spec.generate(l.id,v).heightM)>1e-6)
+                        throw std::runtime_error("Surface palette height differs from its prototype");
                 }
                 variants[l.id].at(v)={name,int(v),height,0.};
             }
