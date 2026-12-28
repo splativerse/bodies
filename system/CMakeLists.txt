@@ -3,7 +3,7 @@ target_link_libraries(stars PUBLIC graph)
 add_executable(system main.cpp)
 target_link_libraries(system PRIVATE stars)
 
-# Only the opt-in CLI composition needs Life. Keep stars, the scene adapters
+# Only the opt-in CLI compositions need Life. Keep stars, the scene adapters
 # and any regular build independent, even with a Life checkout beside Bodies.
 set(LIFE "" CACHE PATH "Optional Life checkout for system --with biosphere")
 if(LIFE AND NOT TARGET life_occurrence)
@@ -15,9 +15,10 @@ endif()
 set(BIOSPHERE_ENABLED 0)
 if(TARGET life_occurrence)
     set(BIOSPHERE_ENABLED 1)
-    target_sources(system PRIVATE biosphere.cpp)
+    add_library(bodies_biosphere STATIC biosphere.cpp)
+    target_link_libraries(bodies_biosphere PUBLIC stars PRIVATE life_occurrence)
     target_compile_definitions(system PRIVATE BODIES_HAS_LIFE)
-    target_link_libraries(system PRIVATE life_occurrence)
+    target_link_libraries(system PRIVATE bodies_biosphere)
 endif()
 if(BODIES_TESTS)
     add_executable(system_test test.cpp)

@@ -1,5 +1,9 @@
 #include "frames.h"
 #include "thermal.h"
+#ifdef BODIES_HAS_LIFE
+#include "land_site.h"
+#include "../system/biosphere.h"
+#endif
 #include "../modules/substrate/providers.h"
 #include "../modules/surface/shoreline.h"
 #include "scene/scene.h"
@@ -45,6 +49,9 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     }
     if (!v.note.empty()) out["note"] = text(v.note);
     if (v.is()) out["origin"] = graph::nameOf(v.origin);
+#ifdef BODIES_HAS_LIFE
+    if (provider.name == "life.cover" && v.whole) land::describe(out, v);
+#endif
     return out;
 }
 
@@ -78,7 +85,17 @@ QJsonArray sources(graph::Sample& sample, const graph::Providers& providers) {
 }
 
 int main(int argc, char** argv) try {
+    const bool biosphere = argc > 1 && std::string_view(argv[1]) == "--with=biosphere";
+    if (biosphere) {
+        for (int i = 1; i < argc; ++i) argv[i] = argv[i+1];
+        --argc;
+    }
+#ifdef BODIES_HAS_LIFE
+    auto module = biosphere ? frames::world(stars::withBiosphere()) : frames::world();
+#else
+    if (biosphere) throw std::invalid_argument("Build sample with Life to resolve the biosphere profile");
     auto module = frames::world();
+#endif
     QJsonObject shoreline;
     graph::Providers providers;
     frames::registerProviders(providers);
@@ -86,6 +103,9 @@ int main(int argc, char** argv) try {
     substrate::registerProviders(module,providers,frames::radialSite);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
     if (!probe.isEmpty()) surface::registerShoreline(module, providers, frames::radialSite, probe, shoreline);
+#ifdef BODIES_HAS_LIFE
+    if (biosphere) land::registerProviders(module, providers);
+#endif
     if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)
         return graph::sceneCommand(module, argc, argv, &providers, frames::validate);
     if (argc < 8) {
@@ -113,6 +133,7 @@ int main(int argc, char** argv) try {
     auto data = graph::fromLines(module, source);
     graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
     world.parts.insert("climate");
+    if (biosphere) world.parts.insert("biosphere");
     // Derived rows are regenerated from the seed on read. Restore the
     // selected profile only for a catalog that requested companions.
     if (source.find("\"companion-candidates\"") != std::string::npos)

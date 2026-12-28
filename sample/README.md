@@ -343,3 +343,35 @@ build/bin/system - --inspect p4.m1.gravity < system/kept-190.jsonl
 ```
 
 The first command describes the ordinary star system. The second includes the scene extension, its prerequisites and the point providers. The last one shows the specific facts read to evaluate the moon's gravity. These exports come from Latentverse and require no schema generation step.
+
+## Seasonal communities on land
+
+Build the [optional profile](../system/README.md#scenario-biosphere) and select it on both commands. Supply an absolute path to the terrain probe described above. From the Bodies checkout, run
+
+```sh
+export SPLATIVERSE_TERRAIN_PROBE="$(realpath ../ray/build/wind_fetch)"
+{
+  build/bin/system 17305 --with climate --with biosphere
+  echo '{"id":"site","kind":"scene","asset":"survey/reference","parent":"p2","latitude":39.2745271,"longitude":-70.9218431,"height":0}'
+} | build/bin/sample --with=biosphere site 0 0 0 0 8 --resolution=2 --reality=demo --revision=1 p2
+```
+
+The request retains its own frame, time, radius and filter. The provider projects its centre onto the surveyed ground before sampling any population. Moving the camera vertically leaves the patch fixed. The current plate projection uses a 6,371 km radius and rounds partial sea inventory to the nearest supported percentage. The climate calculation still uses the generated planet's radius and the surveyed height **above sea level**.
+
+```mermaid
+flowchart LR
+  A[World key and occupancy] --> P[Candidate pool]
+  S[Five surveyed heights] --> G[Ground contact and grade]
+  G --> C[Seasonal land climate]
+  G --> W[Soil storage]
+  C --> W
+  C --> L[Local community]
+  P --> L
+  W --> L
+  G --> L
+```
+
+- `bodies.land-contact` reports Cartesian metres in the body's plate frame. A dry centre and positive radius are required. The five-point wet share approximates how much area cannot support roots. It does not measure an exact boundary.
+- `bodies.land-*` supplies seasonal light, temperature, precipitation, liquid fraction and grade. [Soil](../modules/soil/README.md) assumes a half-metre column. The climate grid spans ten degrees in latitude. Its support propagates through the moisture and cover estimates even with a two-metre terrain filter.
+- `life.pool` uses the planet's generator key, local identifier and pool revision. `life.cover` gives separate ground and canopy fractions. These layers can overlap. Its members are ordered by projected fraction within their layer. `patchWidthM` describes filtering of the population field independently of environmental certainty.
+- On compatible dry land, a sterile world gives two zeros. Incomplete climate, absent terrain and inundated centres retain distinct statuses. Removing the profile omits the providers. The established-world landscape still uses preview vegetation.

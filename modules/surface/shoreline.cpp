@@ -119,6 +119,13 @@ Observation measure(const QString& probe, const PlateSea& plates, double latitud
     evidence = radius ? metadata(data) : points.first().toObject();
     if (radius) evidence["points"] = points;
     Observation out(double(wet) / rows.size());
+    if (radius) {
+        const auto height = [&](int i) {return points[i].toObject()["groundM"].toDouble();};
+        const auto centre = points[0].toObject();
+        out.value.whole = std::make_shared<Footprint>(Footprint{
+            latitude, longitude, terrainRadiusM, height(0), centre["seaLevelM"].toDouble(),
+            std::hypot(height(1)-height(2),height(3)-height(4)) / (2*radius), centre["seaCovered"].toBool()});
+    }
     out.resolutionM = cell;
     out.validity = "Radial surface projection on static Ray plate terrain only. Excludes local altitude, lakes, clearing overrides and phase.";
     out.value.note = radius ? "Fraction of five observations at or below sea level. Areal coverage remains unknown."

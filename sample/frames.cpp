@@ -30,8 +30,7 @@ void addScenes(graph::Module& m) {
     };
 }
 
-graph::Module withScenes() {
-    auto m = stars::systems();
+graph::Module withScenes(graph::Module m) {
     m.program = "sample";
     using R = graph::Requirement;
     m.extend("bodies.scenes", {
@@ -161,8 +160,10 @@ Value offset(Sample& s, Entry& target) {
 }
 } // namespace
 
+graph::Module world(graph::Module base) { return withScenes(std::move(base)); }
+
 const graph::Module& world() {
-    static const auto module = withScenes();
+    static const auto module = withScenes(stars::systems());
     return module;
 }
 
