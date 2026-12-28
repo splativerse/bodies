@@ -43,6 +43,11 @@ map, its field ID and the renderer's relief scale. Ray retains control of
 local detail, collision, weather and plants. Wet bodies still use Ray's
 existing ground.
 
+`bodies.surface.radius` registers separately when Ray can accept the
+radius of an airless, dry height map. It checks the body's declared
+radius and the map metadata. [Projection and terrain identity](../looks/README.md#applying-the-physical-radius)
+change together across named views, selected points and the neighboring sky.
+
 ## Anchor a local wind observation
 
 The optional `bodies.wind.observation` extension accepts a steady wind on

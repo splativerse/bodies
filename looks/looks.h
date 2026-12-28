@@ -58,6 +58,7 @@ struct Wish {
     using Adapter = void (*)(const QJsonObject&, QString&, QStringList&);
     std::vector<Adapter> adapters = {};
     surface::MapWriter heightMap = nullptr;
+    surface::Radius radius = nullptr;
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
     QString (*thermal)(const QJsonObject&, QStringList&) = nullptr;

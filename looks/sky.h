@@ -67,7 +67,9 @@ struct Sky {
     QString about;               // and that is this
 };
 // Of a body that has turned so far that the sun stands over longitude 0. Nothing if the data do not say where it stands.
-std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* at = nullptr);
+enum class Projection { EarthSize, Physical };
+std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* at = nullptr,
+                      Projection projection = Projection::EarthSize);
 // Is a whole-body view possible? A family view also needs a drawable moon.
 bool canFrame(const QJsonArray& bodies, const QString& id, bool family, const Snapshot* at = nullptr);
 // A body seen from space, with its sunlit side, its rings and some of its moons. Here

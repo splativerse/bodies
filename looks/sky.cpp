@@ -164,21 +164,20 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
     return out;
 }
 
-std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* snapshot) {
+std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* snapshot, Projection projection) {
     const auto body = find(bodies, id);
     const auto here = placeOf(bodies, body, snapshot);
     const double radius = value(body, "radius") > 0 ? value(body, "radius") : 1;
     if (!here || !(length(*here) > 0)) return {};
-    if (snapshot) return around(bodies, id, *here, snapshot->axes.value(id), 1 / radius, false, snapshot);
+    // Only the Earth-sized proxy needs the rest of its system rescaled.
+    const double scale = projection == Projection::Physical ? 1 : 1 / radius;
+    if (snapshot) return around(bodies, id, *here, snapshot->axes.value(id), scale, false, snapshot);
     const auto pole = axisIn(body), sun = unit(*here * -1);
     const auto side = sun - pole * dot(sun, pole);
     if (length(side) < 1e-9) return {}; // it stands above a pole, and no longitude has noon
     // The way to the middle of the sunlit side and a quarter turn east of it, on the equator.
     const auto z = unit(side), x = cross(pole, z);
-    // Ray draws every body with ground as large as the Earth. If all lengths grow
-    // with it, each angle in the sky is as on the true body. This is the only place
-    // that knows it, and it goes away once Ray draws a body in its own size.
-    return around(bodies, id, *here, {x, pole, z}, 1 / radius, false, nullptr);
+    return around(bodies, id, *here, {x, pole, z}, scale, false, nullptr);
 }
 
 bool canFrame(const QJsonArray& bodies, const QString& id, bool family, const Snapshot* snapshot) {

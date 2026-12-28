@@ -1,9 +1,11 @@
 #include "height_map.h"
+#include "../../system/physics.h"
 #include "terrain.h"
 #include "graph.h"
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
+#include <cmath>
 
 namespace surface {
 namespace {
@@ -30,6 +32,28 @@ HeightMap mapFor(const QJsonArray& bodies, const QJsonObject& body, const QStrin
         return {{}, {}, QString::fromUtf8(error.what())};
     }
 }
+
+std::optional<int> radiusFor(const QJsonObject& body, const HeightMap& map, QStringList& notes) {
+    const auto field = [&](const char* key, const char* unit = nullptr) {
+        const auto row = body[key].toObject();
+        if (unit ? row["unit"] != unit : row.contains("unit")) return QJsonValue(QJsonValue::Undefined);
+        return row.value("value");
+    };
+    const auto air = field("air"), pressure = field("pressure", "bar"), cloud = field("cloud");
+    if (map.file.isEmpty() || field("ground") != "yes" || field("sea") != 0 ||
+        (air != "lost" && air != "frozen") ||
+        (body.contains("pressure") && !pressure.isNull() && pressure != 0) ||
+        (body.contains("cloud") && !cloud.isNull() && cloud != 0)) {
+        notes << "A physical radius requires a dry, airless height map without clouds.";
+        return {};
+    }
+    const auto metres = std::round(field("radius", "earth").toDouble() * stars::physics::earthRadius);
+    if (!(metres >= 100000 && metres <= 20000000) || metres != std::round(map.metadata["radiusM"].toDouble())) {
+        notes << "The body and height map must agree on a radius between 100000 and 20000000 m.";
+        return {};
+    }
+    return int(metres);
+}
 } // namespace
 
 MapWriter registerHeightMap(graph::Module& module) {
@@ -44,5 +68,17 @@ MapWriter registerHeightMap(graph::Module& module) {
     }
     module.extend("bodies.surface.height-map", needs, [](auto&) {});
     return mapFor;
+}
+
+Radius registerRadius(graph::Module& module) {
+    using Need = graph::Requirement;
+    std::vector<Need> needs{{Need::Capability, "ray", "planet"}};
+    for (const char* kind : {"planet", "moon"}) {
+        for (const char* key : {"ground", "sea", "air", "cloud"}) needs.push_back({Need::Property, kind, key});
+        needs.push_back({Need::Property, kind, "pressure", "bar"});
+        needs.push_back({Need::Property, kind, "radius", "earth"});
+    }
+    module.extend("bodies.surface.radius", needs, [](auto&) {});
+    return radiusFor;
 }
 } // namespace surface

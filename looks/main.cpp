@@ -113,6 +113,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
     if (has("planet", "height-map")) wish.heightMap = surface::registerHeightMap(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
+    if (wish.heightMap && has("planet", "bare") && wish.air && wish.zeroCover && has("planet", "radius"))
+        wish.radius = surface::registerRadius(graph);
     if (wish.bare && wish.air && has("planet", "thermal")) wish.thermal = surface::registerThermal(graph);
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
@@ -257,6 +259,7 @@ int main(int argc, char** argv) {
             if (made.home) {
                 QJsonObject notes;
                 const auto note = made.ground == "continuous sea" ? "complete sea on Earth-size sphere" :
+                    made.terrain["radiusExplicit"].toBool() ? "generated relief at the body's radius" :
                     !made.terrain.isEmpty() ? "generated relief on Earth-size sphere" :
                     wish.names && wish.heightMap && made.ground == "mountains" ? "terrain resolved on visit" : "substitute terrain";
                 for (const auto& place : places)

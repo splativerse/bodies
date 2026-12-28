@@ -2,6 +2,7 @@
 
 #include "relief.h"
 #include "../../climate/printed.h"
+#include "../../system/physics.h"
 #include "../../system/printed_standpoint.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -70,7 +71,7 @@ inline Source fromPrinted(const QJsonArray& bodies, const QJsonObject& body) {
     if (kind == "moon" && star["kind"] == "planet") star = climate::printedBody(bodies, star["parent"].toString());
     const auto seed = star["seed"].toInteger(-1);
     if (star["kind"] != "star" || seed < 0) throw std::runtime_error("Terrain requires a host star with an integer seed in [0, 2^63).");
-    const double age = require(star, "age", "Gyr"), radius = require(body, "radius", "earth") * 6371000.;
+    const double age = require(star, "age", "Gyr"), radius = require(body, "radius", "earth") * stars::physics::earthRadius;
     const double gravity = require(body, "gravity", "m/s2"), kelvin = require(body, "balance", "K"), ice = require(body, "ice");
     const auto air = printedValue(body, "air").toString();
     if (age < 0 || !std::isfinite(radius) || radius <= 0 || gravity <= 0 || kelvin < 0 || ice < 0 || ice > 1)

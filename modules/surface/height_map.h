@@ -3,6 +3,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
+#include <optional>
 
 namespace graph { struct Module; }
 
@@ -16,4 +18,8 @@ struct HeightMap {
 };
 using MapWriter = HeightMap (*)(const QJsonArray&, const QJsonObject&, const QString&);
 MapWriter registerHeightMap(graph::Module& module);
+// A surface can have metric relief even when its renderer needs the legacy
+// reference sphere. Resolve this separately before building any viewpoints.
+using Radius = std::optional<int> (*)(const QJsonObject&, const HeightMap&, QStringList&);
+Radius registerRadius(graph::Module& module);
 } // namespace surface

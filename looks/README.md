@@ -92,11 +92,11 @@ The JSON reply includes `terrain.id`, the same field identifier as
 `(height-map "path" "id" SCALE)`. Its grid and point samples retain the
 provider's raw elevations. Ray scales the grid by `terrain.renderScale`,
 the lesser of 1 and `6000 / limitM`, to leave 3 km for local detail within
-its 9 km height budget. The rendered sphere still has Earth's radius. Compare
+its 9 km height budget. Compare
 a provider sample with Ray at a grid center before scaling and added detail.
 
 The scene origin is latitude 0°, longitude 0° on the reference sphere.
-The `ground` key and `stand.planet` use `1-map-<terrain.id>`. Named
+The `ground` key and `stand.planet` identify the same projection. Named
 `surface`, `night` and `home` visits supply a `stand` without a height.
 The host sends this to Ray so it can resolve the ground. The scene's
 `there` viewpoint is an approach above the terrain, suitable for startup
@@ -105,6 +105,41 @@ while the ground is being resolved. `orbit` retains its orbital viewpoint.
 A missing capability, missing input or cache failure preserves the previous
 mountain scene and explains the fallback in `said`. Wet worlds keep their
 existing terrain and coastline rules.
+
+### Applying the physical radius
+
+With `planet radius`, `height-map`, `bare`, `air` and `cover-zero`,
+the [radius adapter](../modules/surface/height_map.cpp) can place a
+dry, airless planet or moon on its own sphere. Inspect a generated example
+at a fixed epoch.
+
+```sh
+RAY=../ray/build/ray
+maps=$(mktemp -d)
+build/bin/system 109 --with climate |
+    build/bin/looks p4 --epoch 7500 --at 22,-133.55,orbit \
+        --ray-forms "$("$RAY" --forms)" --scenes ../ray/scenes \
+        --plate build/bin/plate --maps "$maps" |
+    jq '{ground,stand,terrain,said}'
+```
+
+For 109 p4, `terrain.radiusM` records 4,444,065.566 m from the graph.
+The scene requests `(radius 4444066)` in whole metres and reports
+`terrain.referenceRadiusM = 4444066` and `terrain.radiusExplicit = true`.
+The terrain token is `1-map-<terrain.id>-r4444066`. Neighboring bodies,
+rings and tracks retain their physical distances. The named orbit keeps
+its 5,000 km altitude and points at the same surface coordinates as the
+template. A selected orbit looks down at the requested latitude and longitude.
+
+The supported interval is 100,000 through 20,000,000 m after rounding.
+Mapped scenes outside this interval, with retained gas, clouds, additional
+geometry or a missing renderer capability keep the Earth-sized projection.
+They report `radiusExplicit = false`, `referenceRadiusM = 6371000`, the
+original `1-map-<terrain.id>` token and an explanation in `said`. Their
+neighboring sky scales by the ratio of applied to physical radius. The
+cached relief grid is independent of this choice. Compare
+`referenceRadiusM` with Ray's terrain telemetry before transferring a
+Cartesian pose. Ray's site report uses `radiusM` for its sample footprint.
 
 ## The ground
 

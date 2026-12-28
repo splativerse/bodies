@@ -33,14 +33,16 @@ QJsonObject around(QJsonObject body, const QJsonArray& bodies) {
 
 // A scene counts from its start, a valley of Ray's planet, where y points up and z to
 // the south. This is the way there and back from the middle of the planet.
-constexpr double planetRadius = surface::terrainRadiusM, degree = places::pi / 180;
+constexpr double degree = places::pi / 180;
 struct Frame {
     places::Vec east, up, south;
-    explicit Frame(const places::Vec& start) : east(places::unit(places::cross({0, 1, 0}, start))), up(places::unit(start)), south(places::cross(east, up)) {}
+    double radius;
+    explicit Frame(const places::Vec& start, double radiusM = surface::terrainRadiusM)
+        : east(places::unit(places::cross({0, 1, 0}, start))), up(places::unit(start)), south(places::cross(east, up)), radius(radiusM) {}
     places::Vec of(const places::Vec& v) const { using places::dot; return {dot(v, east), dot(v, up), dot(v, south)}; }
     places::Vec back(const places::Vec& v) const { using places::operator+, places::operator*; return east * v[0] + up * v[1] + south * v[2]; }
-    places::Vec fromMiddle(const places::Vec& scene) const { return back({scene[0], scene[1] + planetRadius, scene[2]}); }
-    places::Vec inScene(const places::Vec& middle) const { const auto v = of(middle); return {v[0], v[1] - planetRadius, v[2]}; }
+    places::Vec fromMiddle(const places::Vec& scene) const { return back({scene[0], scene[1] + radius, scene[2]}); }
+    places::Vec inScene(const places::Vec& middle) const { const auto v = of(middle); return {v[0], v[1] - radius, v[2]}; }
 };
 // Where continents.scene starts, by Planet::home() for seed 1 with plates and its usual sea,
 // and where a planet without a sea does, which is the same for all of them.
@@ -73,6 +75,25 @@ double clearOf(const sky::Sky& made, double noon, const sky::Spot& at, const Fra
     return noon;
 }
 constexpr double orbitHeight = 5e6; // as in that scene
+
+// Recover the point under the original orbit reticle on the template sphere.
+// Keeping the old look direction would miss the ground on smaller worlds.
+places::Vec orbitTarget(const places::Vec& eye, const places::Vec& target, double radius) {
+    using namespace places;
+    const auto direction = unit(target - eye);
+    const double along = -dot(eye, direction);
+    const double discriminant = along*along - dot(eye,eye) + coasts.radius*coasts.radius;
+    if (along <= 0 || discriminant < 0) return {};
+    return unit(eye + direction * (along - std::sqrt(discriminant))) * radius;
+}
+
+// The metric surface contract accepts only the plain landscape template.
+// Extra forms can install fixed geometry, clearings or local lakes.
+bool plainLandscape(const QString& text) {
+    static const QRegularExpression extra(R"re(^\s*\((?!planet\s|sun\s|camera\s|viewpoint\s|include "plants\.inc"\)))re",
+                                           QRegularExpression::MultilineOption);
+    return !extra.match(text).hasMatch();
+}
 
 // The degrees by which a body is turned around its axis, so that longitude 0 lies in this
 // direction. Ray takes the shortest turn from y to the axis first, and z goes along.
@@ -133,12 +154,11 @@ struct Render {
 };
 
 // What stands in the sky, in the words of Ray. `eye` is where one looks from.
-QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
+QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, double nearer,
+              const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
     // From a third of a degree on a body is some pixels wide, and has a face. The map
     // gets about as many pixels as Ray draws of the ball, in a window of usual size.
     const auto wideOf = [](double angle) { return angle < .3 * degree ? 0 : angle < 5 * degree ? 512 : 2048; };
-    // From the middle of a planet its surface is so much nearer to a ring.
-    const double nearer = places::length(eye) > 0 ? 0 : planetRadius;
     QString text;
     for (const auto& o : now.others) {
         const double far = places::length(places::operator-(o.at, eye));
@@ -345,7 +365,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         text += view + "\n" + QString(view).replace("(viewpoint " + name, "(camera").remove(QRegularExpression(R"( \(focal-length .*\)(?=\)$))")) + "\n";
         const auto lights = globeLights(bodies,id,out->now,wish.snapshot);
         if (wish.names) return {text, {}, {}, {}, {}, {}, {}, false, lights};
-        text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, render, out->eye, id, out->farther) + "(far-lights \"" + lightsFile + "\")\n";
+        text += "; What is there, where the orbits show it.\n" + inSky(out->now, wish, render, 0, out->eye, id, out->farther) + "(far-lights \"" + lightsFile + "\")\n";
         text.replace(QRegularExpression(R"re(\(snow "([^"]+)"\))re"), "(snow \"" + scenes + "/planet/\\1\")");
         if (!putSun(text, coasts, out->now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
         const double from = spaceDistance * out->farther / 1000;
@@ -386,13 +406,36 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     const bool mapped = !map.file.isEmpty();
     const auto source = map.metadata.value("id").toString();
-    QString form;
+    QString form, terrain = mapped ? "1-map-" + source : "1";
+    std::optional<int> radius;
+    double planetRadius = surface::terrainRadiusM;
+    QStringList radiusNotes;
     if (mapped) {
         // Ray reserves 3 km of its 9 km elevation budget for local detail.
         // The cached file retains the provider's full signed elevations.
         const auto scale = plain(std::min(1., 6000. / map.metadata["limitM"].toDouble()), 12);
         map.metadata["renderScale"] = scale.toDouble();
         form = " (height-map \"" + map.file + "\" \"" + source + "\" " + scale + ")";
+        const auto attached = [&] {
+            if (wish.at || wish.place.isEmpty()) return false;
+            for (const auto& node : attachments(star["seed"].toInteger(-1), terrain, id))
+                if (node.id == wish.place) return true;
+            return false;
+        };
+        if (!wish.radius) {
+            radiusNotes << "The renderer lacks support for a physical radius on this terrain.";
+        } else if (!plainLandscape(text) || attached()) {
+            radiusNotes << "A scene with extra geometry uses the original terrain projection.";
+        } else {
+            radius = wish.radius(body, map, radiusNotes);
+        }
+        if (radius) {
+            planetRadius = *radius;
+            form += QString(" (radius %1) (cover 0)").arg(*radius);
+            terrain += "-r" + QString::number(*radius);
+        }
+        map.metadata["radiusExplicit"] = radius.has_value();
+        map.metadata["referenceRadiusM"] = planetRadius;
     }
     // A global ocean has no surveyed coast. Never round partial inventory
     // up to a full ocean or invent ice support on a legacy renderer.
@@ -406,9 +449,10 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto plates = surface::plateSea(seaFraction(body), continuous);
     const int percent = plates.percent;
     // Ray's full-sea tangent frame is at the equator on the prime meridian.
-    static constexpr Share ocean{{0, 0, planetRadius}, 0, 0, 1.2}; // 3 m including eye height
+    static constexpr Share ocean{{0, 0, surface::terrainRadiusM}, 0, 0, 1.2}; // 3 m including eye height
     const auto& own = continuous ? ocean : shareOf(percent);
-    const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}) : mapped ? Frame({0, 0, 1}) : mountains;
+    const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}) :
+                       mapped ? Frame({0, 0, 1}, planetRadius) : mountains;
     using places::operator*;
     // The initial named view clears all mapped relief until Ray probes the
     // actual ground. Only the legacy terrain has a surveyed summit.
@@ -416,13 +460,13 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const places::Vec shore = wet ? sky::up({own.latitude * degree, own.longitude * degree}) * (planetRadius + own.height + 1.8) : sky::up({23.6675 * degree, -156.03979 * degree}) * (planetRadius + (mapped ? approach : 2413.9));
     const auto here = spotOf(shore);
     const auto share = plates.share();
-    const QString terrain = mapped ? "1-map-" + source : !wet ? "1" : plates.terrain();
+    if (wet) terrain = plates.terrain();
     const QString surface = wet && !continuous ? "coast" : "surface";
     // The orbits tab says over which latitude the sun stands. The hour is chosen: a
     // low sun in the morning, or the night that has most to see.
     constexpr double low = 10.4 * degree;
     const bool dark = wish.sky && wish.place == "night";
-    const auto made = sky::of(bodies, id, wish.snapshot);
+    const auto made = sky::of(bodies, id, wish.snapshot, radius ? sky::Projection::Physical : sky::Projection::EarthSize);
     if (!made) return {{}, {}, {}, {}, {}, "Nothing says where " + id + " stands."};
     // Of any other place the hour follows from the same two heights of the sun.
     constexpr double lowAbove = 31.1 * degree;
@@ -442,7 +486,11 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     double over = 0; // how high the sun stands below the orbit
     if (const auto m = orbit.match(text); m.hasMatch()) {
         const auto at = [&](int i) { return places::Vec{m.captured(i).toDouble(), m.captured(i + 1).toDouble(), m.captured(i + 2).toDouble()}; };
-        const auto eye = coasts.fromMiddle(at(1)), to = coasts.fromMiddle(at(4));
+        auto eye = coasts.fromMiddle(at(1)), to = coasts.fromMiddle(at(4));
+        if (radius) {
+            to = orbitTarget(eye, to, planetRadius);
+            eye = places::unit(eye) * (planetRadius + orbitHeight);
+        }
         const auto below = spotOf(eye);
         const double noon = sky::morning(*made, below, lowAbove), is = std::atan2(now.sun[0], now.sun[2]);
         const double east = wish.snapshot ? 0. : is - noon;
@@ -452,7 +500,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto night = wish.sky && !wish.names ? sky::byNight(after, here) : view;
     if (wish.sky) {
         text += viewpoint(frame, "night", shore, sky::toward(night.to, here), night.half, "n") + "\n";
-        if (!wish.names) text += "; What stands in its sky, where the orbits show it.\n" + inSky(now, wish, render) + "(far-lights \"" + lightsFile + "\")\n";
+        if (!wish.names) text += "; What stands in its sky, where the orbits show it.\n" + inSky(now, wish, render, planetRadius) + "(far-lights \"" + lightsFile + "\")\n";
     }
     std::optional<Stand> stand;
     const bool landing = mapped && (atHome || dark || wish.place == surface || wish.place.isEmpty());
@@ -507,7 +555,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         if (!planet.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "continents.scene has no planet any more."};
         table = ground == Ground::Ice ? white : none;
         // An older Ray has no word for bare ground. There it is at least a clearing, though not everywhere.
-        bareSurface = wish.bare;
+        bareSurface = wish.bare || radius.has_value();
         if (value(body, "thermal-model").isString()) {
             if (wish.thermal) form += wish.thermal(body, thermalNotes);
             else thermalNotes << "This renderer lacks the dry vacuum thermal surface forms. Showing reflected light only.";
@@ -538,7 +586,10 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         said[0] = "Ray uses its own coastlines on an Earth-radius sphere for " + id + ".";
     }
     if (mapped) {
-        said[0] = "Generated dry relief for " + id + ". Ray uses an Earth-radius sphere and adds local detail.";
+        said[0] = "Generated dry relief for " + id + (radius
+            ? QString(". Ray applies a radius of %1 m and adds local detail.").arg(*radius)
+            : QString(". Ray uses an Earth-radius sphere and adds local detail."));
+        said << radiusNotes;
         if (landing && !wish.at)
             said[1] = dark ? "Night view at the selected surface location." : sunHigh(there);
         const double scale = map.metadata["renderScale"].toDouble();
@@ -582,7 +633,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     if (!seaFraction(body)) said << "Sea coverage is unknown. Ray uses dry terrain as a stand-in.";
     if (ground == Ground::Ice) said << (water == "frozen" ? "Water is classified as frozen. Ray approximates ice cover with a white surface." : "Its ground is of ice and rock, drawn white.");
-    else if (ground == Ground::Rock) said << QString(water.startsWith("boils") ? "Its water boils away, so the ground is bare." : "Its ground is bare rock.") + (wish.bare ? "" : " This Ray gives it the colors of the Earth.");
+    else if (ground == Ground::Rock) said << QString(water.startsWith("boils") ? "Its water boils away, so the ground is bare." : "Its ground is bare rock.") + (bareSurface ? "" : " This Ray gives it the colors of the Earth.");
     else {
         if (!continuous && !table.isEmpty() && table != none) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";
         if (ground == Ground::Frozen) said << (open ? "Its water is frozen. In Ray the sea stays open." : "Its water is frozen, and the sea too.");
@@ -595,7 +646,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
     // Surveyed anchors use the terrain that Ray actually draws. Local metres
     // map to the east, up and south axes of the scene near its origin.
-    if (!wish.at && (wish.names || !wish.place.isEmpty())) {
+    if (!radius && !wish.at && (wish.names || !wish.place.isEmpty())) {
         for (const auto& node : attachments(star["seed"].toInteger(-1), terrain, id)) {
             if ((!wish.names && wish.place != node.id) || places(text).contains(node.id) ||
                 node.id == "globe" || node.id == "moons" || node.id == "there") continue;
