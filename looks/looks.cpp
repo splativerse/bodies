@@ -355,8 +355,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // over the sea, so that its color and strength show at a glance.
     static const QRegularExpression coast(R"(\(viewpoint coast .*\))");
     if (!coast.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "continents.scene has no coast any more."};
-    // Without a liquid there is no coast. Then it is another planet of Ray, all mountains,
-    // and a place on a summit there with an open view, 1.8 m above the ground.
+    // Generated dry terrain uses the equator at longitude zero as origin.
     const auto ground = groundOf(body);
     // Atmospheric freeze-out and frozen surface water are independent.
     // An unavailable pressure alone cannot establish a vacuum.
@@ -371,14 +370,32 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const QString weather = airless && wish.air ? medium :
         medium + (clear ? QString(" (cover 0)") : cloudsOf(body));
     const bool wet = ground == Ground::Sea || ground == Ground::Frozen, open = ground == Ground::Sea || !wish.bare; // open: water, for all that this Ray can do
+    surface::HeightMap map;
+    if (!wet && !wish.names) {
+        if (wish.heightMap) map = wish.heightMap(bodies, body, wish.maps);
+        else map.reason = "This renderer does not advertise planet height-map.";
+    }
+    const bool mapped = !map.file.isEmpty();
+    const auto source = map.metadata.value("id").toString();
+    QString form;
+    if (mapped) {
+        // Ray reserves 3 km of its 9 km elevation budget for local detail.
+        // The cached file retains the provider's full signed elevations.
+        const auto scale = plain(std::min(1., 6000. / map.metadata["limitM"].toDouble()), 12);
+        map.metadata["renderScale"] = scale.toDouble();
+        form = " (height-map \"" + map.file + "\" \"" + source + "\" " + scale + ")";
+    }
     const int percent = seaPercent(body);
     const auto& own = shareOf(percent); // the start and a coast of the planet with that much sea
-    const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}) : mountains;
+    const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}) : mapped ? Frame({0, 0, 1}) : mountains;
     using places::operator*;
-    const places::Vec shore = wet ? sky::up({own.latitude * degree, own.longitude * degree}) * (planetRadius + own.height + 1.8) : sky::up({23.6675 * degree, -156.03979 * degree}) * (planetRadius + 2413.9);
+    // The initial named view clears all mapped relief until Ray probes the
+    // actual ground. Only the legacy terrain has a surveyed summit.
+    constexpr double approach = 9000.;
+    const places::Vec shore = wet ? sky::up({own.latitude * degree, own.longitude * degree}) * (planetRadius + own.height + 1.8) : sky::up({23.6675 * degree, -156.03979 * degree}) * (planetRadius + (mapped ? approach : 2413.9));
     const auto here = spotOf(shore);
     const auto share = QString::number(percent / 100., 'g', 2);
-    const QString terrain = !wet ? "1" : percent == usualSea ? "1-plates" : "1-plates-sea" + share;
+    const QString terrain = mapped ? "1-map-" + source : !wet ? "1" : percent == usualSea ? "1-plates" : "1-plates-sea" + share;
     const QString surface = wet ? "coast" : "surface";
     // The orbits tab says over which latitude the sun stands. The hour is chosen: a
     // low sun in the morning, or the night that has most to see.
@@ -388,7 +405,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (!made) return {{}, {}, {}, {}, {}, "Nothing says where " + id + " stands."};
     // Of any other place the hour follows from the same two heights of the sun.
     constexpr double lowAbove = 31.1 * degree;
-    const auto there = wish.at ? sky::Spot{wish.at->latitude * degree, wish.at->longitude * degree} : here;
+    const bool atHome = mapped && wish.place == "home";
+    const auto there = wish.at ? sky::Spot{wish.at->latitude * degree, wish.at->longitude * degree} : atHome ? spotOf(frame.up) : here;
     const bool high = wish.at && wish.at->orbit;
     const auto day = sky::turned(*made, wish.toward ? sky::morning(*made, there, high ? lowAbove : low) : clearOf(*made, sky::morning(*made, there, high ? lowAbove : low), there, frame));
     const auto after = wish.sky && (!wish.names || dark) ? sky::turned(*made, sky::night(*made, here)) : day;
@@ -409,19 +427,23 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         over = sky::seen(now.sun, spotOf(turned(eye, east))).height;
         text.replace(m.captured(0), viewpoint(frame, "orbit", turned(eye, east), places::unit(turned(places::operator-(to, eye), east)), 21.8 * degree, "o"));
     }
+    const auto night = wish.sky && !wish.names ? sky::byNight(after, here) : view;
     if (wish.sky) {
-        const auto to = wish.names ? view : sky::byNight(after, here);
-        text += viewpoint(frame, "night", shore, sky::toward(to.to, here), to.half, "n") + "\n";
+        text += viewpoint(frame, "night", shore, sky::toward(night.to, here), night.half, "n") + "\n";
         if (!wish.names) text += "; What stands in its sky, where the orbits show it.\n" + inSky(now, wish, render) + "(far-lights \"" + lightsFile + "\")\n";
     }
     std::optional<Stand> stand;
-    if (wish.at) {
+    const bool landing = mapped && (atHome || dark || wish.place == surface || wish.place.isEmpty());
+    if (wish.at || landing) {
         // From high above straight down, with north above as on a map.
         // Nobody knows where the sea lies there, so without a planet in the sky it is the sun that one looks at.
-        const auto to = high ? sky::View{{-90 * degree, 0}, 21.8 * degree} : sky::byDay(drawn, there, sky::seen(now.sun, there).azimuth);
-        stand = Stand{terrain, wish.at->latitude, wish.at->longitude, to.to.azimuth / degree, to.to.height / degree, high ? std::optional(orbitHeight) : std::nullopt};
+        const auto to = high ? sky::View{{-90 * degree, 0}, 21.8 * degree} :
+                        dark && !wish.at ? night : sky::byDay(drawn, there, sky::seen(now.sun, there).azimuth);
+        stand = Stand{terrain, wish.at ? wish.at->latitude : there.latitude / degree,
+                      wish.at ? wish.at->longitude : there.longitude / degree, to.to.azimuth / degree,
+                      to.to.height / degree, high ? std::optional(orbitHeight) : std::nullopt};
         // Above all mountains, and never quite straight down, which a scene does not allow.
-        text += viewpoint(frame, "there", sky::up(there) * (planetRadius + (high ? orbitHeight : 9000)), sky::toward({std::max(to.to.height, -89.9 * degree), to.to.azimuth}, there), to.half, "j") + "\n";
+        text += viewpoint(frame, "there", sky::up(there) * (planetRadius + (high ? orbitHeight : approach)), sky::toward({std::max(to.to.height, -89.9 * degree), to.to.azimuth}, there), to.half, "j") + "\n";
     }
     const auto lights = wish.sky && !wish.names ? starsOf(now, star) : QString();
     QString table;
@@ -447,8 +469,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         // An older Ray has no word for bare ground. There it is at least a clearing, though not everywhere.
         bareSurface = wish.bare;
         const auto look = bareSurface ? bare + ")" : QString(")\n(clear (box -10000000 -10000000 10000000 10000000))");
-        text.replace(planet, QString("(planet (seed 1) (snow \"") + snowFile + "\")" + weather + look);
-        text.replace(home, "(camera (at 0 500 900) (target 200 350 -600))"); // as in planet.scene
+        text.replace(planet, QString("(planet (seed 1)") + form + " (snow \"" + snowFile + "\")" + weather + look);
+        text.replace(home, mapped ? "(camera (at 0 9000 0) (target 0 8800 -1000))" :
+                                    "(camera (at 0 500 900) (target 200 350 -600))");
     }
     useResources(bareSurface && wish.bareResource ? "bare.inc" : "");
     if (!putSun(text, frame, now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
@@ -462,6 +485,13 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         : wish.place == "orbit" ? "in orbit, where the sun stands " + plain(over / degree, 0) + " degrees high over the ground below."
         : wish.place == "home" ? "a valley, at the hour when the sun stands low at the " + surface + "."
         : (wet ? "a coast in the morning, with the sun " : "a summit in the morning, with the sun ") + plain(sky::seen(now.sun, here).height / degree, 0) + " degrees high.")};
+    if (mapped) {
+        said[0] = "Generated dry relief for " + id + ". Ray uses an Earth-radius sphere and adds local detail.";
+        if (landing && !wish.at)
+            said[1] = dark ? "Night view at the selected surface location." : sunHigh(there);
+        const double scale = map.metadata["renderScale"].toDouble();
+        if (scale < 1.) said << "Ray scales relief by " + number(scale) + " to leave room for local detail within its elevation limit.";
+    } else if (!map.reason.isEmpty()) said << map.reason;
     said << (now.fixed ? "It always turns one side to " + now.about + "." + (dark ? " So its night is another place than its " + surface + "." : "") : "How far " + id + " has turned is made up, as in the orbits.");
     if (wish.sky && !dark)
         for (const auto& o : now.others)
@@ -516,5 +546,6 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
-    return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, sky::illumination(bodies,id,now), render.records};
+    return {text, table, lights, wet ? "coasts " + share : mapped ? terrain : "mountains",
+            said, {}, stand, true, sky::illumination(bodies,id,now), render.records, map.metadata};
 }

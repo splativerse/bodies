@@ -1,12 +1,12 @@
 #pragma once
 
-#include "../modules/surface/relief.h"
-#include "../climate/printed.h"
+#include "relief.h"
+#include "../../climate/printed.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QtEndian>
 #include <bit>
-#include <cstdio>
+#include <QIODevice>
 #include <stdexcept>
 
 namespace terrain {
@@ -29,17 +29,22 @@ struct Source {
     }
     float cell(int i, int j) const { return sample(latitudeOf(j), (i + .5) * step - 180); }
 
-    void writeMap() const {
+    QByteArray mapHeader() const {
         // Ray's "from" is the southwest corner. The first sample is half a
         // step east and north of it. Stream one row at a time.
-        std::printf("ray-map 1\nsize %d %d\nfrom -180 -90\nstep %g\nfields height\nnote terrain %s\ndata\n",
-                    wide, high, step, qPrintable(metadata["id"].toString()));
+        return "ray-map 1\nsize " + QByteArray::number(wide) + " " + QByteArray::number(high) +
+               "\nfrom -180 -90\nstep " + QByteArray::number(step) +
+               "\nfields height\nnote terrain " + metadata["id"].toString().toLatin1() + "\ndata\n";
+    }
+
+    void writeMap(QIODevice& out) const {
+        const auto header = mapHeader();
+        if (out.write(header) != header.size()) throw std::runtime_error("Cannot write terrain header.");
         quint32 row[wide];
         for (int j = 0; j < high; ++j) {
             for (int i = 0; i < wide; ++i) row[i] = qToLittleEndian(std::bit_cast<quint32>(cell(i, j)));
-            if (std::fwrite(row, sizeof(row), 1, stdout) != 1) throw std::runtime_error("Cannot write terrain map.");
+            if (out.write(reinterpret_cast<const char*>(row), sizeof(row)) != sizeof(row)) throw std::runtime_error("Cannot write terrain map.");
         }
-        if (std::fflush(stdout)) throw std::runtime_error("Cannot finish terrain map.");
     }
 };
 

@@ -33,4 +33,12 @@ The host skips the adapter when the form is absent. A missing, incorrectly dimen
 2. Read resolved facts, validate units and supported ranges, then append the required scene forms. Keep the generation rules in the domain module and the simulation algorithm in the engine.
 3. Add the selection rule in [looks/main.cpp](../looks/main.cpp). Exercise the export, one real system and an unsupported engine in [the program test](../looks/test.py).
 
-The current adapter still uses Ray's landscape template, terrain, weather and plant models. This path does not stream terrain from the graph or combine several local scenes.
+The [dry terrain adapter](surface/height_map.cpp) registers
+`bodies.surface.height-map` only when the selected renderer advertises
+`planet height-map`. It requires a host star, the planet and moon
+relationships and the physical inputs listed in the
+[terrain contract](../regions/README.md#opt-in-to-dry-terrain).
+The [scene adapter](../looks/README.md#dry-terrain-in-ray) supplies the
+map, its field ID and the renderer's relief scale. Ray retains control of
+local detail, collision, weather and plants. Wet bodies still use Ray's
+existing ground.

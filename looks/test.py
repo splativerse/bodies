@@ -164,6 +164,55 @@ with tempfile.TemporaryDirectory() as folder:
     assert "(viewpoint room (at -92.00000 630.21" in room["scene"]
     assert "(viewpoint upper (at -92.00006 634.21" in upper["scene"]
 
+# A renderer with planet height-map consumes dry elevation. Do not draw
+# a map while listing places, while inspecting a globe, or for wet terrain.
+relief = spatial.replace("planet ground", "planet height-map ground")
+schema, = looks("--schema", "--ray-forms", relief)
+adapter, = [e for e in schema["extensions"] if e["name"] == "bodies.surface.height-map"]
+assert {("ray", "planet", ""), ("star", "planet", ""), ("planet", "moon", ""),
+        ("star", "age", "Gyr"), ("moon", "gravity", "m/s2"), ("planet", "radius", "earth")} <= {
+    (r["kind"], r["name"], r["unit"]) for r in adapter["requires"]}
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    cache = ("--plate", PLATE, "--maps", folder)
+    def visit(*args, capabilities=relief, given=KEPT):
+        return registered(capabilities, *cache, "p8", *args, given=given)[0]
+
+    quick = visit("--quick")
+    assert "terrain" not in quick and "terrain" not in visit("--place", "globe")
+    assert registered(relief, *cache, "p12") == registered(spatial, *cache, "p12")
+    old = visit(capabilities=spatial)
+    assert "height-map" not in old["scene"] and "terrain" not in old
+    assert "terrain" not in registered(relief, "p8")[0]
+    assert not list(root.iterdir())
+
+    day = visit("--place", "surface")
+    meta = day["terrain"]
+    terrain = meta["id"]
+    assert terrain.startswith("dry-v1-") and meta["material"] == "ice"
+    assert abs(meta["renderScale"] * meta["limitM"] - 6000) < 1e-6
+    path, = root.glob("height-*.map")
+    stamp, data = path.stat().st_mtime_ns, path.read_bytes()
+    assert data.startswith(b"ray-map 1\n") and terrain.encode() in data[:160]
+    assert f'(height-map "{path}" "{terrain}" {meta["renderScale"]:.12f})' in day["scene"]
+    assert day["places"] == [p for p in quick["places"] if p not in ("globe", "moons")]
+    home = visit("--place", "home")
+    for view in (day, visit("--place", "night"), home, visit("--at=40,55")):
+        assert view["ground"] == view["stand"]["planet"] == "1-map-" + terrain
+        assert "height" not in view["stand"] and "(viewpoint there " in view["scene"]
+    assert home["stand"]["latitude"] == home["stand"]["longitude"] == 0
+    orbit = visit("--place", "orbit")
+    assert "(viewpoint orbit " in orbit["scene"] and "stand" not in orbit
+    assert visit("--at=40,55,orbit")["stand"]["height"] == 5000000
+    assert orbit["terrain"] == meta and path.stat().st_mtime_ns == stamp
+    path.write_bytes(data[:100])
+    assert visit()["terrain"] == meta and path.read_bytes() == data
+    missing = [json.loads(line) for line in KEPT.splitlines()]
+    next(b for b in missing if b.get("id") == "p8").pop("gravity")
+    fallback = visit(given="\n".join(map(json.dumps, missing)))
+    assert "terrain" not in fallback and "height-map" not in fallback["scene"]
+    assert "gravity" in " ".join(fallback["said"])
+
 # A failed map changes only the representation. Projection and graph identity survive.
 maps_supported = spatial.replace("distant light", "distant picture rings light")
 with tempfile.TemporaryDirectory() as folder:

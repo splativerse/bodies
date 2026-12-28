@@ -4,7 +4,7 @@
 #include "../climate/table.h"
 #include "../looks/ground.h"
 #include "lines.h"
-#include "terrain.h"
+#include "../modules/surface/terrain.h"
 #include <optional>
 #include <QFile>
 #include <QJsonDocument>
@@ -133,7 +133,13 @@ int run(int count, char** argument) {
     QJsonObject out{{"body", id}};
     if (mode == Terrain || mode == Map || mode == Site) {
         generated = terrain::fromPrinted(bodies, body);
-        if (mode == Map) { generated->writeMap(); return 0; }
+        if (mode == Map) {
+            QFile stream;
+            if (!stream.open(stdout, QIODevice::WriteOnly)) throw std::runtime_error("Cannot open terrain output.");
+            generated->writeMap(stream);
+            if (!stream.flush()) throw std::runtime_error("Cannot finish terrain map.");
+            return 0;
+        }
         out["terrain"] = generated->metadata;
         if (mode == Site) {
             out["latitudeDeg"] = latitude;

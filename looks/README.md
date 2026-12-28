@@ -1,6 +1,6 @@
 # What a body looks like in Ray
 
-`looks` adapts the output of [system](../system/README.md) to Ray's current landscape scenes. The generator supplies the body's physical properties. The adapter translates them into scene instructions such as the sun's color, intensity and size and the positions of distant objects. Ray still supplies the built-in terrain. Local authored scenes can play without this adapter.
+`looks` adapts the output of [system](../system/README.md) to Ray's current landscape scenes. The generator supplies the body's physical properties. The adapter translates them into scene instructions such as the sun's color, intensity and size and the positions of distant objects. Dry bodies can supply their own large-scale relief. Ray adds local detail. Local authored scenes can play without this adapter.
 
 ```sh
 ./build/bin/system - --with climate < system/kept-190.jsonl | ./build/bin/looks p12 p6 --scenes ../ray/scenes
@@ -60,7 +60,10 @@ flowchart LR
     Field --> Portrait[CPU portrait]
     Field --> Map[Tagged surface map]
     Map --> Globe[Ray lights the globe]
-    Body --> Terrain[Local terrain substitute]
+    Field --> Dry[Dry relief in metres]
+    Dry --> Grid[Half-degree height map]
+    Dry --> Standpoint[Standpoint and site samples]
+    Grid --> Local[Ray local terrain and added detail]
 ```
 
 `plate` samples one height field for the portrait and the globe. The packed
@@ -71,10 +74,37 @@ The map carries no baked sun direction. This example uses a 2048 × 1024
 map. Ray reported 4.0 MB for colour and height together, up from 2.7 MB
 for colour alone.
 
-The CPU portrait still has its own light and framing. The closer
-`orbit` and `surface` destinations still use local terrain. Matching their
-features requires a surface provider with physical heights and a common
-frame. A map made for shading cannot supply those measurements.
+The CPU portrait has its own light and framing. The local `orbit` and
+`surface` views share the crater locations and roughness of the portrait
+when the dry terrain adapter is available. The portrait exaggerates slopes.
+
+## Dry terrain in Ray
+
+When Ray advertises `planet height-map`, supply the usual `--plate` and
+`--maps` options with an existing writable map directory. For a dry body,
+`looks` evaluates the [metric relief provider](../regions/README.md#opt-in-to-dry-terrain)
+in process. The first visit streams a complete grid to an atomic file.
+Other viewpoints reuse the file after checking its length and header.
+`--quick`, `globe` and `moons` skip dry terrain generation.
+
+The JSON reply includes `terrain.id`, the same field identifier as
+`regions BODY --terrain`. The scene names the grid in
+`(height-map "path" "id" SCALE)`. Its grid and point samples retain the
+provider's raw elevations. Ray scales the grid by `terrain.renderScale`,
+the lesser of 1 and `6000 / limitM`, to leave 3 km for local detail within
+its 9 km height budget. The rendered sphere still has Earth's radius. Compare
+a provider sample with Ray at a grid center before scaling and added detail.
+
+The scene origin is latitude 0°, longitude 0° on the reference sphere.
+The `ground` key and `stand.planet` use `1-map-<terrain.id>`. Named
+`surface`, `night` and `home` visits supply a `stand` without a height.
+The host sends this to Ray so it can resolve the ground. The scene's
+`there` viewpoint is an approach above the terrain, suitable for startup
+while the ground is being resolved. `orbit` retains its orbital viewpoint.
+
+A missing capability, missing input or cache failure preserves the previous
+mountain scene and explains the fallback in `said`. Wet worlds keep their
+existing terrain and coastline rules.
 
 ## The ground
 
@@ -84,8 +114,8 @@ frame. A map made for shading cannot supply those measurements.
 | --- | --- | --- |
 | Liquid water, and a sea | Continents of plates | Plants, snow by the climate, open water |
 | A sea, but frozen | The same coasts | Bare rock, snow by the climate or everywhere, a sea of ice |
-| Ice, and no sea | Mountains without a sea | White all year, steep rock shows |
-| Only rock, or the water boils away | The same mountains | Bare rock without snow |
+| Ice, and no sea | Dry relief or fallback mountains | White all year, steep rock shows |
+| Only rock, or the water boils away | Dry relief or fallback mountains | Bare rock without snow |
 
 **The sea** has the share that the graph states, in whole percent from 3 to 95, or 71 if it states none. In Ray that is another planet for each percent, with other coasts and another start. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
@@ -116,7 +146,7 @@ Start `./splat kinds` and open the places for a body. The [example system](../sy
 | `go ice-giant orbit` then `go giant orbit` | Compare the atmospheres and the broadest ring around each. |
 | `go giant moons` then `ray hud maximum` | See the moon paths, the size of the giant and the width of the view at its centre. |
 
-`globe` adds a whole-body map for solid planets and moons. The local `orbit` and ground places still use Ray's terrain. Coastlines can differ between those two representations. Hydrogen envelopes and giants have an `orbit` view and no ground. For a parent with moons, `moons` backs the camera out to include the outer paths. The phase angle stays at 60 degrees, with three quarters of the disc illuminated.
+`globe` adds a whole-body map for solid planets and moons. Wet worlds still use Ray's built-in terrain for `orbit` and ground views. Coastlines can differ from the globe. Hydrogen envelopes and giants have an `orbit` view and no ground. For a parent with moons, `moons` backs the camera out to include the outer paths. The phase angle stays at 60 degrees, with three quarters of the disc illuminated.
 
 - **Provider contract.** With `planet ground` in `ray --forms`, the space scene turns off the stand-in planet. Older engines keep their previous places and may show their own planet behind the camera. Supply `--plate` and `--maps` for texture maps. Without these, bodies have solid colours.
 - **Geometry.** Where Ray offers both `distant focus` and `track`, the reference body supplies metres per scene unit. The positions and ellipses come from the same orbital elements used by Navigator. Only the local family supplies paths. Their phase and orientation are illustrative. The renderer projects the supplied ellipses with the live lens.

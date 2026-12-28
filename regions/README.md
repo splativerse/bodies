@@ -72,7 +72,9 @@ integer seed and age in Gyr, a planet or moon with class `rock` or
 in K, ice fraction, air retention and zero sea fraction. Missing values,
 wrong units and unsupported surfaces give a diagnostic and nonzero exit.
 Only one of these modes or `--heights` can be used at once. The default
-standpoint and Ray scene still use the existing terrain described below.
+`regions` command keeps the existing terrain described below. For a
+[generated dry Ray scene](../looks/README.md#dry-terrain-in-ray), use
+`--terrain` and compare the `terrain.id` values before combining views.
 
 ## Default terrain and climate
 

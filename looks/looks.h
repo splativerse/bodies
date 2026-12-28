@@ -1,5 +1,6 @@
 // Adapt a resolved system to Ray's current landscape scenes.
 #pragma once
+#include "../modules/surface/height_map.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -26,6 +27,7 @@ struct Scene {
     bool home = true; // the scene starts at a place of its own, in a valley, and not where one goes
     QJsonArray illumination = {}; // geographic directions to stars at this scene hour
     QJsonObject render = {}; // requested and delivered representations by graph id
+    QJsonObject terrain = {}; // local metric source actually installed in this scene
 };
 struct Map {
     QString file, reason;
@@ -52,6 +54,8 @@ struct Wish {
     // Modules can append local scene forms for solid bodies.
     using Adapter = void (*)(const QJsonObject&, QString&, QStringList&);
     std::vector<Adapter> adapters = {};
+    surface::MapWriter heightMap = nullptr;
+    QString maps;
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.

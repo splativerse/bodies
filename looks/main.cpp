@@ -103,6 +103,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.air = has("planet", "air");
     wish.zeroCover = has("planet", "cover-zero");
     if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
+    if (has("planet", "height-map")) wish.heightMap = surface::registerHeightMap(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
@@ -181,6 +182,7 @@ int main(int argc, char** argv) {
         bodies << one, all << one["id"].toString();
     }
     if (options.isSet("plate")) {
+        wish.maps = options.value("maps");
 #ifdef QT_GUI_LIB
         wish.map = [&](const QString& id, int wide) { return mapOf(options.value("plate"), QDir(options.value("maps")), bodies, id, wide); };
 #else
@@ -195,6 +197,7 @@ int main(int argc, char** argv) {
         else {
             auto places = looks::places(made.text);
             if (!made.home) places.removeAll("home");
+            if (!made.terrain.isEmpty() && !wish.at) places.removeAll("there"); // internal approach view
             if (wish.names && wish.space) {
                 if (made.home && sky::canFrame(bodies, id, false)) places << "globe";
                 if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true)) places << "moons";
@@ -202,12 +205,15 @@ int main(int argc, char** argv) {
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (made.home) {
                 QJsonObject notes;
+                const auto note = !made.terrain.isEmpty() ? "generated relief on Earth-size sphere" :
+                    wish.names && wish.heightMap && made.ground == "mountains" ? "terrain resolved on visit" : "substitute terrain";
                 for (const auto& place : places)
-                    if (place != "globe" && place != "moons") notes[place] = "substitute terrain";
+                    if (place != "globe" && place != "moons") notes[place] = note;
                 out["placeNotes"] = notes;
             }
             out["illumination"] = made.illumination;
             if (!wish.names) {
+                if (!made.terrain.isEmpty()) out["terrain"] = made.terrain;
                 if (!made.render.isEmpty()) out["render"] = made.render;
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 QJsonObject files;
