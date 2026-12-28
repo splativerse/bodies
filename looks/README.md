@@ -213,6 +213,30 @@ the entire planted region in this mode. An unsupported renderer or failed
 batch leaves a labelled preview. The ordinary launch keeps its original
 vegetation.
 
+**Surface fragments** use the [solid substrate sampler](../modules/substrate/README.md)
+and work with Life disabled. A renderer advertising `planet fragment-v1`
+can load `site.fragments.json` on a bare dry height map at physical radius
+or a continuous frozen sea. Set `SPLATIVERSE_FRAGMENT_SITE` to the fixed
+survey centre in degrees of latitude and longitude. The same coordinates
+apply to every eligible body in that session. For example, start the
+application from its own checkout.
+
+| Launch | Visit |
+| --- | --- |
+| `SPLATIVERSE_FRAGMENT_SITE=-7.3377269,-28.3366886 ./splat 190` | `go p5 -7.3377269 -28.3366886` |
+| `SPLATIVERSE_FRAGMENT_SITE=0,0 ./splat 10` | `go p13 0 0` |
+
+The patch uses 25 cells of 8 m, with 4 m survey radii and a 1 m filter.
+Each cell emits at most six blocks and eighteen chips. The illustrative
+plan diameters are 1.2 m and 12 cm. A fixed 1 m circle around the centre
+stays clear. The `fragments` receipt reports counts, both radii and mean
+area shares left unresolved, including all fine grains. Ray receives
+linear reflectance from `ground-color` on dry ground. The frozen case
+shares the assumed surface ice reflectance and displays local metre
+offsets on the Earth-size substitute. The physical survey uses the body
+radius. A failed survey leaves the entire patch out and reports the reason.
+Quick queries skip the patch. The ordinary terrain address stays unchanged.
+
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.

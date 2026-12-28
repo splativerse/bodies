@@ -805,7 +805,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
                 land += QString(" (radius %1)").arg(*radius);
                 if (airless) land += " (cover 0)";
             }
-            QString ice = open ? QString() : " (ice 0.62 0.7 0.78)";
+            QString ice = open ? QString() : QString(" (ice %1 %2 %3)")
+                .arg(iceReflectance[0]).arg(iceReflectance[1]).arg(iceReflectance[2]);
             if (!open && continuous) {
                 if (!wish.solidFacets) {
                     facetNote = "This renderer lacks solid-facets. The solid sea stays diffuse.";

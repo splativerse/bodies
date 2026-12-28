@@ -2,6 +2,7 @@
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
 #include "debris.h"
+#include "fragments.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "patch.h"
 #endif
@@ -190,7 +191,7 @@ int main(int argc, char** argv) {
     const auto preview = options.value("preview-only");
     if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
         return fail("Use --preview-only ID with --quick and --epoch.");
-    bool beltView = false;
+    bool beltView = false, fragments = false;
 #ifdef BODIES_HAS_PLACEMENT
     bool scatter = false;
 #endif
@@ -201,6 +202,7 @@ int main(int argc, char** argv) {
         try {
             configure(module, options.value("ray-forms"), wish);
             beltView = looks::registerDebris(module);
+            fragments = looks::registerFragments(module);
 #ifdef BODIES_HAS_PLACEMENT
             scatter = module.supports("ray","planet",{"scatter-v1"});
 #endif
@@ -329,6 +331,7 @@ int main(int argc, char** argv) {
                 if (!made.directionalLights.isEmpty()) out["directionalLights"] = made.directionalLights;
                 if (!made.render.isEmpty()) out["render"] = made.render;
                 QJsonObject files;
+                looks::attachFragments(bodies,body,epoch.value_or(0),fragments,made,files,out);
 #ifdef BODIES_HAS_PLACEMENT
                 looks::attachPatch(bodies,body,epoch.value_or(0),scatter,made,files,out);
 #endif

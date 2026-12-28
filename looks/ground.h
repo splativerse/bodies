@@ -11,6 +11,8 @@
 #include <optional>
 
 namespace looks {
+// Linear diffuse ice assumption shared by the continuous surface and its chips.
+inline constexpr std::array<double,3> iceReflectance{.62,.70,.78};
 enum class Ground {
     Sea,  // coasts of plates, with plants, clouds and water. Only where water stays liquid
     Frozen, // the same coasts around a sea of ice, without plants
