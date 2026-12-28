@@ -236,6 +236,14 @@ Start `./splat kinds` and open the places for a body. The [example system](../sy
 - **Lengths.** A uniform scale places the reference centre 10,000 km away in scene units. That keeps camera motion practical across body sizes and preserves angular sizes. The HUD reports physical lengths. During free movement Ray keeps the camera just outside each sphere.
 - **Lighting.** The adapter limits exposure to make distant and close planets visible. The maps show reflected light, including on molten terrain. Ray draws spherical bodies and one ring per body.
 
+For a focused distant body, `render.<id>` reports the compiled `axis`, `turnDeg`,
+`radius` in scene units and `metresPerUnit`. The product of the last two
+recovers the physical radius within scene rounding. A mapped body also lists the
+`picture` filename. A hydrogen envelope can include Plate's `bandFrequency` and
+`approximation`. The map follows the body's rotation at the selected epoch.
+Cloud patterns stay fixed in that frame. Ray only needs its distant sphere and
+texture support.
+
 ## Pause the system at a shared epoch
 
 Set `--epoch SECONDS` to evaluate orbits, rotation and illumination together.

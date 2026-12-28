@@ -267,7 +267,9 @@ with tempfile.TemporaryDirectory() as folder:
     if sys.argv[5:] == ["0"]:
         assert failed["render"]["p12"]["reason"] == "PNG decoder unavailable"
         sys.exit(0)
-    assert failed["render"]["p12"] == {"requested": "map", "width": 2048, "actual": "sphere", "reason": "generator unavailable"}
+    failed_record = failed["render"]["p12"]
+    assert {k: failed_record[k] for k in ("requested","width","actual","reason")} == {
+        "requested": "map", "width": 2048, "actual": "sphere", "reason": "generator unavailable"}
     assert any("p12" in s and "sphere" in s for s in failed["said"])
     assert not any("uses a generated map" in s for s in failed["said"])
     plain = globe(capabilities=spatial)
@@ -277,6 +279,8 @@ with tempfile.TemporaryDirectory() as folder:
     def geometry(scene):
         return scene["scene"].split('(distant "p12"')[1].split("(focus ")[0]
     assert geometry(detailed) == geometry(failed) and "(focus " in failed["scene"]
+    for key in ("axis","turnDeg","radius","metresPerUnit"):
+        assert detailed["render"]["p12"][key] == failed_record[key]
     assert "render" not in registered(maps_supported, "--quick", "p12")[0]
     invalid = b"\x89PNG\r\n\x1a\nIEND\xaeB\x60\x82"
     broken = next(Path(folder).glob("map-*.png"))

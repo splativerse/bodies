@@ -34,6 +34,7 @@ struct Scene {
 };
 struct Map {
     QString file, reason;
+    QJsonObject metadata;
     Map(QString path, QString why = {}) : file(path), reason(why) {}
 };
 struct Wish {

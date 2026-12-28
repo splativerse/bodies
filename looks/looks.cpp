@@ -11,6 +11,7 @@
 #include "../system/physics.h"
 #include "../system/printed_standpoint.h"
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
@@ -144,12 +145,15 @@ struct Render {
         const auto map = make();
         const QString requested = ring ? "ring strip" : "map";
         const QString actual = !map.file.isEmpty() ? requested : ring ? "omitted" : "sphere";
-        QJsonObject record{{"requested",requested},{"width",width},{"actual",actual}};
+        QJsonObject record = map.metadata;
+        record["requested"] = requested;
+        record["width"] = width;
+        record["actual"] = actual;
         if (map.file.isEmpty()) {
             const QString why = map.reason.isEmpty() ? "no map returned" : map.reason;
             record["reason"] = why;
             notices << (ring ? id + " omitted (" : id + " shown as a plain sphere (") + why + ").";
-        }
+        } else record["picture"] = QFileInfo(map.file).fileName();
         records[id] = record;
         return map.file;
     }
@@ -165,9 +169,22 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, doub
     for (const auto& o : now.others) {
         const double far = places::length(places::operator-(o.at, eye));
         const auto map = render.picture(wish, o.id, wideOf(2 * o.radius / far), false, o.classified);
-        text += "(distant \"" + o.id + "\" (at " + three(o.at, 0) + ") (r " + plain(o.radius, 0) + ") (axis " + three(o.axis, 9) + ")";
-        if (places::length(o.front) > 0) text += " (turn " + plain(turnOf(o.axis, o.front), 4) + ")";
-        if (wish.guides && o.id == focus) text += " (focus " + plain(metres, 12) + ")";
+        const auto radius = plain(o.radius,0);
+        text += "(distant \"" + o.id + "\" (at " + three(o.at, 0) + ") (r " + radius + ") (axis " + three(o.axis, 9) + ")";
+        const auto turn = places::length(o.front) > 0 ? plain(turnOf(o.axis, o.front), 4) : QString{};
+        if (!turn.isEmpty()) text += " (turn " + turn + ")";
+        if (wish.guides && o.id == focus) {
+            const auto scale = plain(metres,12);
+            text += " (focus " + scale + ")";
+            auto record = render.records.value(o.id).toObject();
+            QJsonArray axis;
+            for (const auto component : o.axis) axis.append(plain(component,9).toDouble());
+            record["axis"] = axis;
+            record["turnDeg"] = turn.toDouble();
+            record["radius"] = radius.toDouble();
+            record["metresPerUnit"] = scale.toDouble();
+            if (render.records.contains(o.id)) render.records[o.id] = record;
+        }
         if (wish.guides && o.track) {
             const auto& t = *o.track;
             text += "\n  (track (center " + three(t.center, 4) + ") (u " + three(t.u, 4) + ") (v " + three(t.v, 4) + "))";
@@ -371,14 +388,16 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto kind = body["kind"].toString(), cls = value(body, "class").toString();
     if (kind != "planet" && kind != "moon") return {{}, {}, {}, {}, {}, id + " is a " + kind + ". Ray has no ground for it."};
     // One without ground shows from space, if this Ray can draw a body there.
-    const bool floats = cls == "giant" || cls == "hulled";
-    const auto what = id + (cls == "giant" ? " is a giant" : " is hulled in hydrogen");
+    const auto profile = stars::standpoint::fromPrinted(body);
+    const bool envelope = profile.name && std::string_view(profile.name) == "envelope";
+    const bool floats = envelope || (!body.contains("ground") && (cls == "giant" || cls == "hulled"));
+    const auto what = id + (cls == "giant" ? " is a giant" : " has a hydrogen envelope");
     if (floats && !wish.sky) return {{}, {}, {}, {}, {}, what + ". This Ray draws only bodies with ground."};
     if (floats && wish.at) return {{}, {}, {}, {}, {}, what + ", so it has no ground to stand on."};
 
     const bool family = wish.space && wish.guides && wish.place == "moons" && !wish.at;
     // Respect an explicit unknown reference even when a rock class is present.
-    const bool unknown = cls.isEmpty() || (!floats && !stars::standpoint::hasGround(stars::standpoint::fromPrinted(body)));
+    const bool unknown = !floats && (cls.isEmpty() || !stars::standpoint::hasGround(profile));
     if (unknown && (!wish.sky || wish.at))
         return {{}, {}, {}, {}, {}, id + " has no known surface. It needs a renderer with a space view."};
     const bool globe = (wish.space && wish.place == "globe" && !wish.at) || unknown;
@@ -430,8 +449,14 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
             wish.snapshot ? "The planets and moons use the selected epoch." : "Which way its moons stand is made up, as in the orbits, and so are the stars."};
         if (unknown) said << "No known surface. Showing the body from space.";
         if (!wish.space) said << "Behind you is Ray's own planet, a placeholder in this renderer.";
-        else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
+        else if (!floats && render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
+        if (floats && render.records.value(id).toObject()["actual"] == "map") {
+            const auto record = render.records.value(id).toObject();
+            if (record.contains("bandFrequency"))
+                said << "Visible layer at the bulk radius. The map approximates " + record["approximation"].toString() + ".";
+            else said << "The envelope map does not report a physical jet scale.";
+        }
         if (lights.size() > 1) said << "This scene binds only the primary star. Additional lighting requires local terrain.";
         said << render.notices << light.said();
         return {text, {}, starsOf(out->now, star), "space around " + id, said, {}, {}, false, lights, render.records};

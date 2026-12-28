@@ -51,8 +51,17 @@ looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodie
         around = body["parent"].toString();
         if (body["kind"] == "ring") high = 4;
     }
+    looks::Map map{{}};
     const auto valid = [&](const QByteArray& png) {
-        return QImage::fromData(png, "PNG").size() == QSize(wide,high);
+        const auto image = QImage::fromData(png, "PNG");
+        if (image.size() != QSize(wide,high)) return false;
+        bool ok = false;
+        const auto frequency = image.text("bandFrequency").toDouble(&ok);
+        if (ok && std::isfinite(frequency) && frequency >= 0) {
+            map.metadata["bandFrequency"] = frequency;
+            map.metadata["approximation"] = image.text("guessed").left(160);
+        }
+        return true;
     };
     for (const auto& v : bodies) {
         const auto b = v.toObject();
@@ -65,8 +74,10 @@ looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodie
 
     if (QFile before(asked); before.open(QIODevice::ReadOnly)) {
         QFile cached(QString::fromUtf8(before.readAll()));
-        if (cached.open(QIODevice::ReadOnly) && valid(cached.readAll()))
-            return cached.fileName();
+        if (cached.open(QIODevice::ReadOnly) && valid(cached.readAll())) {
+            map.file = cached.fileName();
+            return map;
+        }
     }
     QProcess run;
     run.start(plate, {"--surface-map", of, QString::number(wide)});
@@ -83,7 +94,8 @@ looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodie
     const auto file = maps.absoluteFilePath("map-" + name(png) + ".png");
     if (!keep(file, png)) return {{}, "map write failed"};
     keep(asked, file.toUtf8());
-    return file;
+    map.file = file;
+    return map;
 }
 #endif
 } // namespace
