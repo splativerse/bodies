@@ -1,6 +1,8 @@
 // looks as a program: reads bodies as `system` prints them, and says for each one
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
+#include "debris.h"
+#include "../modules/debris/sample.h"
 #include "crossing.h"
 #include "../modules/surface/wind.h"
 #include "sky.h"
@@ -158,13 +160,14 @@ int main(int argc, char** argv) {
         if (!ok || !std::isfinite(*epoch) || std::abs(*epoch) > 1e12)
             return fail("Use --epoch with finite seconds between -1e12 and 1e12.");
     }
-    bool bindsEpoch = false;
+    bool bindsEpoch = false, beltView = false;
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
     {
         auto module = stars::systems();
         try {
             configure(module, options.value("ray-forms"), wish);
+            beltView = looks::registerDebris(module);
             const auto ray = module.capabilities.find("ray");
             bindsEpoch = ray != module.capabilities.end() && ray->second.count("epoch");
         } catch (const std::exception& error) {
@@ -246,10 +249,19 @@ int main(int argc, char** argv) {
             return fail(QString::fromUtf8(e.what()));
         }
     }
+    QHash<QString,QJsonObject> catalogue;
+    for (const auto v : bodies) catalogue.insert(v.toObject()["id"].toString(),v.toObject());
     const auto asked = options.positionalArguments();
     for (const auto& id : asked.isEmpty() ? all : asked) {
-        const auto made = looks::scene(bodies, id, options.value("scenes"), wish);
         QJsonObject out{{"id", id}};
+        const auto body = catalogue.value(id);
+        const auto made = [&] {
+            if (body["kind"] != "belt") return looks::scene(bodies, id, options.value("scenes"), wish);
+            const auto star = catalogue.value(body["parent"].toString());
+            auto distribution = debris::sample(body,star,epoch.value_or(0));
+            out["debris"] = distribution;
+            return looks::debrisView(body,star,distribution,wish,beltView);
+        }();
         if (!made.refused.isEmpty()) out["refused"] = made.refused;
         else {
             auto places = looks::places(made.text);

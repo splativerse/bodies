@@ -1,4 +1,5 @@
 #include "looks.h"
+#include "debris.h"
 #include "air.h"
 #include "attachments.h"
 #include "ground.h"
@@ -368,6 +369,23 @@ looks::Sun looks::sun(double kelvin, double light) {
     };
     const double r = against(612), g = against(549), b = against(465), most = std::max({r, g, b});
     return {r / most, g / most, b / most, light * most};
+}
+
+// Distant centres use world axes, while camera and viewpoint use the
+// tangent frame. A canonical frame starts at zero latitude and longitude.
+places::Vec looks::canonicalCamera(const places::Vec& world) {
+    return Frame({0,0,1}).inScene(world);
+}
+
+QString looks::orbitSun(const QJsonObject& star, const places::Vec& relativeM) {
+    const double distance = places::length(relativeM) / stars::physics::au;
+    const auto light = lightOf(star,distance,value(star,"luminosity").toDouble()/(distance*distance),true);
+    if (!light.known) return {};
+    const auto& s = light.seen;
+    return "(sun (toward " + three(places::operator*(places::unit(relativeM),-1.),9) + ") (color "
+        + number(s.red) + " " + number(s.green) + " " + number(s.blue) + ") (intensity "
+        + number(3.6*light.strength) + ") (ambient " + number(.34*light.strength)
+        + ") (radius " + number(std::min(.27*light.size,widest)) + "))";
 }
 
 QString looks::snow(const QJsonArray& bodies, const QString& id) {
