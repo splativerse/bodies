@@ -21,11 +21,11 @@ Path pathOf(const QJsonObject& body) {
     return p;
 }
 // From the star, in meters, or nothing if an orbit on the way has no size.
-std::optional<Vec> placeOf(const QJsonArray& bodies, QJsonObject body) {
+std::optional<Vec> placeOf(const QJsonArray& bodies, QJsonObject body, const sky::Snapshot* snapshot = nullptr) {
     Vec at{};
     for (int k = 0; k < 8 && !body.isEmpty(); ++k) {
         if (body["parent"].toString().isEmpty()) return at;
-        const auto path = pathOf(body);
+        const auto path = snapshot ? snapshot->paths.value(body["id"].toString(), Path{0}) : pathOf(body);
         if (!(path.size > 0)) return {};
         at = at + path.body(), body = find(bodies, body["parent"].toString());
     }
@@ -52,6 +52,54 @@ double above(double height, double from, double to) {
 } // namespace
 
 namespace sky {
+Snapshot::Snapshot(const QJsonArray& bodies, double t) : seconds(t) {
+    for (const auto& entry : bodies) {
+        const auto body = entry.toObject();
+        const auto id = body["id"].toString();
+        const auto star = body["kind"] == "star";
+        if (body["kind"] != "planet" && body["kind"] != "moon" &&
+            !(star && !body["parent"].toString().isEmpty())) continue;
+        for (const auto key : {"place","axis","to-nearest","ahead"})
+            if (body.contains(key) && body[key].toObject()["origin"] != "follows")
+                throw std::invalid_argument((id + " has an unsupported stated frame " + key).toStdString());
+        const auto require = [&](const char* key, const char* unit) {
+            const auto row = body[key].toObject();
+            if (row["unit"] != unit || !(row["value"].toDouble() > 0))
+                throw std::invalid_argument((id + " needs " + key + " in " + unit).toStdString());
+            return row["value"].toDouble();
+        };
+        require("orbit","au");
+        for (const auto key : {"eccentricity","inclination","tilt"}) {
+            if (star && QString(key) == "tilt") continue;
+            const auto row = body[key].toObject();
+            const bool fraction = QString(key) == "eccentricity";
+            if (!row["value"].isDouble() || (fraction ? row.contains("unit") : row["unit"] != "degree"))
+                throw std::invalid_argument((id + " needs a resolved " + key).toStdString());
+        }
+        auto path = pathOf(body);
+        paths.insert(id, advance(path, t, t ? require("period","day") : 0));
+        if (star) continue;
+        const auto start = placeOf(bodies,body);
+        if (!start) throw std::invalid_argument((id + " has no initial orbit").toStdString());
+        axes.insert(id, surfaceAxes(axisIn(body), *start * -1, t, t ? require("day","hour") : 0));
+    }
+}
+
+QJsonObject Snapshot::place(const QString& id) const {
+    const auto path = paths.constFind(id);
+    if (path == paths.cend()) return {};
+    const auto v = path->body() * (1 / au);
+    return {{"value",QJsonArray{v[0],v[1],v[2]}},{"unit","au"},{"origin","follows"}};
+}
+
+Radiation radiation(const QJsonArray& bodies, const QString& id, const QJsonObject& star, const Snapshot& at) {
+    const auto here = placeOf(bodies,find(bodies,id),&at), there = placeOf(bodies,star,&at);
+    if (!here || !there) return {};
+    const auto distance = length(*here-*there), far = distance / au;
+    const auto radius = value(star,"radius") * earth;
+    if (!(distance > radius && radius > 0)) return {};
+    return {far, value(star,"luminosity") / (far*far), std::asin(radius/distance) / degree};
+}
 // Hues of the pictures of plate, against its gray ice. How bright it is the albedo says.
 std::array<double, 3> colorOf(const QJsonObject& body) {
     static const QHash<QString, std::array<double, 3>> hues{{"rock", {1.11, .99, .9}}, {"ice and rock", {1, 1, 1}}, {"giant", {1.25, 1.01, .74}}, {"hulled", {.97, 1.06, .97}}};
@@ -73,11 +121,12 @@ Vec toward(const Seen& s, const Spot& at) {
 
 // All other bodies as somebody sees them from `here`, a place near the body `id`, or in its
 // middle. `along` turns directions of the system, and `grown` is one meter in the picture.
-static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, const std::array<Vec, 3>& to, double grown, bool itself) {
+static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, const std::array<Vec, 3>& to, double grown, bool itself, const Snapshot* snapshot) {
     const auto along = [&](const Vec& v) { return Vec{dot(v, to[0]), dot(v, to[1]), dot(v, to[2])}; };
     const auto body = find(bodies, id);
     Sky out;
-    out.sun = along(unit(here * -1));
+    const auto origin = snapshot && itself ? placeOf(bodies,body,snapshot).value() : here;
+    out.sun = along(unit(origin * -1));
     out.axes = {along({1, 0, 0}), along({0, 1, 0}), along({0, 0, 1})};
     out.about = body["parent"].toString();
     out.fixed = body["kind"] == "moon" || !body["sun-day"].toObject()["value"].isDouble();
@@ -87,23 +136,24 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
         if (o["kind"] == "ring" && (itself || o["parent"] != id) && value(o, "inner") > 0 && value(o, "outer") > value(o, "inner"))
             out.rings.push_back({o["id"].toString(), o["parent"].toString(), value(o, "inner") * 1000 * grown, value(o, "outer") * 1000 * grown});
         if ((!itself && o["id"] == id) || !drawable(o)) continue;
-        const auto there = placeOf(bodies, o);
+        const auto there = placeOf(bodies, o, snapshot);
         const double r = value(o, "radius") * earth;
         if (!there || !(r > 0)) continue;
         const auto way = *there - here;
         const double far = length(way), fromStar = length(*there);
-        Other one{o["id"].toString(), o["kind"].toString(), o["parent"].toString(), along(way) * grown, along(axisIn(o)), r * grown, r * grown, colorOf(o), along(*there * (-1 / fromStar)), dot(here, here) / (fromStar * fromStar), {}, 99};
+        Other one{o["id"].toString(), o["kind"].toString(), o["parent"].toString(), along(way) * grown, along(axisIn(o)), r * grown, r * grown, colorOf(o), along(*there * (-1 / fromStar)), dot(origin, origin) / (fromStar * fromStar), {}, 99};
         one.classified = !o["class"].toObject()["value"].toString().isEmpty();
         // Show the local family only. A remote system's paths would
         // collapse to a point, and the focus planet's path crosses the eye.
         if (o["kind"] == "moon" && (one.about == id || (body["kind"] == "moon" && one.about == out.about))) {
-            const auto p = pathOf(o);
+            const auto p = snapshot ? snapshot->paths.value(one.id) : pathOf(o);
             const auto center = (p.at(0) + p.at(pi)) * .5;
             if (p.size > 0)
                 one.track = Track{one.at + along(center - p.body()) * grown,
                                   along(p.at(0) - center) * grown, along(p.at(pi/2) - center) * grown};
         }
-        if (o["kind"] == "moon" || !o["sun-day"].toObject()["value"].isDouble())
+        if (snapshot) one.front = along(snapshot->axes.value(one.id)[2]);
+        else if (o["kind"] == "moon" || !o["sun-day"].toObject()["value"].isDouble())
             if (const auto center = placeOf(bodies, find(bodies, one.about))) one.front = along(unit(*center - *there));
         const double albedo = (one.color[0] + one.color[1] + one.color[2]) / 3, share = 2. / 3 * albedo * lit(angle(way, *there)) * std::pow(r / far, 2) * one.light;
         if (share > 0 && light > 0) one.magnitude = -26.74 - 2.5 * std::log10(share * light);
@@ -114,11 +164,12 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
     return out;
 }
 
-std::optional<Sky> of(const QJsonArray& bodies, const QString& id) {
+std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* snapshot) {
     const auto body = find(bodies, id);
-    const auto here = placeOf(bodies, body);
+    const auto here = placeOf(bodies, body, snapshot);
     const double radius = value(body, "radius") > 0 ? value(body, "radius") : 1;
     if (!here || !(length(*here) > 0)) return {};
+    if (snapshot) return around(bodies, id, *here, snapshot->axes.value(id), 1 / radius, false, snapshot);
     const auto pole = axisIn(body), sun = unit(*here * -1);
     const auto side = sun - pole * dot(sun, pole);
     if (length(side) < 1e-9) return {}; // it stands above a pole, and no longitude has noon
@@ -127,21 +178,21 @@ std::optional<Sky> of(const QJsonArray& bodies, const QString& id) {
     // Ray draws every body with ground as large as the Earth. If all lengths grow
     // with it, each angle in the sky is as on the true body. This is the only place
     // that knows it, and it goes away once Ray draws a body in its own size.
-    return around(bodies, id, *here, {x, pole, z}, 1 / radius, false);
+    return around(bodies, id, *here, {x, pole, z}, 1 / radius, false, nullptr);
 }
 
-bool canFrame(const QJsonArray& bodies, const QString& id, bool family) {
+bool canFrame(const QJsonArray& bodies, const QString& id, bool family, const Snapshot* snapshot) {
     const auto body = find(bodies, id);
-    const auto middle = placeOf(bodies, body);
+    const auto middle = placeOf(bodies, body, snapshot);
     if (!drawable(body) || !middle || !(length(*middle) > 0)) return false;
     return !family || std::any_of(bodies.begin(), bodies.end(), [&](const auto& b) { return companion(b.toObject(), id); });
 }
 
-std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family) {
+std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family, const Snapshot* snapshot) {
     const auto body = find(bodies, id);
-    const auto middle = placeOf(bodies, body);
+    const auto middle = placeOf(bodies, body, snapshot);
     const double radius = value(body, "radius") * earth;
-    if (!middle || !canFrame(bodies, id, family)) return {};
+    if (!middle || !canFrame(bodies, id, family, snapshot)) return {};
     const auto sun = unit(*middle * -1), pole = axisIn(body);
     double reach = radius;
     for (const auto& b : bodies)
@@ -163,7 +214,7 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     std::vector<std::pair<Vec, double>> moons;
     for (const auto& b : bodies)
         if (const auto o = b.toObject(); companion(o, id))
-            if (const auto at = placeOf(bodies, o)) moons.push_back({*at - *middle, value(o, "radius") * earth});
+            if (const auto at = placeOf(bodies, o, snapshot)) moons.push_back({*at - *middle, value(o, "radius") * earth});
     Vec best{};
     double least = 1e9;
     for (int k = 0; k < 360; ++k) {
@@ -187,13 +238,13 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     // Along the picture: to the right, up, and back to the eye. The north pole is up.
     const auto right = unit(cross(pole, best)), top = cross(best, right);
     const double grown = away / far;
-    return Before{around(bodies, id, *middle + best * far, {right, top, best}, grown, true), grown};
+    return Before{around(bodies, id, *middle + best * far, {right, top, best}, grown, true, snapshot), grown};
 }
 
-QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& frame) {
+QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& frame, const Snapshot* snapshot) {
     QJsonArray lights;
     const auto body = find(bodies,id);
-    const auto here = placeOf(bodies,body);
+    const auto here = placeOf(bodies,body,snapshot);
     if (!here) return lights;
     const auto root = [&](QJsonObject o) {
         while (!o["parent"].toString().isEmpty()) o = find(bodies,o["parent"].toString());
@@ -203,12 +254,20 @@ QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& 
     for (const auto& row : bodies) {
         const auto star = row.toObject();
         if (star["kind"] != "star") continue;
-        const auto there = placeOf(bodies,star);
+        const auto there = placeOf(bodies,star,snapshot);
         if (!there || root(star) != system || !(length(*there-*here) > 0)) continue;
         const auto d = unit(*there-*here);
         const auto& axes = frame.axes;
         const auto v = axes[0]*d[0] + axes[1]*d[1] + axes[2]*d[2];
-        lights.append(QJsonObject{{"id",star["id"]},{"toward",QJsonArray{v[0],v[1],v[2]}}});
+        QJsonObject light{{"id",star["id"]},{"toward",QJsonArray{v[0],v[1],v[2]}}};
+        if (snapshot) {
+            const auto incident = radiation(bodies,id,star,*snapshot);
+            light["epochSeconds"] = snapshot->seconds;
+            if (incident.lightEarth > 0) light["irradianceWm2"] = 1361. * incident.lightEarth;
+            if (incident.angularRadiusDeg > 0) light["angularRadiusDeg"] = incident.angularRadiusDeg;
+            if (value(star,"temperature") > 0) light["temperatureK"] = value(star,"temperature");
+        }
+        lights.append(light);
     }
     return lights;
 }

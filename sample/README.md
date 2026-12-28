@@ -44,10 +44,11 @@ The built-in providers require radius zero. Unknown entries and malformed reques
 | `bodies.gravity` | Gravitational acceleration toward this body alone in FRAME axes, m/s², from its surface gravity and the inverse square of distance. Unavailable inside the sphere. |
 
 The final two properties apply only to bodies. Gravity excludes rotation, other targets and acceleration of the frame.
-[frames.cpp](frames.cpp) uses the same name-derived paths and noon meridian as the snapshot in [looks](../looks/sky.cpp).
+[frames.cpp](frames.cpp) and [paused views](../looks/README.md#pause-the-system-at-a-shared-epoch)
+share [the orbital and sidereal motion functions](../system/places.h).
 It advances independent ellipses using the graph periods, with eccentricity capped at 0.99, and rotates each body around its own pole using its sidereal day.
 These are illustrative trajectories. The graph describes a generated epoch, with no measured ephemeris or interaction between orbits.
-The observer and target share a clock. Only translations below their nearest common ancestor enter the difference. Local coordinates use doubles throughout. The physical metre here is independent of the scale `looks` uses for Ray's ground.
+The observer and target share a clock. Only translations below their nearest common ancestor enter the difference. Local coordinates use doubles throughout. The physical metre here is independent of the scale `looks` uses for Ray's ground. Queries that need an orbit with manually stated frame vectors fail explicitly.
 
 ## Surface at a point
 

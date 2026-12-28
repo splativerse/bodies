@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string_view>
+#include <stdexcept>
 
 namespace places {
 constexpr double pi = 3.14159265358979323846;
@@ -60,5 +61,38 @@ inline Vec axisOf(const Path& path, double tilt) {
     Path flat = path;
     flat.eccentricity = 0, flat.size = 1;
     return up * std::cos(tilt) + flat.at(path.axis) * std::sin(tilt);
+}
+
+// Solve E - e sin E = M on a bounded monotone interval. Reduce signed
+// elapsed time by the orbital period before converting it to radians.
+inline Path advance(Path p, double seconds, double periodDays) {
+    if (seconds) {
+        const auto period = periodDays * 86400;
+        if (!(period > 0 && std::isfinite(period))) throw std::invalid_argument("invalid orbital period");
+        const auto mean = p.place - p.eccentricity * std::sin(p.place) + 2*pi * (std::remainder(seconds, period) / period);
+        double lo = mean - 1, hi = mean + 1;
+        for (int i = 0; i < 56; ++i) {
+            const double mid = (lo + hi) / 2;
+            if (mid - p.eccentricity * std::sin(mid) < mean) lo = mid;
+            else hi = mid;
+        }
+        p.place = (lo + hi) / 2;
+    }
+    return p;
+}
+
+// Body-fixed x, north and prime meridian in system axes. Longitude zero
+// faces the primary at the generated epoch, then spins at the sidereal rate.
+inline std::array<Vec,3> surfaceAxes(const Vec& pole, Vec sun, double seconds, double dayHours) {
+    sun = unit(sun);
+    const auto side = sun - pole * dot(sun, pole);
+    if (!(length(side) >= 1e-9)) throw std::invalid_argument("no noon meridian");
+    const auto z = unit(side), x = cross(pole, z);
+    if (!seconds) return {x, pole, z};
+    const auto day = dayHours * 3600;
+    if (!(day > 0 && std::isfinite(day))) throw std::invalid_argument("invalid spin period");
+    const auto angle = 2*pi * (std::remainder(seconds, day) / day);
+    const auto forward = z * std::cos(angle) + x * std::sin(angle);
+    return {cross(pole, forward), pole, forward};
 }
 } // namespace places

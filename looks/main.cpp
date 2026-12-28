@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QDateTime>
 #ifdef QT_GUI_LIB
 #include <QImage>
@@ -128,6 +129,7 @@ int main(int argc, char** argv) {
     options.addPositionalArgument("body", "The bodies to look at, by their id. All of them if none is named.", "[body ...]");
     options.addOptions({{"crossing", "Build a neighborhood passage to the named star.", "seed"}, {"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
                         {"ray-forms", "Register the forms advertised by the selected Ray.", "forms"},
+                        {"epoch", "Evaluate a paused physical snapshot in seconds from the generated epoch.", "seconds"},
                         {"schema", "Show the system schema and registered rendering adapters, then exit."},
                         {"can", "What this Ray can draw, as a list with commas: sky (other bodies and stars), bare (ground of one color, and a frozen sea), air (a planet without air), toward (a sun along the axes of the planet).", "words"},
                         {"place", "Where somebody wants to go. The hour can depend on it.", "name"},
@@ -136,22 +138,22 @@ int main(int argc, char** argv) {
                         {"maps", "The folder for these maps.", "folder"}});
     options.process(app);
     const auto fail = [](const QString& why) { return std::fprintf(stderr, "%s\n", qPrintable(why)), 1; };
-    if (options.isSet("crossing")) {
+    std::optional<double> epoch;
+    if (options.isSet("epoch")) {
         bool ok = false;
-        const auto seed = options.value("crossing").toULongLong(&ok);
-        const auto ids = options.positionalArguments();
-        if (!ok || ids.size() != 1) return fail("Use --crossing SEED STAR.");
-        const auto view = looks::crossing(seed,ids.first());
-        if (view.isEmpty()) return fail("Unknown destination star.");
-        std::cout << line(view).constData();
-        return 0;
+        epoch = options.value("epoch").toDouble(&ok);
+        if (!ok || !std::isfinite(*epoch) || std::abs(*epoch) > 1e12)
+            return fail("Use --epoch with finite seconds between -1e12 and 1e12.");
     }
+    bool bindsEpoch = false;
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
     if (options.isSet("ray-forms") || options.isSet("schema")) {
         auto module = stars::systems();
         try {
             configure(module, options.value("ray-forms"), wish);
+            const auto ray = module.capabilities.find("ray");
+            bindsEpoch = ray != module.capabilities.end() && ray->second.count("epoch");
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));
         }
@@ -159,6 +161,35 @@ int main(int argc, char** argv) {
             std::cout << graph::schemaOf(module);
             return 0;
         }
+    }
+    const auto stamp = [&](QJsonObject& out) {
+        if (!epoch) return;
+        out["epochSeconds"] = *epoch;
+        out["epochBound"] = bindsEpoch;
+        if (!out.contains("scene")) return;
+        if (out["illumination"].toArray().size() > 1) {
+            auto notes = out["said"].toArray();
+            notes.append("This scene binds only the primary star. Additional light directions are for inspection.");
+            out["said"] = notes;
+        }
+        if (bindsEpoch) out["scene"] = "(epoch " + QString::number(*epoch, 'f', QLocale::FloatingPointShortest) +
+                                        ")\n" + out["scene"].toString();
+        else {
+            auto notes = out["said"].toArray();
+            notes.append("Ray has no epoch form. Local simulation time remains independent.");
+            out["said"] = notes;
+        }
+    };
+    if (options.isSet("crossing")) {
+        bool ok = false;
+        const auto seed = options.value("crossing").toULongLong(&ok);
+        const auto ids = options.positionalArguments();
+        if (!ok || ids.size() != 1) return fail("Use --crossing SEED STAR.");
+        auto view = looks::crossing(seed,ids.first());
+        if (view.isEmpty()) return fail("Unknown destination star.");
+        stamp(view);
+        std::cout << line(view).constData();
+        return 0;
     }
     if (!options.isSet("scenes")) return fail("looks needs --scenes, the folder scenes of Ray.");
     wish.names = options.isSet("quick"), wish.place = options.value("place");
@@ -199,6 +230,14 @@ int main(int argc, char** argv) {
         wish.map = [](const QString&, int) -> looks::Map { return {{}, "PNG decoder unavailable"}; };
 #endif
     }
+    std::optional<sky::Snapshot> snapshot;
+    if (epoch) {
+        try {
+            wish.snapshot = &snapshot.emplace(bodies, *epoch);
+        } catch (const std::exception& e) {
+            return fail(QString::fromUtf8(e.what()));
+        }
+    }
     const auto asked = options.positionalArguments();
     for (const auto& id : asked.isEmpty() ? all : asked) {
         const auto made = looks::scene(bodies, id, options.value("scenes"), wish);
@@ -209,8 +248,8 @@ int main(int argc, char** argv) {
             if (!made.home) places.removeAll("home");
             if (!made.terrain.isEmpty() && !wish.at) places.removeAll("there"); // internal approach view
             if (wish.names && wish.space) {
-                if (made.home && sky::canFrame(bodies, id, false)) places << "globe";
-                if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true)) places << "moons";
+                if (made.home && sky::canFrame(bodies, id, false, wish.snapshot)) places << "globe";
+                if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true, wish.snapshot)) places << "moons";
             }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (made.home) {
@@ -237,6 +276,11 @@ int main(int argc, char** argv) {
                     out["stand"] = stand;
                 }
             }
+        }
+        if (snapshot) {
+            const auto position = snapshot->place(id);
+            if (!position.isEmpty()) out["place"] = position;
+            stamp(out);
         }
         std::printf("%s", line(out).constData());
     }

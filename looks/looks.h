@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <vector>
+namespace sky { struct Snapshot; }
 namespace looks {
 // Where the camera stands for a place that somebody chose, in degrees. No scene
 // knows how high the ground is there, only Ray does.
@@ -60,6 +61,7 @@ struct Wish {
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
     QString (*thermal)(const QJsonObject&, QStringList&) = nullptr;
+    const sky::Snapshot* snapshot = nullptr; // absent for legacy composed lighting
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.

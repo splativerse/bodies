@@ -75,23 +75,14 @@ Anchor anchor(Graph& g, Entry& e) {
 // At zero use the same orbit and noon meridian as looks/sky.cpp. Advance the
 // mean anomaly, solving E - e sin E = M on a bounded monotone interval.
 Path orbit(Graph& g, Entry& body, double seconds) {
+    for (const auto key : {"place","axis","to-nearest","ahead"})
+        if (body.stated.count(key)) throw std::invalid_argument(body.id + " has an unsupported stated frame " + key);
     Path p;
     p.size = number(g, body, "orbit") * au;
     p.eccentricity = std::clamp(number(g, body, "eccentricity"), 0., .99);
     p.lean = number(g, body, "inclination") * degree;
     invent(p, body.id);
-    if (seconds) {
-        const auto period = number(g, body, "period") * 86400;
-        const auto mean = p.place - p.eccentricity * std::sin(p.place) + 2*pi * (std::remainder(seconds, period) / period);
-        double lo = mean - 1, hi = mean + 1;
-        for (int i = 0; i < 56; ++i) {
-            const double mid = (lo + hi) / 2;
-            if (mid - p.eccentricity * std::sin(mid) < mean) lo = mid;
-            else hi = mid;
-        }
-        p.place = (lo + hi) / 2;
-    }
-    return p;
+    return advance(p, seconds, seconds ? number(g, body, "period") : 0);
 }
 
 // Axes in the system. Translation is kept separate so two nearby objects
@@ -106,16 +97,9 @@ Axes axes(Graph& g, Entry& e, double seconds) {
     const auto path = orbit(g, e, 0);
     Vec sun = path.body() * -1;
     if (e.kind == Moon) sun = sun - orbit(g, *e.parent, 0).body();
-    sun = unit(sun);
     const auto pole = axisOf(path, number(g, e, "tilt") * degree);
-    const auto side = sun - pole * dot(sun, pole);
-    if (length(side) < 1e-9) throw std::invalid_argument(e.id + " has no noon meridian");
-    const auto z = unit(side), x = cross(pole, z);
-    if (!seconds) return {x, pole, z};
-    const auto day = number(g, e, "day") * 3600;
-    const auto angle = 2*pi * (std::remainder(seconds, day) / day);
-    const auto forward = z * std::cos(angle) + x * std::sin(angle);
-    return {cross(pole, forward), pole, forward};
+    const auto axes = surfaceAxes(pole, sun, seconds, seconds ? number(g, e, "day") : 0);
+    return {axes[0], axes[1], axes[2]};
 }
 
 Value vector(const Vec& v) { return std::vector<double>(v.begin(), v.end()); }

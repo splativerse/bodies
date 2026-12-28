@@ -1,17 +1,34 @@
 // What stands in the sky of a body: its star, and the other bodies of the
 // system, where the orbits tab shows them (system/places.h).
 //
-// Only one thing is free. No data say how far a body has turned, so the hour
-// at a place can be chosen, and all else follows from it.
+// With a paused snapshot, all viewpoints use one epoch. Without it, legacy
+// compositions can choose the hour at the requested place.
 #pragma once
 #include "../system/places.h"
 #include <QJsonArray>
+#include <QHash>
 #include <QString>
 #include <optional>
 #include <vector>
 
 namespace sky {
 using places::Vec;
+
+// One explicitly paused physical snapshot per catalogue request. Retain
+// parent-relative paths for Spatial and system-frame axes for rendering.
+struct Snapshot {
+    double seconds;
+    QHash<QString, places::Path> paths;
+    QHash<QString, std::array<Vec,3>> axes;
+    Snapshot(const QJsonArray& bodies, double seconds);
+    QJsonObject place(const QString& id) const;
+};
+
+// Incident primary radiation before any adaptation to a display.
+struct Radiation {
+    double distanceAu = 0, lightEarth = 0, angularRadiusDeg = 0;
+};
+Radiation radiation(const QJsonArray& bodies, const QString& id, const QJsonObject& star, const Snapshot& at);
 
 // A place on a ball, in radians, as in Ray: longitude 0 lies toward z, and east toward x.
 struct Spot { double latitude = 0, longitude = 0; };
@@ -50,16 +67,16 @@ struct Sky {
     QString about;               // and that is this
 };
 // Of a body that has turned so far that the sun stands over longitude 0. Nothing if the data do not say where it stands.
-std::optional<Sky> of(const QJsonArray& bodies, const QString& id);
+std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* at = nullptr);
 // Is a whole-body view possible? A family view also needs a drawable moon.
-bool canFrame(const QJsonArray& bodies, const QString& id, bool family);
+bool canFrame(const QJsonArray& bodies, const QString& id, bool family, const Snapshot* at = nullptr);
 // A body seen from space, with its sunlit side, its rings and some of its moons. Here
 // directions go along the picture: x to the right, y up and z back to the eye, which is where
 // places count from. The body itself is one of `others`, so many meters away as `away` says.
 struct Before { Sky sky; double grown; }; // grown: one true meter, in those of the picture
-std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family = false);
+std::optional<Before> before(const QJsonArray& bodies, const QString& id, double away, bool family = false, const Snapshot* at = nullptr);
 // Unit vectors from the surface frame's origin to each located star.
-QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& frame);
+QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& frame, const Snapshot* at = nullptr);
 Sky turned(Sky sky, double noon); // the same when the sun stands over this longitude, in radians
 
 // The share of red, green and blue that a body sends back.

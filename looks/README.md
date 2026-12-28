@@ -185,6 +185,61 @@ Start `./splat kinds` and open the places for a body. The [example system](../sy
 - **Lengths.** A uniform scale places the reference centre 10,000 km away in scene units. That keeps camera motion practical across body sizes and preserves angular sizes. The HUD reports physical lengths. During free movement Ray keeps the camera just outside each sphere.
 - **Lighting.** The adapter limits exposure to make distant and close planets visible. The maps show reflected light, including on molten terrain. Ray draws spherical bodies and one ring per body.
 
+## Pause the system at a shared epoch
+
+Set `--epoch SECONDS` to evaluate orbits, rotation and illumination together.
+For example, 18706.95 seconds is a quarter spin of p12 in kept system 190.
+
+```sh
+RAY=../ray/build/ray
+build/bin/system - --with climate --with places < system/kept-190.jsonl |
+    build/bin/looks --quick --epoch 18706.95 --ray-forms "$("$RAY" --forms)" \
+        --scenes ../ray/scenes p12 | jq '{epochSeconds,epochBound,place,illumination}'
+build/bin/sample p12 0 0 0 18706.95 0 star < system/kept-190.jsonl |
+    jq '.targets[0]["bodies.offset"]'
+```
+
+Normalize the sampled offset to compare it with `illumination[0].toward`.
+Both use p12's rotating frame. An explicit zero fixes the prime meridian
+at noon in the generated snapshot. Omitting the option preserves the
+authored lighting, including the usual morning and night compositions.
+
+```mermaid
+flowchart LR
+    G[Orbital elements and spin] --> P[Kepler orbit and rotating axes]
+    E[Paused simulation seconds] --> P
+    P --> S[Point sample in requested axes]
+    P --> N[Spatial position relative to parent]
+    P --> L[Geographic light directions and fluxes]
+    L --> V[Local scene or globe]
+    E --> R[Ray epoch form when advertised]
+```
+
+The [shared motion functions](../system/places.h) advance mean anomaly from
+the generated starting angle and rotate the reference meridian by the
+sidereal spin. Signed epochs are limited to ±10¹² seconds. Motion needs a
+period in days and spin in hours. Manually stated axis, place or orbital
+directions are unsupported. A request with such overrides fails explicitly.
+Trajectories omit orbital interactions, precession and light delay.
+
+Both `--quick` and full results return `epochSeconds`. For a planet or moon,
+`place.value` gives the vector in au relative to its orbital parent.
+Each located light supplies its direction in the rotating frame. Available
+stellar data add blackbody effective temperature in K, angular radius in
+degrees and inverse-square irradiance in W/m² using the
+[IAU nominal solar irradiance](https://www.iau.org/common/Uploaded%20files/IAUGA2015-Resolution-B3-recommended-nominal-conversion.pdf)
+of 1361 W/m² at one au. The renderer still limits displayed brightness and
+angular size. Climate and the vacuum thermal reference use annual means.
+Local scenes bind only the primary star. The [epoch test](../sample/epoch_test.py)
+also exercises an independently supplied second source.
+
+`epochBound` indicates that Ray advertised `epoch` in its forms. In that
+case full scenes include `(epoch SECONDS)`, including the scene returned
+by `--crossing 190 s16-1 --epoch 18706.95` with the same `--ray-forms`.
+Without this capability the graph snapshot remains available and local
+simulation clocks stay independent. Passage duration is independent of the
+paused epoch.
+
 ## One star at every hour
 
 Ray reads the color, the strength and the `ambient` of a sun as the light on the ground where the scene starts, at the height that the sun has there, and works out from that what is above the air and elsewhere. The numbers of `continents.scene` hold for a sun 31 degrees high. With the same numbers and a sun 8 degrees high the clouds were lavender from orbit. So [air.h](air.h) carries them to the height of the hour, with the numbers of Ray's own air.
