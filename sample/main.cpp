@@ -19,8 +19,18 @@ double checked(double x) {
     if (!std::isfinite(x)) throw std::invalid_argument("result exceeds the numeric range");
     return x;
 }
-QJsonObject answer(const graph::Value& v, const std::string& unit) {
-    QJsonObject out{{"unit", text(unit)}};
+QJsonValue optionalText(const std::string& value) {
+    return value.empty() ? QJsonValue(QJsonValue::Null) : QJsonValue(text(value));
+}
+QJsonValue optionalNumber(std::optional<double> value) {
+    return value ? QJsonValue(*value) : QJsonValue(QJsonValue::Null);
+}
+QJsonObject answer(const graph::Observation& sample, const graph::Provider& provider) {
+    const auto& v = sample.value;
+    QJsonObject out{{"unit", text(provider.unit)}, {"provider", text(provider.name)},
+                    {"status", graph::nameOf(sample.status)}, {"revision", optionalText(provider.revision)},
+                    {"method", optionalText(provider.method)}, {"validity", optionalText(sample.validity)},
+                    {"resolutionM", optionalNumber(sample.resolutionM)}, {"uncertainty", optionalNumber(sample.uncertainty)}};
     if (!v.is()) {
         out["value"] = QJsonValue::Null;
         out["none"] = text(v.none);
@@ -46,15 +56,30 @@ int main(int argc, char** argv) try {
     if (!probe.isEmpty()) {
         // The host opts into the point protocol. Each measurement must still
         // confirm its revision, projection and coordinates before use.
-        module.registerCapabilities("ray.terrain", {{"point", {"1"}}});
+        module.registerCapabilities("ray.terrain", {{"point", {"1"}}, {"footprint", {"1"}}});
         surface::registerShoreline(module, providers, probe, shoreline);
     }
     if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)
         return graph::sceneCommand(module, argc, argv, &providers, frames::validate);
     if (argc < 8) {
-        std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl\n";
+        std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl\n";
         return 2;
     }
+    graph::Point point{argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])};
+    int first = 7;
+    for (; first < argc; ++first) {
+        const std::string word(argv[first]);
+        if (word.rfind("--",0)) break;
+        const auto at = word.find('=');
+        const auto key = word.substr(0,at);
+        if (at == std::string::npos || at+1 == word.size()) throw std::invalid_argument("expected --option=value");
+        const auto value = word.substr(at+1);
+        if (key == "--resolution" && !point.resolutionM) point.resolutionM = number(value.c_str());
+        else if (key == "--reality" && point.reality.empty()) point.reality = value;
+        else if (key == "--revision" && point.revision.empty()) point.revision = value;
+        else throw std::invalid_argument("unknown or duplicate option " + key);
+    }
+    if (first == argc) throw std::invalid_argument("expected a sample target");
     const std::string source{std::istreambuf_iterator<char>(std::cin), {}};
     auto data = graph::fromLines(module, source);
     graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
@@ -70,19 +95,21 @@ int main(int argc, char** argv) try {
             }
         }
     frames::validate(world, argv[1]);
-    graph::Sample sample(world, providers, {argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])});
+    graph::Sample sample(world, providers, std::move(point));
     QJsonArray entries;
-    for (int i = 7; i < argc; ++i) {
+    for (int i = first; i < argc; ++i) {
         frames::validate(world, argv[i]);
         QJsonObject row{{"id", QString::fromUtf8(argv[i])}};
         for (const auto& [key, provider] : providers.registered())
-            row[text(key)] = answer(sample.get(argv[i], key), provider.unit);
+            row[text(key)] = answer(sample.inspect(argv[i], key), provider);
         entries.append(row);
     }
     auto& frame = sample.frame;
     const auto& p = sample.point;
     QJsonObject out{{"frame", text(frame.id)}, {"metres", QJsonArray{p.metres[0], p.metres[1], p.metres[2]}},
-                    {"seconds", p.seconds}, {"radius", p.radius}, {"targets", entries}};
+                    {"seconds", p.seconds}, {"radius", p.radius}, {"targets", entries},
+                    {"resolutionM", optionalNumber(p.resolutionM)},
+                    {"reality", optionalText(p.reality)}, {"revision", optionalText(p.revision)}};
     if (frame.kind == frames::Scene) {
         out["parent"] = text(frame.parent->id);
         const auto key = frame.stated.count("asset") ? "asset" : "generator";

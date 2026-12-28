@@ -148,30 +148,30 @@ void validate(Graph& g, const std::string& id) {
 }
 
 void registerProviders(graph::Providers& p) {
-    p.add({"bodies.offset", "m", bodies | Scene, offset});
+    p.add({"bodies.offset", "m", bodies | Scene, offset, false, false, "1", "Frame transform at the requested epoch"});
     p.add({"bodies.distance", "m", bodies | Scene, [](Sample& s, Entry& e) {
         const auto v = xyz(s.get(e.id, "bodies.offset"));
         return std::hypot(v[0], v[1], v[2]);
-    }});
+    }, false, false, "1", "Euclidean distance to the target origin"});
     p.add({"bodies.height", "m", bodies, [](Sample& s, Entry& e) {
         return s.get(e.id, "bodies.distance").number - earth * number(s.graph, e, "radius");
-    }});
-    p.add({"bodies.gravity", "m/s2", bodies, [](Sample& s, Entry& e) {
+    }, false, false, "1", "Radial height above the reference sphere"});
+    p.add({"bodies.gravity", "m/s2", bodies, [](Sample& s, Entry& e) -> graph::Observation {
         const auto distance = s.get(e.id, "bodies.distance").number;
         const auto radius = earth * number(s.graph, e, "radius");
-        if (distance < radius - 1e-6) return Value::nothing("inside the reference sphere");
+        if (distance < radius - 1e-6) return graph::Observation::absent(graph::Status::Inapplicable, "inside the reference sphere");
         const auto ratio = radius / distance;
         const auto pull = number(s.graph, e, "gravity") * ratio * ratio;
         return vector(xyz(s.get(e.id, "bodies.offset")) * (pull / distance));
-    }});
-    p.add({"bodies.irradiance", "W/m2", Star, [](Sample& s, Entry& e) -> Value {
+    }, false, false, "1", "Exterior inverse-square acceleration"});
+    p.add({"bodies.irradiance", "W/m2", Star, [](Sample& s, Entry& e) -> graph::Observation {
         const auto distance = s.get(e.id, "bodies.distance").number;
         if (distance <= earth * number(s.graph, e, "radius"))
-            return Value::nothing("at or inside the stellar photosphere");
+            return graph::Observation::absent(graph::Status::Inapplicable, "at or inside the stellar photosphere");
         const auto flux = stars::physics::lightEarth(number(s.graph,e,"luminosity"), distance / au);
         return stars::physics::solarFlux * flux;
-    }});
-    p.add({"bodies.sea-covered", "", seaHosts, uniformSea});
+    }, false, false, "1", "Normal irradiance without attenuation"});
+    p.add({"bodies.sea-covered", "", seaHosts, uniformSea, false, false, "1", "Projection onto uniform whole-body coverage"});
     registerSea(p);
 }
 } // namespace frames

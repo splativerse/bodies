@@ -117,3 +117,19 @@ for name, expected, unit in (("sea-density", 917, "kg/m3"), ("sea-index", 1.309,
     assert result["value"] == reference["value"] == expected
     assert result["unit"] == reference["unit"] == unit
     assert "none" in result if expected is None else "Reference" in result["note"]
+
+# The same unit and reason strings remain available to older clients.
+point = query("gallery", "p12")["p12"]
+assert point["bodies.gravity"]["status"] == "available"
+assert point["bodies.gravity"]["uncertainty"] is None
+assert point["bodies.gravity"]["revision"] == "1"
+assert point["bodies.irradiance"]["status"] == "inapplicable"
+assert point["bodies.sea-covered"]["status"] == "unknown"
+assert query("gallery", moon, radius=2)[moon]["bodies.offset"]["status"] == "unsupported"
+args = [sample, "gallery", "0", "0", "0", "0", "5", "--resolution=2", "--reality=test", "--revision=one", moon]
+tagged = json.loads(subprocess.check_output(args, input=world, text=True))
+assert tagged["resolutionM"] == 2 and tagged["radius"] == 5
+assert (tagged["reality"], tagged["revision"]) == ("test", "one")
+for option in ("--resolution=0", "--reality=unpaired", "--unknown=1"):
+    query("gallery", option, moon, error="invalid" if option.startswith("--resolution") else
+          "both" if option.startswith("--reality") else "unknown")
