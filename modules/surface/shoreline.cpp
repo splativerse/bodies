@@ -57,7 +57,7 @@ Value measure(const QString& executable, const PlateSea& plates, double latitude
 
 void registerShoreline(graph::Module& module, graph::Providers& providers, const QString& probe, QJsonObject& evidence) {
     using R = graph::Requirement;
-    std::vector<R> needs{{R::Capability,"ray.terrain","point"},
+    std::vector<R> needs{{R::Capability,"ray.terrain","point",{},{"1"}},
                          {R::Property,"scene","latitude","degree"}, {R::Property,"scene","longitude","degree"}};
     graph::Kinds hosts = 0;
     for (const auto& kind : module.kinds)

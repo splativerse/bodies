@@ -1,5 +1,6 @@
 #pragma once
 #include "surface.h"
+#include "requirements.h"
 #include <algorithm>
 #include <QLocale>
 #include "../../system/wind.h"
@@ -47,7 +48,9 @@ inline void seaWind(const QJsonObject& body, QString& scene, QStringList& said) 
 
 inline Adapter registerSeaWind(graph::Module& module) {
     using R = graph::Requirement;
-    std::vector<R> needs{{R::Capability, "ray", "sea-wind"}, {R::Capability, "ray", "planet"}};
+    std::vector<R> needs{{R::Capability, "ray", "sea-wind", {}, {"at", "offset", "toward", "speed"}},
+                         {R::Capability, "ray", "planet", {}, {"sea"}}};
+    if (!offered(module, needs)) return omitSeaWind;
     for (auto kind : {"planet", "moon"}) {
         for (auto key : {"ground", "sea", "sea-phase"}) needs.push_back({R::Property, kind, key});
         for (auto f : stars::wind::fields) needs.push_back({R::Property, kind, f.name, f.unit});

@@ -59,6 +59,12 @@ def validate(view, body):
 
 schema = json.loads(subprocess.check_output([looks, "--schema", "--ray-forms", forms]))
 adapter, = [e for e in schema["extensions"] if e["name"] == "bodies.surface.radius"]
+cap, = [r for r in adapter["requires"] if r["type"] == "capability"]
+assert set(cap["fields"]) == {"height-map", "bare", "air", "cover-zero", "radius"}
+for field in cap["fields"]:
+    partial = forms.replace(" " + field, "", 1)
+    subset = json.loads(subprocess.check_output([looks, "--schema", "--ray-forms", partial]))
+    assert adapter["name"] not in [e["name"] for e in subset["extensions"]]
 assert {("moon", "radius", "earth"), ("planet", "radius", "earth")} <= {
     (r["kind"], r["name"], r["unit"]) for r in adapter["requires"]}
 

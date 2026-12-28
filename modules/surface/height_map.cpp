@@ -1,7 +1,7 @@
 #include "height_map.h"
 #include "../../system/physics.h"
 #include "terrain.h"
-#include "graph.h"
+#include "requirements.h"
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -58,7 +58,7 @@ std::optional<int> radiusFor(const QJsonObject& body, const HeightMap& map, QStr
 
 MapWriter registerHeightMap(graph::Module& module) {
     using Need = graph::Requirement;
-    std::vector<Need> needs{{Need::Capability, "ray", "planet"}, {Need::Edge, "star", "planet"},
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {}, {"height-map"}}, {Need::Edge, "star", "planet"},
                             {Need::Edge, "planet", "moon"}, {Need::Property, "star", "age", "Gyr"}};
     for (const char* kind : {"planet", "moon"}) {
         for (const char* name : {"class", "air", "ice", "sea"}) needs.push_back({Need::Property, kind, name});
@@ -66,18 +66,20 @@ MapWriter registerHeightMap(graph::Module& module) {
         needs.push_back({Need::Property, kind, "radius", "earth"});
         needs.push_back({Need::Property, kind, "gravity", "m/s2"});
     }
+    if (!offered(module, needs)) return nullptr;
     module.extend("bodies.surface.height-map", needs, [](auto&) {});
     return mapFor;
 }
 
 Radius registerRadius(graph::Module& module) {
     using Need = graph::Requirement;
-    std::vector<Need> needs{{Need::Capability, "ray", "planet"}};
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {}, {"height-map", "bare", "air", "cover-zero", "radius"}}};
     for (const char* kind : {"planet", "moon"}) {
         for (const char* key : {"ground", "sea", "air", "cloud"}) needs.push_back({Need::Property, kind, key});
         needs.push_back({Need::Property, kind, "pressure", "bar"});
         needs.push_back({Need::Property, kind, "radius", "earth"});
     }
+    if (!offered(module, needs)) return nullptr;
     module.extend("bodies.surface.radius", needs, [](auto&) {});
     return radiusFor;
 }

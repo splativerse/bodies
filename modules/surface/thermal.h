@@ -1,5 +1,5 @@
 #pragma once
-#include "graph.h"
+#include "requirements.h"
 #include <QJsonObject>
 #include <QStringList>
 #include <QLocale>
@@ -38,9 +38,10 @@ inline QString thermal(const QJsonObject& body, QStringList& said) {
                                            QString::number(direct, 'f', QLocale::FloatingPointShortest));
 }
 
-inline auto registerThermal(graph::Module& module) {
+inline decltype(&thermal) registerThermal(graph::Module& module) {
     using Need = graph::Requirement;
-    std::vector<Need> needs{{Need::Capability, "ray", "planet"}};
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {}, {"bare", "ice", "air", "thermal"}}};
+    if (!offered(module, needs)) return nullptr;
     for (auto kind : {"planet", "moon"}) {
         for (auto key : {"ground", "sea", "air", "thermal-model"}) needs.push_back({Need::Property, kind, key});
         needs.push_back({Need::Property, kind, "pressure", "bar"});

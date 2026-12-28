@@ -12,6 +12,13 @@ build/bin/looks --schema | python3 ../latentverse/schema.py > system.html
 build/bin/looks --ray-forms "$("$RAY" --forms)" --schema | python3 ../latentverse/schema.py > adapters.html
 ```
 
+Compare **Required fields** with **Advertised fields**. A renderer may
+understand a form but omit a field the adapter writes. For example, a
+wind adapter needs a complete wind observation, including speed. If the
+renderer omits that field, the adapter stays out of the assembled
+schema and a scene with stated wind explains the omission. An eligible
+adapter still has to satisfy every graph property and unit requirement.
+
 The second export includes the engine capabilities. Look under **Requirements** for each registered extension. The kinds in both exports should match. The local scene graph and the optional atlas are separate configurations.
 
 ## Follow one value from system 190

@@ -1,5 +1,5 @@
 #include "surface.h"
-#include "graph.h"
+#include "requirements.h"
 #include <cmath>
 
 namespace surface {
@@ -50,7 +50,9 @@ void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
 
 SeaMaterial registerSeaMaterial(graph::Module& module) {
     using Need = graph::Requirement;
-    std::vector<Need> needs{{Need::Capability, "ray", "planet"}, {Need::Capability, "ray", "material"}};
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {}, {"sea"}},
+                            {Need::Capability, "ray", "material", {}, {"liquid", "density", "tension", "ior"}}};
+    if (!offered(module, needs)) return nullptr;
     for (auto kind : {"planet", "moon"}) {
         for (auto key : {"ground", "sea", "sea-phase", "sea-index"})
             needs.push_back({Need::Property, kind, key});
@@ -81,7 +83,7 @@ AirColumn registerAirColumn(graph::Module& module) {
                                                 {Need::Property, "moon", "pressure", "bar"},
                                                 {Need::Property, "planet", "gravity", "m/s2"},
                                                 {Need::Property, "moon", "gravity", "m/s2"},
-                                                {Need::Capability, "ray", "planet"}}, [](auto&) {});
+                                                {Need::Capability, "ray", "planet", {}, {"air"}}}, [](auto&) {});
     return airColumn;
 }
 } // namespace surface

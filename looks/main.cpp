@@ -96,13 +96,10 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
         return;
     }
     graph.registerCapabilities("ray", std::move(forms));
-    // Registering an adapter replaces the graph and its capability table.
-    const auto ray = graph.capabilities.at("ray");
     const auto has = [&](const char* form, const char* field) {
-        const auto it = ray.find(form);
-        return it != ray.end() && std::find(it->second.begin(), it->second.end(), field) != it->second.end();
+        return graph.supports("ray", form, {field});
     };
-    wish.sky = has("distant", "light") && ray.count("far-lights");
+    wish.sky = has("distant", "light") && graph.supports("ray", "far-lights");
     wish.pictures = has("distant", "picture");
     wish.rings = has("distant", "rings");
     wish.space = wish.sky && has("planet", "ground");
@@ -110,22 +107,17 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.air = has("planet", "air");
     wish.zeroCover = has("planet", "cover-zero");
     wish.fullSea = has("planet", "sea") && has("planet", "sea-full");
-    if (has("planet", "sea") && has("material", "liquid") && has("material", "density") &&
-        has("material", "tension") && has("material", "ior"))
-        wish.seaMaterial = surface::registerSeaMaterial(graph);
+    wish.seaMaterial = surface::registerSeaMaterial(graph);
     if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
-    if (has("planet", "height-map")) wish.heightMap = surface::registerHeightMap(graph);
+    wish.heightMap = surface::registerHeightMap(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
-    if (wish.heightMap && has("planet", "bare") && wish.air && wish.zeroCover && has("planet", "radius"))
-        wish.radius = surface::registerRadius(graph);
-    if (wish.bare && wish.air && has("planet", "thermal")) wish.thermal = surface::registerThermal(graph);
+    wish.radius = surface::registerRadius(graph);
+    wish.thermal = surface::registerThermal(graph);
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
-    if (wish.zeroCover && wish.toward && has("planet", "gas")) wish.gas = surface::registerGas(graph);
-    const bool wind = has("planet", "sea") && has("sea-wind", "at") && has("sea-wind", "offset") &&
-                      has("sea-wind", "toward") && has("sea-wind", "speed");
-    wish.adapters.push_back(ray.count("surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
-    wish.adapters.push_back(wind ? surface::registerSeaWind(graph) : surface::omitSeaWind);
+    wish.gas = surface::registerGas(graph);
+    wish.adapters.push_back(graph.supports("ray", "surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
+    wish.adapters.push_back(surface::registerSeaWind(graph));
 }
 
 int main(int argc, char** argv) {

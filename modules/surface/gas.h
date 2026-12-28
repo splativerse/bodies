@@ -1,5 +1,5 @@
 #pragma once
-#include "graph.h"
+#include "requirements.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLocale>
@@ -51,9 +51,11 @@ inline QString gas(const QJsonObject& body, QStringList& said) {
         .arg(decimal(height), scatteringTerms.join(' '), absorptionTerms.join(' '));
 }
 
-inline auto registerGas(graph::Module& module) {
+inline decltype(&gas) registerGas(graph::Module& module) {
     using Need = graph::Requirement;
-    std::vector<Need> needs{{Need::Capability,"ray","planet"}, {Need::Capability,"ray","sun"}};
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {}, {"cover-zero", "gas"}},
+                            {Need::Capability, "ray", "sun", {}, {"toward"}}};
+    if (!offered(module, needs)) return nullptr;
     for (auto kind : {"planet","moon"}) {
         for (auto key : {"ground","air","cloud","gas-scatter","gas-absorb",
                          "gas-absorb-640","gas-absorb-550","gas-absorb-440"})
