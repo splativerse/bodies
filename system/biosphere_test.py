@@ -61,3 +61,13 @@ for change in ("sea=0", "sea=1", "warmth=260 K", "warmth=500 K", "sea-of=methane
     assert inspect(17305, "p2", "biosphere-eligible", change)["value"] == 0
 unknown = inspect(17305, "p2", "biosphere", "settled=no")
 assert unknown["value"] is None and "converged" in unknown["none"]
+
+# The broad generated water class cannot override a pressure/temperature
+# control. A conflicting supplied class or explicit phase requires resolution.
+for change in ("water=frozen", "water=boils away", "sea-phase=solid"):
+    unknown = inspect(17305, "p2", "biosphere", change)
+    assert unknown["value"] is None and "conflicts" in unknown["none"]
+    assert rows(*part, "--set", "p2." + change)["p2"]["biosphere"]["value"] is None
+assert inspect(17305, "p2", "biosphere", "sea-phase=liquid", "water=may be liquid")["value"] == "established"
+assert inspect(17305, "p2", "biosphere", "warmth=260 K", "sea-phase=liquid")["value"] is None
+assert inspect(17305, "p2", "biosphere", "warmth=260 K", "sea-phase=solid")["value"] == "sterile"

@@ -31,6 +31,22 @@ Value eligible(Ask& a) {
     if (!scalar(pressure) || pressure.number < 0 || !scalar(temperature) || temperature.number <= 0)
         return Value::nothing("Need modeled surface pressure and temperature");
     const auto state = climate::water.at(temperature.number,pressure.number * 1e5);
+    // Generated classes cover light alone or seasonal thaw. They do not
+    // independently measure this mean. A host assertion is separate evidence.
+    if (a.stated("water")) {
+        const auto& water = a.value("water").text;
+        if (water != "may be liquid" && water != "frozen" && water != "boils away")
+            return Value::nothing("Unknown supplied water class");
+        if ((water == "frozen" && state != climate::Substance::Solid) ||
+            (water == "boils away" && state != climate::Substance::Gas))
+            return Value::nothing("Supplied water class conflicts with the mean climate");
+    }
+    if (a.stated("sea-phase")) {
+        const auto& phase = a.value("sea-phase").text;
+        if (phase != "solid" && phase != "liquid") return Value::nothing("Unknown supplied sea-phase");
+        if (state != (phase == "liquid" ? climate::Substance::Liquid : climate::Substance::Solid))
+            return Value::nothing("Supplied sea-phase conflicts with the mean climate");
+    }
     if (state != climate::Substance::Liquid) return a.say("Water unstable as liquid at the global mean"), 0.;
     a.say("Liquid water at annual mean sea-level temperature and climate pressure with partial sea coverage");
     return 1.;
@@ -43,6 +59,7 @@ const graph::Module& withBiosphere() {
         using R = graph::Requirement;
         m.extend("bodies.biosphere.inputs",{{R::Edge,"star","planet"},{R::Property,"star","age","Gyr"},
             {R::Property,"planet","ground"},{R::Property,"planet","sea"},{R::Property,"planet","sea-of"},
+            {R::Property,"planet","water"},{R::Property,"planet","sea-phase"},
             {R::Property,"planet","settled"},{R::Property,"planet","climate-pressure","bar"},
             {R::Property,"planet","warmth","K"}},[](graph::Module& host) {
             host.rules.push_back({"biosphere-world","",Planet,"Planet identifier within the generated system",

@@ -30,7 +30,11 @@ The [adapter](biosphere.cpp) supplies four properties on planets. `biosphere-wor
 
 The screen uses the [climate phase relation](../climate/climate.h) with `warmth` in K and `climate-pressure` converted from bar to Pa. The latter includes modeled changes in carbon dioxide. The search below separately constrains `pressure`, the initial atmosphere. The occurrence profile has no independent Earth-like pressure cutoff. Missing or unconverged climate evidence leaves occupancy unknown where a climate is needed. Known exclusions such as a methane sea can rule out this scenario independently. Add `--with climate` to inspect the modeled fields and use the climate-refined `water` property in searches.
 
-Life revision 1 selects established worlds from eligible planets at least **0.5 Gyr** old whose draw is below **0.5**. These are scenario assumptions. The draw depends only on the generator key, identity and occurrence revision. `biosphere-reason` explains the outcome. The model provides no estimate of the real frequency of life.
+Generated `water` and `sea-phase` are broad estimates that can reflect light alone or a seasonal thaw. Selecting extra output fields must leave the mean climate screen unchanged. A host-supplied phase or a definite water class such as `frozen` or `boils away` is independent evidence. If it conflicts with the phase at the modeled mean, eligibility and occurrence stay unknown until the conflict is resolved. Inspect `biosphere-reason` to see why.
+
+Life revision 1 selects established worlds from eligible planets at least **0.5 Gyr** old whose draw is below **0.5**. These are scenario assumptions. The model provides no estimate of the real frequency of life.
+
+In this adapter, the revision 1 occurrence draw uses the numeric system seed and graph path through the entry seed and ID. Alternate realities or generator versions that reuse those inputs can share a draw. Use the full reality identity, generation revision and canonical world identity for a population pool. The occurrence key alone cannot identify that pool.
 
 ### Reproduce the bounded search
 
