@@ -5,8 +5,8 @@
 
 namespace land {
 
-// Clearance includes the mature tuft's spreading margin. Stage height
-// always comes from a passing trial in the original growth report.
+// Clearance includes the mature tuft's spreading margin. Use the original
+// growth report for stage height, including Life's woody size distribution.
 life::GrowthReport forPlacement(const life::GrowthReport& growth, double& tuftCover);
 double stageHeight(const life::GrowthReport&, const life::GrowthShape&, const std::string& id);
 double matRadiusM(double heightM);

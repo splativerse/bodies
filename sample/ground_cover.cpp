@@ -17,9 +17,9 @@ life::GrowthReport forPlacement(const life::GrowthReport& growth, double& tuftCo
     return population;
 }
 
-// Prefer mature forms but vary size only between passing stages of the
-// same lineage. A stage may be absent even below the tallest one.
 double stageHeight(const life::GrowthReport& growth, const life::GrowthShape& shape, const std::string& id) {
+    if (shape.form != life::Form::Tuft) return life::woodyHeight(growth,shape,id);
+    // Retain the tuft stages used by spreading and organic deposition.
     const auto draw = graph::keyed(0,id) % 6;
     const double aim = shape.heightM * (draw == 0 ? .5 : draw <= 2 ? .75 : 1.);
     auto chosen = shape.heightM;
