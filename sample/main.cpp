@@ -45,6 +45,32 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     if (v.is()) out["origin"] = graph::nameOf(v.origin);
     return out;
 }
+
+// The system module permits a primary and direct stellar companions.
+// Traverse those edges only. Never walk every planet, moon or scene to
+// discover sources, or infer them from the renderer's selected lights.
+QJsonArray sources(graph::Sample& sample, const graph::Providers& providers) {
+    QJsonArray rows;
+    auto& g = sample.graph;
+    const auto add = [&](graph::Entry& source) {
+        QJsonObject row{{"id",text(source.id)}};
+        for (const auto* key : {"bodies.offset", "bodies.distance", "bodies.irradiance"}) {
+            const auto& rule = providers.registered().at(key);
+            try {
+                row[key] = answer(sample.inspect(source.id,key),rule);
+            } catch (const std::invalid_argument& why) {
+                // A stated orbit outside the frame model does not invalidate
+                // independent surface facts at the selected point.
+                row[key] = answer(graph::Observation::absent(graph::Status::Unsupported,why.what()),rule);
+            }
+        }
+        rows.append(row);
+    };
+    add(g.root());
+    for (const auto& child : g.children(g.root()))
+        if (child->kind == stars::Star && g.there(*child)) add(*child);
+    return rows;
+}
 }
 
 int main(int argc, char** argv) try {
@@ -57,10 +83,11 @@ int main(int argc, char** argv) try {
     if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)
         return graph::sceneCommand(module, argc, argv, &providers, frames::validate);
     if (argc < 8) {
-        std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl\n";
+        std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl\n";
         return 2;
     }
     graph::Point point{argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])};
+    bool irradiance = false;
     int first = 7;
     for (; first < argc; ++first) {
         const std::string word(argv[first]);
@@ -70,6 +97,7 @@ int main(int argc, char** argv) try {
         if (at == std::string::npos || at+1 == word.size()) throw std::invalid_argument("expected --option=value");
         const auto value = word.substr(at+1);
         if (key == "--resolution" && !point.resolutionM) point.resolutionM = number(value.c_str());
+        else if (key == "--sources" && value == "irradiance" && !irradiance) irradiance = true;
         else if (key == "--reality" && point.reality.empty()) point.reality = value;
         else if (key == "--revision" && point.revision.empty()) point.revision = value;
         else throw std::invalid_argument("unknown or duplicate option " + key);
@@ -110,6 +138,7 @@ int main(int argc, char** argv) try {
         const auto key = frame.stated.count("asset") ? "asset" : "generator";
         out[key] = text(world.get(frame, key).text);
     }
+    if (irradiance) out["sources"] = sources(sample, providers);
     if (!shoreline.isEmpty()) out["shoreline"] = shoreline;
     std::cout << QJsonDocument(out).toJson(QJsonDocument::Compact).constData() << '\n';
 } catch (const std::exception& e) {

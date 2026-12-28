@@ -38,6 +38,11 @@ graph::Module withScenes() {
         {R::Node, "star"}, {R::Edge, "star", "planet"}, {R::Edge, "planet", "moon"},
         {R::Property, "planet", "radius", "earth"}, {R::Property, "moon", "radius", "earth"}
     }, addScenes);
+    // Discover which point sources to query independently of any viewer.
+    m.extend("bodies.sample.irradiance", {
+        {R::Node, "star"}, {R::Property, "star", "luminosity", "sun"},
+        {R::Property, "star", "radius", "earth"}
+    }, [](auto&) {});
     return m;
 }
 

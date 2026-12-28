@@ -28,7 +28,7 @@ Give it one asset ID or one generator ID and a complete coordinate triple. Use s
 ## Request and result
 
 ```text
-sample FRAME X Y Z SECONDS RADIUS [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl
+sample FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl
 ```
 
 The point is a local displacement from FRAME in metres. Time is signed simulation seconds since the generated snapshot. RADIUS is the nonnegative footprint radius in metres.
@@ -46,7 +46,23 @@ These built-in providers require radius zero. Unknown entries and malformed requ
 | `bodies.irradiance` | Unattenuated flux from a target star on a plane facing it, W/m². Uses 1361 W/m² per solar luminosity at 1 au and inverse-square dilution. Unavailable at or inside the photosphere. |
 
 Height and gravity apply only to bodies. Gravity excludes rotation, other targets and acceleration of the frame.
-For [wide companions](../system/README.md#optional-wide-companions), request both stars as targets.
+To include all illuminating stars, use `--sources=irradiance`. This option
+is advertised by the `bodies.sample.irradiance` extension in `sample --schema`.
+It adds `sources` alongside the requested targets. Each source has an ID,
+offset, distance and normal irradiance evaluated at the same point and
+epoch. The primary comes first, followed by any accepted
+[wide companion](../system/README.md#optional-wide-companions).
+A rejected candidate contributes no row. These are point observations.
+With a nonzero footprint or an explicit filter the fields report
+`unsupported`. Ordinary queries keep their original target list and omit
+`sources`. No Ray scene or preview is required.
+
+```sh
+build/bin/system 406 --with companions --with climate --with places |
+  build/bin/sample p1.m1 0 0 0 43 0 --sources=irradiance p1.m1
+```
+
+For a specific star, you can still request its ID as a target.
 The sampler restores the optional generator profile from the exported primary and
 uses the same nonrotating axes for either stellar frame.
 [frames.cpp](frames.cpp) and [paused views](../looks/README.md#pause-the-system-at-a-shared-epoch)

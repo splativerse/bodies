@@ -87,3 +87,19 @@ for t in (0, period/4, -period/4):
         assert src["bodies.irradiance"]["unit"] == "W/m2"
         assert math.isclose(src["bodies.irradiance"]["value"], flux)
         assert math.isclose(light["irradianceWm2"], flux)
+
+# Source discovery belongs to the graph even when no visual adapter runs.
+def selected(data, radius=0, options=("--sources=irradiance",)):
+    return json.loads(run(sample, "p1.m1", "0", "0", "0", "-42", str(radius), *options,
+                          "p1.m1", source=data))
+
+
+ordinary = selected(raw, options=())
+expanded = selected(raw)
+lights = expanded.pop("sources")
+assert expanded == ordinary and [s["id"] for s in lights] == ["star", "s1"]
+direct = posed(-42, "p1.m1", "star", "s1")
+for source in lights:
+    assert all(direct[source["id"]][k] == v for k,v in source.items())
+assert [s["id"] for s in selected(rejected)["sources"]] == ["star"]
+assert all(s["bodies.irradiance"]["status"] == "unsupported" for s in selected(raw, 100)["sources"])
