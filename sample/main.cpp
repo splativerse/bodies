@@ -53,12 +53,7 @@ int main(int argc, char** argv) try {
     graph::Providers providers;
     frames::registerProviders(providers);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
-    if (!probe.isEmpty()) {
-        // The host opts into the point protocol. Each measurement must still
-        // confirm its revision, projection and coordinates before use.
-        module.registerCapabilities("ray.terrain", {{"point", {"1"}}, {"footprint", {"1"}}});
-        surface::registerShoreline(module, providers, probe, shoreline);
-    }
+    if (!probe.isEmpty()) surface::registerShoreline(module, providers, probe, shoreline);
     if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)
         return graph::sceneCommand(module, argc, argv, &providers, frames::validate);
     if (argc < 8) {

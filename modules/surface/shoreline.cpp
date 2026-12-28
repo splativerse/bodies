@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <optional>
 
 namespace surface {
 namespace {
@@ -34,18 +35,17 @@ std::array<Site,5> sites(double latitude, double longitude, double radiusM) {
     return {Site{"center",up}, at("east",east,1), at("west",east,-1), at("north",north,1), at("south",north,-1)};
 }
 
-// One subprocess for one point or an entire footprint. Bound startup,
-// execution and accepted output independently of the requested radius.
-Observation measure(const QString& probe, const PlateSea& plates, double latitude, double longitude,
-                    double radius, double cell, QJsonObject& evidence) {
-    const auto decimal = [](double x) { return QString::number(x,'g',17); };
-    QStringList arguments{radius ? "--footprint" : "--point", plates.terrain(), decimal(latitude), decimal(longitude)};
-    if (radius) arguments << decimal(radius);
-    arguments << decimal(cell);
+// Discovery and sampling use the same executable and output limit. In
+// particular, a probe cannot consume the world supplied on standard input.
+std::optional<Observation> runProbe(const QString& probe, const QStringList& arguments,
+                                    int timeoutMs, QJsonObject& data) {
+    const QFileInfo file(probe);
+    if (!file.isAbsolute() || !file.isFile() || !file.isExecutable())
+        return Observation::absent(Status::Missing, "terrain probe requires an absolute executable path");
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
-    QDeadlineTimer deadline(2000);
+    QDeadlineTimer deadline(timeoutMs);
     process.start(probe, arguments);
     if (!process.waitForStarted(int(deadline.remainingTime())))
         return Observation::absent(Status::Missing, "terrain probe unavailable");
@@ -62,9 +62,19 @@ Observation measure(const QString& probe, const PlateSea& plates, double latitud
     if (process.exitStatus() != QProcess::NormalExit)
         return Observation::absent(Status::Unknown, "terrain probe terminated unexpectedly");
     if (process.exitCode())
-        return Observation::absent(Status::Unsupported, radius ? "terrain probe did not accept --footprint" :
-                                                              "terrain probe did not accept --point");
-    const auto data = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+        return Observation::absent(Status::Unsupported, "terrain probe did not accept " + arguments.first().toStdString());
+    data = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+    return {};
+}
+
+Observation measure(const QString& probe, const PlateSea& plates, double latitude, double longitude,
+                    double radius, double cell, QJsonObject& evidence) {
+    const auto decimal = [](double x) { return QString::number(x,'g',17); };
+    QStringList arguments{radius ? "--footprint" : "--point", plates.terrain(), decimal(latitude), decimal(longitude)};
+    if (radius) arguments << decimal(radius);
+    arguments << decimal(cell);
+    QJsonObject data;
+    if (const auto failure = runProbe(probe, arguments, 2000, data)) return *failure;
     const auto matches = [&](const QJsonObject& row, double expectedRadius) {
         return row["provider"] == "ray.terrain" && row["revision"] == 1 && row["terrain"] == plates.terrain() &&
                row["radiusM"] == expectedRadius && row["cellM"] == cell && row["referenceRadiusM"] == terrainRadiusM &&
@@ -137,10 +147,6 @@ Observation survey(graph::Sample& sample, graph::Entry& target, const QString& p
     if (phase.text != "liquid" && phase.text != "solid")
         return Observation::absent(phase.is() ? Status::Unsupported : Status::Unknown,
                                    "no compatible sea phase for the terrain projection");
-    const QFileInfo file(probe);
-    if (!file.isAbsolute() || !file.isFile() || !file.isExecutable())
-        return Observation::absent(Status::Missing, "terrain probe requires an absolute executable path");
-
     auto out = measure(probe, plateSea(fraction.number), g.get(frame,"latitude").number,
                        g.get(frame,"longitude").number, radius, cell, evidence);
     if (out.value.is()) {
@@ -153,6 +159,21 @@ Observation survey(graph::Sample& sample, graph::Entry& target, const QString& p
 }
 
 void registerShoreline(graph::Module& module, graph::Providers& providers, const QString& probe, QJsonObject& evidence) {
+    QJsonObject data;
+    if (runProbe(probe, {"--forms"}, 500, data)) return;
+    const auto terrain = data["ray.terrain"].toObject();
+    const auto supportsV1 = [&](const char* form) {
+        const auto versions = terrain[form].toArray();
+        for (const auto version : versions)
+            if (!version.isString() || version.toString().isEmpty()) return false;
+        return versions.contains("1");
+    };
+    // A footprint builds on the point protocol. Publish only versions
+    // supported by both sides, and still validate every measured response.
+    if (!supportsV1("point")) return;
+    graph::Module::Forms forms{{"point", {"1"}}};
+    if (supportsV1("footprint")) forms["footprint"] = {"1"};
+    module.registerCapabilities("ray.terrain", std::move(forms));
     using R = graph::Requirement;
     std::vector<R> needs{{R::Capability,"ray.terrain","point",{},{"1"}},
                          {R::Property,"scene","latitude","degree"}, {R::Property,"scene","longitude","degree"}};

@@ -31,9 +31,20 @@ with TemporaryDirectory() as folder:
     probe = Path(folder) / "point probe"
     probe.write_text("""#!/usr/bin/env python3
 import json, math, os, sys, time
+mode = os.environ["PROBE_RESULT"]
+if sys.argv[1:] == ["--forms"]:
+    if mode == "timeout": time.sleep(15)
+    if mode == "no-forms": sys.exit(1)
+    if mode == "oversize": print(" " * 30000)
+    if mode.startswith("forms:"):
+        print(mode[6:])
+    else:
+        print(json.dumps({"ray.terrain": {"point": ["1"], "footprint": ["1"]}}))
+    sys.exit()
 _, flag, terrain, lat, lon, *radius, cell = sys.argv
 assert flag == ("--footprint" if radius else "--point")
-mode = os.environ["PROBE_RESULT"]
+if radius and mode.startswith("forms:"):
+    open(sys.argv[0] + ".unexpected", "w").close()
 if mode == "hang":
     time.sleep(15)
 if mode == "flood":
@@ -63,7 +74,28 @@ elif mode.startswith("{"): result.update(json.loads(mode))
 print(json.dumps(result))
 """)
     probe.chmod(0o700)
-    assert {key, area}.isdisjoint(p["name"] for p in read([sample, "--schema"])["providers"])
+    baseline = read([sample, "--schema"])
+    original = query()
+    assert {key, area}.isdisjoint(p["name"] for p in baseline["providers"])
+    assert read([sample, "--schema"], probe=probe.parent / "absent") == baseline
+    assert query(probe.parent / "absent") == original
+    for mode in ("no-forms", "oversize", "timeout", "forms:garbage", 'forms:{"ray.terrain":{"footprint":["1"]}}',
+                 'forms:{"ray.terrain":{"point":["2"],"footprint":["1"]}}',
+                 'forms:{"ray.terrain":{"point":[1]}}', 'forms:{"ray.terrain":{"point":["1",false]}}'):
+        assert read([sample, "--schema"], probe=probe, mode=mode) == baseline, mode
+        assert query(probe, mode) == original, mode
+
+    for extra in ({}, {"footprint": ["2"]}, {"footprint": "1"}):
+        mode = "forms:" + json.dumps({"ray.terrain": {"point": ["2", "1"], **extra}})
+        partial = read([sample, "--schema"], probe=probe, mode=mode)
+        names = {p["name"] for p in partial["providers"]}
+        assert key in names and area not in names
+        assert "bodies.surface.footprint" not in {m["name"] for m in partial["extensions"]}
+        assert query(probe, mode)["targets"][0][key]["value"] == 1
+        result = query(probe, mode, radius=100)
+        assert area not in result["targets"][0] and "shoreline" not in result
+        assert not Path(str(probe) + ".unexpected").exists()
+
     schema = read([sample, "--schema"], probe=probe)
     providers = {p["name"]: p for p in schema["providers"]}
     for name in (key, area):
@@ -73,7 +105,6 @@ print(json.dumps(result))
     assert any(r["kind"] == "ray.terrain" and r["name"] == "point" for r in extension["requires"])
     extension, = [m for m in schema["extensions"] if m["name"] == "bodies.surface.footprint"]
     assert any(r["kind"] == "ray.terrain" and r["name"] == "footprint" for r in extension["requires"])
-    original = query()
     wet = query(probe)
     measurement = wet.pop("shoreline")
     assert measurement["body"] == "p12" and measurement["seconds"] == 43
@@ -113,7 +144,6 @@ print(json.dumps(result))
     assert unavailable(query(probe, offset=1)) == "inapplicable"
     assert unavailable(query(probe, resolution=.001)) == "unsupported"
     assert unavailable(query(probe, radius=11000000), area) == "unsupported"
-    assert unavailable(query(probe.parent / "absent")) == "missing"
     assert unavailable(query(probe, "old", radius=100), area) == "unsupported"
     assert unavailable(query(probe, "level", radius=100), area) == "unknown"
     assert unavailable(query(probe, 'point:{"depthM":1}', radius=100), area) == "unknown"

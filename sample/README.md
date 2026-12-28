@@ -115,9 +115,24 @@ build/bin/sample --schema | jq '.providers[] | select(.name|startswith("ray.terr
 unset SPLATIVERSE_TERRAIN_PROBE
 ```
 
-The [optional shoreline adapter](../modules/surface/shoreline.cpp) registers
-`bodies.surface.shoreline` and `bodies.surface.footprint` with the `ray.terrain`
-point and footprint protocols. Both require a geographic scene on the
+The [optional shoreline adapter](../modules/surface/shoreline.cpp) runs
+the configured CPU executable with `--forms` once per sampler process,
+including for `sample --schema`. The executable can advertise both terrain
+queries by writing this JSON object to standard output and exiting successfully.
+
+```json
+{"ray.terrain":{"point":["1"],"footprint":["1"]}}
+```
+
+Each array lists supported protocol versions as strings. Point version
+`"1"` enables `bodies.surface.shoreline`. Footprint version `"1"` additionally
+enables `bodies.surface.footprint` when point version `"1"` is present.
+Consumers can check `providers[].name` in the assembled sample schema.
+If the executable is unavailable, discovery fails or point version `"1"`
+is missing, the sampler publishes only its independent physical providers.
+Discovery allows 500 ms and 16 KiB of output.
+
+Both terrain queries require a geographic scene on the
 queried body, zero displacement and known partial sea coverage with a
 compatible phase. The adapter projects radially onto the same
 [plate terrain variant](../modules/surface/plates.h) as
@@ -144,9 +159,10 @@ The `shoreline` object records the body, epoch, both fractions, filter,
 terrain, probe revision, coordinates, heights and depth. For a footprint,
 `shoreline.points` lists individual observations in center, east, west,
 north and south order. Offsets follow great circles from the anchor.
-Each request uses one probe process with a two-second and 16 KiB limit.
-A missing executable, incompatible protocol, mismatched location or
-incomplete set of measurements gives a null value and a reason. With
+After discovery, a measurement uses one probe process with a two-second
+and 16 KiB limit. Each response must still confirm the requested projection,
+version, coordinates and filter. A failed or inconsistent measurement
+gives a null value and a reason for the registered property. With
 the variable unset there is no probe process, provider or evidence.
 
 ## Generated candidates
