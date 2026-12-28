@@ -83,6 +83,27 @@ for seconds in ("0", "18706.95"):
     else:
         assert noon["towardWorld"] != lamp["towardWorld"]
 
+# The axes must explain the entire star catalogue in a fresh snapshot.
+sky_forms = timed.replace("far-lights", "far-lights epoch-axes")
+assert "previewSky" not in registered(timed, "--epoch", "0", "p12")[0]["illumination"][0]
+def sky_at(epoch):
+    full, = registered(sky_forms, "--epoch", epoch, "p12")
+    quick, = registered(sky_forms, "--epoch", epoch, "--quick", "p12")
+    assert quick["illumination"] == full["illumination"] and "files" not in quick
+    sky = full["illumination"][0]["previewSky"]
+    assert sky["body"] == "p12" and sky["catalogue"]["host"] == 190
+    return sky["axes"], [line.split() for line in full["files"]["sky.lights"].splitlines()[1:]]
+
+axes, initial = sky_at("0")
+turned, stars = sky_at("18706.95")
+assert len(stars) == len(initial) > 0
+for a, b in zip(axes, turned):
+    assert max(abs(i-j) for i,j in zip((-a[2], a[1], a[0]), b)) < 1e-6
+for a, b in zip(initial, stars):
+    assert a[3:] == b[3:]
+    x,y,z = map(float,a[:3])
+    assert max(abs(i-j) for i,j in zip((-z,y,x), map(float,b[:3]))) < 2e-6
+
 assert preview()[0] is None
 for mask in ("\nepoch", " toward"):
     assert preview("--epoch", "0", capabilities=timed.replace(mask, ""))[0] is None

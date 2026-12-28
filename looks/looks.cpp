@@ -908,6 +908,17 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
     auto illumination = sky::illumination(bodies,id,now,wish.snapshot);
+    // The full scene stores starsOf(now,star) in this basis. Quick offers
+    // report the same rotation without rebuilding the neighbourhood.
+    if (wish.skyPreview && wish.epoch && wish.snapshot && (wish.names || !lights.isEmpty()) &&
+        !illumination.isEmpty()) {
+        QJsonArray axes;
+        for (const auto& v : now.axes) axes.append(QJsonArray{v[0],v[1],v[2]});
+        auto primary = illumination.first().toObject();
+        const QJsonObject catalogue{{"host",star["seed"]},{"neighborhood",star["neighborhood"].toObject()}};
+        primary["previewSky"] = QJsonObject{{"body",id},{"catalogue",catalogue},{"axes",axes}};
+        illumination[0] = primary;
+    }
     if (wish.snapshot && wish.epoch && wish.toward && illumination.size() == 1 &&
         !binding.preview.isEmpty() && stellarOptics(star)) {
         auto primary = illumination.first().toObject();

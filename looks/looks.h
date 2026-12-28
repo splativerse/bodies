@@ -41,6 +41,7 @@ struct Map {
 struct Wish {
     bool names = false; // quick, and good only to know which places there are
     bool pairPreview = false;
+    bool skyPreview = false;
     bool focusPreview = false;
     bool sky = false;   // whether Ray can draw other bodies in the sky, and stars
     bool bare = false;  // whether Ray can draw ground of one color where nothing grows, and a frozen sea

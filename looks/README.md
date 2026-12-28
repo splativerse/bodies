@@ -400,6 +400,18 @@ support for live updates separately. Applying this preview changes
 only the primary sun. Use a full snapshot to refresh the other bodies
 and the rest of the scene at the selected epoch.
 
+### Rotate the surface star field
+
+When the sky adapter sees `far-lights epoch-axes` at an explicit surface
+epoch, the same primary entry carries `previewSky`. Its three `axes`
+columns rotate catalogue directions into the body's world frame. A quick
+offer computes only these axes. The full offer writes the stars in that
+orientation. Match both `body` and `catalogue` before using a preview.
+For a scene loaded at time L and queried at T, sample the loaded catalogue
+with the world direction transformed by **B(L) × transpose(B(T))**.
+This remains absolute across reversals. Finite distant bodies still need
+a snapshot to update their positions.
+
 ## Resolve a rotating focus
 
 With an explicit epoch and a renderer advertising `distant ... epoch-focus`,
