@@ -129,6 +129,43 @@ displacement, time and footprint as the material query. Reference values at
 covered points retain the limitations in `note`. They cannot establish a
 local melt, salinity, temperature or wave field.
 
+## Sample emitted heat at a point
+
+The optional [thermal sampler](thermal.h) uses the system's
+[dry vacuum model](../system/thermal.h). No renderer, map, terrain
+probe or display is needed. Try the same planet at noon and midnight.
+
+```sh
+for longitude in 0 180; do
+  {
+    build/bin/system 109 --with climate
+    printf '{"id":"site","kind":"scene","parent":"p4","asset":"survey/reference","latitude":0,"longitude":%s,"height":0}\n' "$longitude"
+  } | build/bin/sample site 0 0 0 0 0 p4 |
+      jq '.targets[0] | with_entries(select(.key | startswith("bodies.thermal-")))'
+done
+```
+
+| Point observation | Unit | Meaning |
+| --- | --- | --- |
+| `bodies.thermal-incidence` | Dimensionless | Cosine between the outward radial normal and the host-centred direction to the primary, clamped to [0, 1] |
+| `bodies.thermal-flux` | W/m² | Emitted power per unit area, `thermal-base + thermal-solar × incidence` |
+| `bodies.thermal-temperature` | K | Blackbody temperature corresponding to the emitted flux |
+
+At epoch zero, 109 p4 emits about 1,600,591 W/m² at 0° longitude and
+140.77 W/m² from internal heat on the opposite meridian. Annual mean
+illumination sets the normal flux. The query epoch determines its angle.
+A stated uniform temperature makes the solar term zero. Flux and temperature
+then remain available even if the primary direction is unknown.
+
+The extension `bodies.sample.thermal` requires registered `bodies.offset`
+vectors in metres for the primary, planets and moons. It is omitted without
+the thermal model. Use the host body or an attached scene as FRAME. Only
+the radial projection onto dry, exposed ground in vacuum is supported.
+Footprint averaging, adjustable filters and positions within 1 µm of the
+centre are unsupported. The reference assumes unit emissivity and omits
+companions, terrain shadows, heat storage and transport. Temperature is a
+model estimate with no quantified uncertainty.
+
 ## Compare a shoreline with Ray's terrain
 
 When Ray is available, build its CPU probe and configure the sampler with

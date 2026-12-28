@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "thermal.h"
 #include "../modules/surface/shoreline.h"
 #include "scene/scene.h"
 #include <QJsonArray>
@@ -80,6 +81,7 @@ int main(int argc, char** argv) try {
     QJsonObject shoreline;
     graph::Providers providers;
     frames::registerProviders(providers);
+    frames::registerThermal(module,providers);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
     if (!probe.isEmpty()) surface::registerShoreline(module, providers, frames::radialSite, probe, shoreline);
     if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)

@@ -97,6 +97,7 @@ schema = json.loads(subprocess.check_output([sample, "--schema"]))
 assert schema["module"] == "sample" and "scene" in schema["kinds"]
 assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-solid-density", "sea-index", "sea-tension", "sea-rms-slope",
+    "thermal-incidence", "thermal-flux", "thermal-temperature",
     "envelope-level", "envelope-radius", "envelope-rotation", "envelope-wind", "envelope-latitude",
     "envelope-beta", "envelope-jet-spacing")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}

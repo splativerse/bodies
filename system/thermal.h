@@ -10,6 +10,7 @@ using graph::Ask, graph::Value;
 using physics::stefanBoltzmann;
 
 inline double power(double kelvin) { return stefanBoltzmann * std::pow(kelvin, 4); }
+inline double temperature(double flux) { return std::pow(flux / stefanBoltzmann, .25); }
 
 // Planck's law, per nanometre. The negative exponential also works far
 // into the visible tail of an extremely cold spectrum.
@@ -89,7 +90,7 @@ inline void install(graph::Module& module) {
                 const auto& direct = a.value("thermal-solar");
                 if (!direct.is()) return Value::nothing(direct.none);
                 if (!scalar(base) || !scalar(direct)) return Value::nothing("invalid thermal flux");
-                const double peak = std::pow((base.number + direct.number) / stefanBoltzmann, .25);
+                const double peak = temperature(base.number + direct.number);
                 return std::isfinite(peak) ? Value(peak) : Value::nothing("temperature outside numeric range");
             }});
         m.rules.push_back({"thermal-spectrum", "W/m2/sr/nm", worlds,
