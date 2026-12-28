@@ -203,6 +203,29 @@ QJsonObject focusFrame(const looks::Wish& wish, const sky::Other& sphere, double
     return result;
 }
 
+// Use the scene's exact world units and decimal precision. No pictures
+// or ring strips are requested while sampling changing sphere fields.
+QJsonArray spherePreview(const sky::Sky& now, bool guides) {
+    const auto xyz = [](const places::Vec& v, int digits) {
+        QJsonArray a;
+        for (double x : v) a.append(plain(x,digits).toDouble());
+        return a;
+    };
+    QJsonArray spheres;
+    for (const auto& o : now.others) {
+        QJsonObject sphere{{"id",o.id},{"radius",plain(o.radius,0).toDouble()},
+                           {"center",xyz(o.at,0)},{"axis",xyz(o.axis,9)},
+                           {"turnDeg",places::length(o.front) > 0 ? plain(turnOf(o.axis,o.front),4).toDouble() : 0.},
+                           {"lightTowardWorld",xyz(o.sun,9)},{"lightStrength",plain(o.light,9).toDouble()}};
+        if (guides && o.track) {
+            const auto& t = *o.track;
+            sphere["track"] = QJsonObject{{"center",xyz(t.center,4)},{"u",xyz(t.u,4)},{"v",xyz(t.v,4)}};
+        }
+        spheres.append(sphere);
+    }
+    return spheres;
+}
+
 // What stands in the sky, in the words of Ray. `eye` is where one looks from.
 QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, double nearer,
               const places::Vec& eye = {}, const QString& focus = {}, double metres = 1) {
@@ -931,7 +954,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         for (const auto& v : now.axes) axes.append(QJsonArray{v[0],v[1],v[2]});
         auto primary = illumination.first().toObject();
         const QJsonObject catalogue{{"host",star["seed"]},{"neighborhood",star["neighborhood"].toObject()}};
-        primary["previewSky"] = QJsonObject{{"body",id},{"catalogue",catalogue},{"axes",axes}};
+        QJsonObject frame{{"body",id},{"catalogue",catalogue},{"axes",axes}};
+        if (wish.motionPreview) frame["spheres"] = spherePreview(now,wish.guides);
+        primary["previewSky"] = frame;
         illumination[0] = primary;
     }
     if (wish.snapshot && wish.epoch && wish.toward && illumination.size() == 1 &&

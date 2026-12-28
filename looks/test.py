@@ -91,7 +91,7 @@ def sky_at(epoch):
     quick, = registered(sky_forms, "--epoch", epoch, "--quick", "p12")
     assert quick["illumination"] == full["illumination"] and "files" not in quick
     sky = full["illumination"][0]["previewSky"]
-    assert sky["body"] == "p12" and sky["catalogue"]["host"] == 190
+    assert sky["body"] == "p12" and sky["catalogue"]["host"] == 190 and "spheres" not in sky
     return sky["axes"], [line.split() for line in full["files"]["sky.lights"].splitlines()[1:]]
 
 axes, initial = sky_at("0")
@@ -103,6 +103,33 @@ for a, b in zip(initial, stars):
     assert a[3:] == b[3:]
     x,y,z = map(float,a[:3])
     assert max(abs(i-j) for i,j in zip((-z,y,x), map(float,b[:3]))) < 2e-6
+
+# Each finite sphere and its guide must describe the same instant as
+# a reloaded scene, including time reversal. No maps in the quick path.
+moving = sky_forms.replace("track focus", "track focus epoch-spheres")
+def bodies_at(seconds):
+    full, = registered(moving, "--epoch", seconds, "p5")
+    quick, = registered(moving, "--epoch", seconds, "--quick", "p5")
+    assert quick["illumination"] == full["illumination"] and "files" not in quick
+    spheres = full["illumination"][0]["previewSky"]["spheres"]
+    lines = full["scene"].split('(distant "')[1:]
+    assert len(spheres) == len(lines) > 0
+    for sphere, line in zip(spheres, lines):
+        assert line.startswith(sphere["id"] + '"')
+        def read(name):
+            return list(map(float, re.search(r"\(" + name + r" ([^)]+)\)", line)[1].split()))
+        for field, name in (("center","at"), ("radius","r"), ("turnDeg","turn"), ("axis","axis"),
+                            ("lightTowardWorld","toward"), ("lightStrength","strength")):
+            v = sphere[field]
+            assert read(name) == (v if isinstance(v, list) else [v])
+        assert ("track" in sphere) == ("(track " in line)
+        for name, v in sphere.get("track", {}).items():
+            assert read(name) == v
+    return next(o for o in spheres if o["id"] == "p5.m1")
+start = bodies_at("0")
+later = bodies_at("18706.95")
+assert start == bodies_at("0") and start["radius"] == later["radius"]
+assert all(start[k] != later[k] for k in ("center", "track", "axis", "turnDeg", "lightTowardWorld"))
 
 assert preview()[0] is None
 for mask in ("\nepoch", " toward"):

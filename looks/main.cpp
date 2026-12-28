@@ -116,6 +116,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     };
     wish.sky = has("distant", "light") && graph.supports("ray", "far-lights");
     wish.skyPreview = wish.sky && has("far-lights","epoch-axes");
+    wish.motionPreview = wish.skyPreview && has("distant","epoch-spheres");
     wish.pictures = has("distant", "picture");
     wish.rings = has("distant", "rings");
     wish.space = wish.sky && has("planet", "ground");

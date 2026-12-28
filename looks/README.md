@@ -418,8 +418,17 @@ offer computes only these axes. The full offer writes the stars in that
 orientation. Match both `body` and `catalogue` before using a preview.
 For a scene loaded at time L and queried at T, sample the loaded catalogue
 with the world direction transformed by **B(L) × transpose(B(T))**.
-This remains absolute across reversals. Finite distant bodies still need
-a snapshot to update their positions.
+This remains absolute across reversals.
+
+With `distant epoch-spheres`, both responses also include
+`previewSky.spheres` in scene order. Each entry carries the loaded ID
+and radius, the new center, pole, turn in degrees, incident light
+direction and relative strength. If the scene supports orbit guides,
+the same entry carries its track center and two spanning vectors.
+The coordinates and rounding match a freshly loaded scene, including
+legacy scaled terrain. Texture selections and ring strips stay loaded.
+A changed sphere list, radius or track availability requires a reload.
+Older capabilities retain their original preview scope.
 
 ## Resolve a rotating focus
 
