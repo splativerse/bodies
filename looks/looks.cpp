@@ -385,7 +385,7 @@ QJsonArray localLights(const QJsonArray& bodies, const QJsonObject& host, const 
                        const QJsonArray& lights, const looks::Wish& wish, bool plainMapped,
                        const SunBinding& bound, const Light& light, QString& text, QStringList& said) {
     QJsonArray expected;
-    if (lights.size() < 2 || wish.names) return expected;
+    if (lights.size() < 2 || (wish.names && !wish.pairPreview)) return expected;
     const auto skip = [&](const QString& reason) {
         said << "This scene binds only the primary star. " + reason;
         return expected;
@@ -399,7 +399,9 @@ QJsonArray localLights(const QJsonArray& bodies, const QJsonObject& host, const 
     if (!wish.directionalCheck)
         return skip("The renderer lacks the full directional, epoch or bare height-map contract.");
     if (lights.size() != 2) return skip("Only one additional source is supported.");
-    if (!plainMapped) return skip("The second light requires a bare height map without placed geometry.");
+    // Quick clock samples cannot prove a height map is installed. The
+    // consumer must already have the matching pair in a full scene.
+    if (!wish.names && !plainMapped) return skip("The second light requires a bare height map without placed geometry.");
     const auto other = lights[1].toObject();
     const auto reason = wish.directionalCheck(host, primary, find(bodies,other["id"].toString()));
     if (!reason.isEmpty()) return skip(reason);
@@ -416,8 +418,9 @@ QJsonArray localLights(const QJsonArray& bodies, const QJsonObject& host, const 
             return skip("The secondary color is outside the renderer's range.");
     const auto decimal = [](double v) { return QString::number(v, 'f', QLocale::FloatingPointShortest); };
     const auto rgb = [&](const QJsonArray& v) { return decimal(v[0].toDouble()) + " " + decimal(v[1].toDouble()) + " " + decimal(v[2].toDouble()); };
-    text += QString("\n(directional (toward %1) (color %2) (intensity %3) (shadow on))\n")
-        .arg(rgb(other["toward"].toArray()), rgb(color), decimal(intensity));
+    if (!wish.names)
+        text += QString("\n(directional (toward %1) (color %2) (intensity %3) (shadow on))\n")
+            .arg(rgb(other["toward"].toArray()), rgb(color), decimal(intensity));
     expected.append(QJsonObject{{"slot",1},{"id",other["id"]},{"color",color},{"intensity",intensity},
         {"towardWorld",other["toward"]},{"shadow","local-hard"},{"enabled",true}});
     said << "The second star adds direct light and local hard shadows. Climate and thermal heating use only the primary star.";
@@ -896,6 +899,13 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     const auto directional = localLights(bodies,body,star,illumination,wish,plainMapped && bareSurface,
                                          binding,light,text,said);
+    QJsonObject preview;
+    if (wish.pairPreview && directional.size() == 2 && !binding.preview.isEmpty() &&
+        directional.first().toObject()["enabled"].toBool()) {
+        auto primary = binding.preview;
+        primary["id"] = star["id"];
+        preview = {{"primary",primary},{"directional",directional.last()}};
+    }
     const QString groundName = mapped || radius ? terrain : continuous ? "continuous sea" : wet ? "coasts " + share : "mountains";
-    return {text, table, lights, groundName, said, {}, stand, true, illumination, render.records, terrainInfo, directional};
+    return {text, table, lights, groundName, said, {}, stand, true, illumination, render.records, terrainInfo, directional, preview};
 }

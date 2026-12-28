@@ -31,6 +31,7 @@ struct Scene {
     QJsonObject render = {}; // requested and delivered representations by graph id
     QJsonObject terrain = {}; // local metric source actually installed in this scene
     QJsonArray directionalLights = {}; // expected scene inputs, distinct from physical illumination
+    QJsonObject previewLights = {}; // a candidate on quick queries, confirmed by the full scene
 };
 struct Map {
     QString file, reason;
@@ -39,6 +40,7 @@ struct Map {
 };
 struct Wish {
     bool names = false; // quick, and good only to know which places there are
+    bool pairPreview = false;
     bool sky = false;   // whether Ray can draw other bodies in the sky, and stars
     bool bare = false;  // whether Ray can draw ground of one color where nothing grows, and a frozen sea
     bool bareResource = false; // Ray can load bare ground without plant models

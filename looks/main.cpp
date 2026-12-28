@@ -136,6 +136,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.epoch = graph.supports("ray", "epoch");
     wish.gas = surface::registerGas(graph);
     wish.directionalCheck = surface::registerDirectional(graph);
+    wish.pairPreview = wish.directionalCheck && has("directional", "epoch-lights");
     wish.adapters.push_back(graph.supports("ray", "surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
     wish.adapters.push_back(surface::registerSeaWind(graph));
 }
@@ -286,6 +287,7 @@ int main(int argc, char** argv) {
                 out["placeNotes"] = notes;
             }
             out["illumination"] = made.illumination;
+            if (!made.previewLights.isEmpty()) out["previewLights"] = made.previewLights;
             if (!wish.names) {
                 if (!made.terrain.isEmpty()) out["terrain"] = made.terrain;
                 if (!made.directionalLights.isEmpty()) out["directionalLights"] = made.directionalLights;

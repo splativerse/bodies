@@ -435,8 +435,16 @@ the adapter uses the same gain for the companion. This preserves the ratio
 of visible strengths. For this example the intensities are 0.072 and
 about 0.00159 in scene units. The companion contributes direct light and
 local hard shadows. Climate and thermal heating still use only the primary.
-Space views, missing capabilities, unpaused compositions and unsupported
-surfaces keep the primary and report the reason in `said`.
+Space views, missing capabilities and unsupported surfaces keep the
+primary and report the reason in `said`.
+
+When Ray advertises `directional ... epoch-lights`, the adapter can
+also supply `previewLights`. Both the quick catalogue and the full offer
+use the same calibration. A quick offer is only a candidate. The session
+checks the loaded scene's `directionalLights`, both source IDs and the
+shadow policy before starting the preview. It accepts a new instant
+only when Ray confirms both slots on a completed frame. The graph's
+`illumination` entries retain their physical units.
 
 ## One star at every hour
 

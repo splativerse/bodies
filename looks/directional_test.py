@@ -89,6 +89,23 @@ for cap in requirements:
 with tempfile.TemporaryDirectory() as cache:
     both = visit()
     check(both)
+    live = forms + " epoch-lights"
+    assert name + ".preview" in schema(live) and name + ".preview" not in schema(forms)
+    assert "previewLights" not in both
+    for seconds in (0, rows[body]["day"]["value"] * 900):
+        quick = json.loads(subprocess.check_output(
+            [looks, body, "--quick", "--scenes", scenes, "--ray-forms", live, "--epoch", str(seconds)],
+            input=source, timeout=10))
+        full = visit(seconds, live)
+        pair = quick["previewLights"]
+        assert pair == full["previewLights"] and "directionalLights" not in quick
+        assert pair["directional"] == full["directionalLights"][1]
+        for key in ("id", "color", "intensity"):
+            assert pair["primary"][key] == full["directionalLights"][0][key]
+        assert math.dist(pair["primary"]["towardWorld"], full["directionalLights"][0]["towardWorld"]) < 1e-8
+    for unsupported in (visit(capabilities=live, directory=""), visit(epoch=None, capabilities=live),
+                        visit(capabilities=live, data=changed(body, "pressure", value=1))):
+        assert "previewLights" not in unsupported
     control = visit(capabilities=single)
     omitted(control)
     assert both["illumination"] == control["illumination"]

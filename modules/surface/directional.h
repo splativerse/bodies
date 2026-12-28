@@ -38,6 +38,10 @@ inline decltype(&directionalCheck) registerDirectional(graph::Module& module) {
         needs.push_back({Need::Property, kind, "pressure", "bar"});
     }
     module.extend("bodies.ray.directional", needs, [](auto&) {});
+    if (module.supports("ray","directional",{"epoch-lights"})) {
+        needs.push_back({Need::Capability,"ray","directional",{},{"epoch-lights"}});
+        module.extend("bodies.ray.directional.preview",needs,[](auto&) {});
+    }
     return directionalCheck;
 }
 } // namespace surface
