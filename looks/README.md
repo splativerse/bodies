@@ -192,7 +192,7 @@ It requires Ray to advertise `sea`, `sea-full`, `bare`, `ice` and
 the exterior medium. A missing or unsupported coefficient leaves the
 existing diffuse ice and adds an explanation to `said`.
 
-System 10's p13 supplies `(solid-facets 1.309 0.06)` alongside its ice
+System 10's p13 supplies `(solid-facets 1.309 0.015)` alongside its ice
 colour. The roughness estimate changes reflections only. The surface has
 no liquid waves, floating ice or simulated fracture. For a comparison
 with the same phase, use `--set p13.sea-index=1` in `system`.

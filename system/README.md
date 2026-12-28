@@ -148,7 +148,7 @@ the derivation in `--inspect`. Query a [point](../sample/README.md#surface-at-a-
 separately to determine whether the sea covers a location.
 
 For a continuous solid sea, `sea-rms-slope` supplies a dimensionless
-optical roughness. The provider assumes a root mean square slope of 0.06
+optical roughness. The provider assumes a root mean square slope of 0.015
 along each tangent axis, with no preferred direction. This preview value
 has no local measurements behind it. The graph records the assumption in
 `note`. An author can state a different value independently of `sea-index`.

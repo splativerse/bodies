@@ -68,3 +68,21 @@ place each member at a uniform initial mean anomaly and advance it under
 the parent star's gravity. The reported velocity differentiates that same
 ellipse. The model omits collisions, mutual gravity, resonances, spin and
 shape beyond a spherical diameter.
+
+### Viewing the distribution
+
+The graph schema exported by `looks --schema` records the requirements
+of `bodies.debris.sample`. Each quick or complete belt reply carries
+`debris`. With no epoch the orbital sample uses zero seconds. A
+nonempty `debris.refused` explains an unavailable distribution.
+
+`bodies.debris.orbit` additionally requires a canonical groundless
+camera and distant spheres with explicit focus scale. A renderer missing
+these capabilities leaves Spatial’s diagram available. On a compatible
+renderer, `go b2 orbit` in system 3 frames the largest member. Subtract
+its parent-relative position before changing scale. The 16 displayed
+representatives keep their physical diameters and relative distances.
+The camera follows the focus as time changes while its axes remain
+parallel to the parent frame. Reflectance is an illustrative mixture
+based on the ice fraction. No terrain, bulk opacity or collision is
+implied by the round proxies.

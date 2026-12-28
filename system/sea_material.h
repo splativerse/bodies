@@ -75,7 +75,7 @@ inline Value rmsSlope(Ask& a) {
     if (!state.is()) return Value::nothing(state.none);
     if (state.text != "solid") return Value::nothing("solid slope requires a solid sea");
     a.note(true, "Preview assumption of isotropic RMS slope per axis. No measured local roughness.");
-    return .06;
+    return .015;
 }
 
 inline void install(graph::Module& module) {

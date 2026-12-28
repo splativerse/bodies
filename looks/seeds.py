@@ -90,8 +90,8 @@ facets = "planet sea sea-full bare ice solid-facets"
 world = subprocess.check_output([system, "10", "--with", "climate"], timeout=10)
 sheet = scene(world, facets, "p13")
 diffuse = scene(world, facets.removesuffix(" solid-facets"), "p13")
-assert "(ice " in sheet["scene"] and "(solid-facets 1.309 0.06)" in sheet["scene"]
-assert sheet["scene"].replace(" (solid-facets 1.309 0.06)", "") == diffuse["scene"]
+assert "(ice " in sheet["scene"] and "(solid-facets 1.309 0.015)" in sheet["scene"]
+assert sheet["scene"].replace(" (solid-facets 1.309 0.015)", "") == diffuse["scene"]
 assert any("assumption" in s for s in sheet["said"])
 assert any("lacks solid-facets" in s for s in diffuse["said"])
 for absent in ("sea", "sea-full", "bare", "ice", "solid-facets"):

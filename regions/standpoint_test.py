@@ -77,7 +77,7 @@ assert ocean["standpoint"]["facts"]["sea-phase"]["value"] == "solid"
 assert ocean["standpoint"]["facts"]["sea-density"]["unit"] == "kg/m3"
 assert ocean["standpoint"]["facts"]["sea-tension"]["value"] is None
 slope = ocean["standpoint"]["facts"]["sea-rms-slope"]
-assert slope["value"] == .06 and "assumption" in slope["note"]
+assert slope["value"] == .015 and "assumption" in slope["note"]
 only, = ocean["classes"]
 assert only["phase"] == "solid" and only["letters"] == "sea" and only["words"] == "frozen sea" and only["share"] == 1
 assert "coasts" not in ocean["standpoint"]["layers"] and not ocean["coasts"]["fine"]

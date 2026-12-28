@@ -121,7 +121,7 @@ for name, expected, unit in (("sea-density", 917, "kg/m3"), ("sea-index", 1.309,
     assert "none" in result if expected is None else "Reference" in result["note"]
 
 slope = ice["p13"]["bodies.sea-rms-slope"]
-assert slope["value"] == .06 and slope["unit"] == "" and "assumption" in slope["note"]
+assert slope["value"] == .015 and slope["unit"] == "" and "assumption" in slope["note"]
 assert inspect("10", "p13.sea-rms-slope", "p13.sea=0.9")["value"] is None
 assert inspect("10", "p13.sea-rms-slope", "p13.sea-phase=liquid")["value"] is None
 assert inspect("10", "p13.sea-rms-slope", "p13.sea=0", "p13.sea-phase=solid")["none"] == "no sea"
