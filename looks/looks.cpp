@@ -516,6 +516,13 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto round = around(body, bodies);
     const auto star = find(bodies, round["parent"].toString());
     const bool fromSpace = floats || globe || family;
+    // An unresolved profile still has authority over the stock landscape.
+    // A local clearing on an old renderer cannot exclude distant stands.
+    const bool profiled = body.contains("biosphere-key") || body.contains("biosphere");
+    const auto occupancy = value(body, "biosphere").toString();
+    const bool excludePlants = profiled && occupancy != "established";
+    if (excludePlants && !(fromSpace ? wish.space : wish.bare))
+        return {{}, {}, {}, {}, {}, "This renderer cannot exclude preview vegetation for " + id + "."};
     auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), fromSpace);
     if (wish.snapshot) {
         const auto incident = sky::radiation(bodies,id,star,*wish.snapshot);
@@ -662,7 +669,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // establishes neither a water cycle nor suitability for vegetation.
     const bool waterCycle = value(body, "water") == "may be liquid" &&
         (!body.contains("sea-of") || value(body, "sea-of") == "water");
-    const bool coastalPlants = !continuous && ground == Ground::Sea && waterCycle;
+    const bool coastalPlants = !continuous && ground == Ground::Sea && waterCycle && !excludePlants;
     const auto plates = surface::plateSea(seaFraction(body), continuous);
     const int percent = plates.percent;
     // Ray's full-sea tangent frame is at the equator on the prime meridian.
@@ -763,7 +770,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
             text.prepend(QString("(material sea-medium (type liquid) (density %1) (tension %2) (ior %3))\n")
                 .arg(material->density, 0, 'g', 15).arg(material->tension, 0, 'g', 15).arg(material->index, 0, 'g', 15));
         }
-        text.replace(sea, "(sea " + share + (material ? " sea-medium)" : " water)") + (!snowy.hasMatch() ? medium : QString()));
+        // Older templates omit the snow form, our usual insertion point.
+        const auto fallback = excludePlants ? medium + bare : medium;
+        text.replace(sea, "(sea " + share + (material ? " sea-medium)" : " water)") + (!snowy.hasMatch() ? fallback : QString()));
         bareSurface = !coastalPlants && (wish.bare || radius.has_value());
         if (snowy.hasMatch()) {
             const auto file = table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile;
@@ -882,6 +891,12 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (states * 100 > mostSea + .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 95 %, the most there is.";
         else if (states >= 0 && states * 100 < leastSea - .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 3 %, the least there is.";
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
+    }
+    if (profiled) {
+        if (coastalPlants) said << "Life is established. Vegetation uses Ray's legacy preview until local placement is available.";
+        else if (occupancy == "sterile") said << "The biosphere profile marks this world sterile. Vegetation is disabled.";
+        else if (excludePlants) said << "Biosphere occupancy is unknown. Vegetation is disabled.";
+        else said << "Life is established. This surface has no vegetation preview.";
     }
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The background star field is illustrative.";
     // Surveyed anchors use the terrain that Ray actually draws. Local metres

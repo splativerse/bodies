@@ -182,10 +182,19 @@ for the Earth-sized projection stays attached to that projection.
 
 | The body | Ray's ground | Color, snow and sea |
 | --- | --- | --- |
-| Liquid water possible, positive sea coverage | Continents of plates | Plants, snow by the climate, open water |
+| Liquid water possible, positive sea coverage | Continents of plates | Optional preview plants, snow by the climate, open water |
 | A sea, but frozen | The same coasts | Bare rock, snow by the climate or everywhere, a sea of ice |
 | Ice, and no sea | Dry relief or fallback mountains | White all year, steep rock shows |
 | Only rock, or the water boils away | Dry relief or fallback mountains | Bare rock without snow |
+
+**Preview vegetation** follows the selected [biosphere profile](../system/README.md).
+If the body row carries `biosphere` or `biosphere-key`, only `established`
+permits Ray's stock coastal plants. The scene notes label this legacy
+preview until local placement uses the sampled community. Sterile,
+missing and unresolved occupancy suppress plants with the `bare` form.
+If the renderer cannot exclude vegetation, the adapter refuses the view.
+A space view with ground disabled is still available on capable renderers.
+Catalogues without either property retain their original preview.
 
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 

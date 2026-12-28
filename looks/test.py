@@ -207,6 +207,30 @@ with tempfile.TemporaryDirectory() as folder:
     assert "/planet/frame.inc" in resource("p4", "orbit", lean)
     assert "/planet/plants.inc" in resource("p4", "orbit", gravity)
 
+    # The presence of an occurrence profile changes the stock preview policy.
+    def profiled(properties, capabilities=lean, place="coast"):
+        catalog = [json.loads(line) for line in KEPT.splitlines() if line.strip()]
+        next(row for row in catalog if row.get("id") == "p12").update(properties)
+        return looks("--scenes", folder, "--ray-forms", capabilities, "--place", place,
+                     "p12", given="\n".join(map(json.dumps, catalog)))[0]
+
+    original = profiled({})
+    inhabited = profiled({"biosphere": {"value": "established"}})
+    assert original["scene"] == inhabited["scene"] and "(bare " not in original["scene"]
+    assert "legacy preview" in " ".join(inhabited["said"]) and "legacy preview" not in " ".join(original["said"])
+    sterile = {"biosphere": {"value": "sterile"}}
+    for properties in (sterile, {"biosphere-key": {"value": "42"}}, {"biosphere": {"value": None}},
+                       {"biosphere": {"value": "unknown"}}, {"biosphere": {"value": True}}):
+        result = profiled(properties)
+        assert "(bare " in result["scene"] and "/planet/bare.inc" in result["scene"]
+        assert result["ground"] == original["ground"] and result["files"] == original["files"]
+        assert ("sterile" if properties == sterile else "unknown") in " ".join(result["said"])
+    assert "exclude preview vegetation" in profiled(sterile, "planet sea")["refused"]
+    assert "(ground off)" in profiled(sterile, "planet ground\ndistant light\nfar-lights", "globe")["scene"]
+    stock = planet_dir / "continents.scene"
+    stock.write_text(stock.read_text().replace(' (snow "earth.snow")', ''))
+    assert "(bare " in profiled(sterile)["scene"]
+
 def incomplete(field):
     return "\n".join(json.dumps(dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row) for row in rows)
 
