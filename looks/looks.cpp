@@ -1,5 +1,6 @@
 #include "looks.h"
 #include "air.h"
+#include "attachments.h"
 #include "ground.h"
 #include "shares.h"
 #include "sky.h"
@@ -363,6 +364,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const places::Vec shore = wet ? sky::up({own.latitude * degree, own.longitude * degree}) * (planetRadius + own.height + 1.8) : sky::up({23.6675 * degree, -156.03979 * degree}) * (planetRadius + 2413.9);
     const auto here = spotOf(shore);
     const auto share = QString::number(percent / 100., 'g', 2);
+    const QString terrain = !wet ? "1" : percent == usualSea ? "1-plates" : "1-plates-sea" + share;
     const QString surface = wet ? "coast" : "surface";
     // The orbits tab says over which latitude the sun stands. The hour is chosen: a
     // low sun in the morning, or the night that has most to see.
@@ -403,7 +405,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         // From high above straight down, with north above as on a map.
         // Nobody knows where the sea lies there, so without a planet in the sky it is the sun that one looks at.
         const auto to = high ? sky::View{{-90 * degree, 0}, 21.8 * degree} : sky::byDay(drawn, there, sky::seen(now.sun, there).azimuth);
-        stand = Stand{!wet ? "1" : percent == usualSea ? "1-plates" : "1-plates-sea" + share, wish.at->latitude, wish.at->longitude, to.to.azimuth / degree, to.to.height / degree, high ? std::optional(orbitHeight) : std::nullopt};
+        stand = Stand{terrain, wish.at->latitude, wish.at->longitude, to.to.azimuth / degree, to.to.height / degree, high ? std::optional(orbitHeight) : std::nullopt};
         // Above all mountains, and never quite straight down, which a scene does not allow.
         text += viewpoint(frame, "there", sky::up(there) * (planetRadius + (high ? orbitHeight : 9000)), sky::toward({std::max(to.to.height, -89.9 * degree), to.to.azimuth}, there), to.half, "j") + "\n";
     }
@@ -463,6 +465,25 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
     }
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
+    // Surveyed anchors use the terrain that Ray actually draws. Local metres
+    // map to the east, up and south axes of the scene near its origin.
+    if (!wish.at && (wish.names || !wish.place.isEmpty())) {
+        for (const auto& node : attachments(star["seed"].toInteger(-1), terrain, id)) {
+            if ((!wish.names && wish.place != node.id) || places(text).contains(node.id) ||
+                node.id == "globe" || node.id == "moons" || node.id == "there") continue;
+            const sky::Spot at{node.latitude * degree, node.longitude * degree};
+            const auto origin = frame.inScene(sky::up(at) * (planetRadius + node.height));
+            if (places::length(origin) > 50000) continue; // fixed local scenery
+            if (!wish.names) {
+                text += "(let anchor-x " + plain(origin[0], 5) + ")\n(let anchor-y " + plain(origin[1], 5) +
+                        ")\n(let anchor-z " + plain(origin[2], 5) + ")\n(include \"" + node.path + "\")\n";
+                said[1] = node.id + " is anchored to " + id + ". " + sunHigh(at);
+            }
+            using places::operator+;
+            text += "(viewpoint " + node.id + " (at " + three(origin + node.eye, 5) + ") (target " +
+                    three(origin + node.target, 5) + ") (focal-length " + number(node.lens) + ") (key m))\n";
+        }
+    }
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
     return {text, table, lights, wet ? "coasts " + share : "mountains", said, {}, stand, true, sky::illumination(bodies,id,now), render.records};

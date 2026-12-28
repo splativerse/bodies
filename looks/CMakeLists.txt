@@ -1,4 +1,4 @@
-add_library(looks_of_bodies STATIC looks.cpp sky.cpp)
+add_library(looks_of_bodies STATIC looks.cpp sky.cpp crossing.cpp)
 target_include_directories(looks_of_bodies PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(looks_of_bodies PUBLIC cxx_std_20)
 target_link_libraries(looks_of_bodies PUBLIC Qt6::Core PRIVATE neighbors)

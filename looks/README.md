@@ -154,3 +154,45 @@ and east longitude λ has normal (cos φ sin λ, sin φ, cos φ cos λ).
 A negative dot product puts that point on the night side for this star.
 A second star can still light it. An empty array means no direction was
 available. This is a snapshot and excludes terrain, eclipse and cloud shadows.
+
+## Anchored places
+
+The launcher points `SPLATIVERSE_RESOURCES` at its trusted resource root.
+For each terrain, `looks` reads `placements/<star seed>/<Ray terrain>.jsonl`
+if present. These are geographic [scene nodes](../sample/README.md).
+The parent must match this body. A terrain-specific file prevents a floor
+surveyed for one set of mountains from appearing under another.
+
+`--quick` offers the matching names. With `--place NAME`, the adapter
+projects that scene's latitude, longitude and height onto the rendered
+body's reference sphere and resolves its asset in `assemblies/catalog.json`.
+The include receives `anchor-x`, `anchor-y` and `anchor-z` in metres.
+The camera's `eye` and `target` use offsets in the same east, up and south
+axes as the local geometry. The planet supplies gravity and daylight.
+Other visits omit the assembly so Ray can still move its drawing origin.
+
+This first adapter supports a single active assembly within 50 km of the
+scene origin. Its axes stay parallel to that frame. Survey the floor near
+the origin because curvature and slope can put ground through a distant
+flat floor. The graph sampler uses the generated body's radius. The
+rendered substitute uses Ray's radius and relief, so their world XYZ
+positions can differ.
+
+## A route to a catalogue neighbor
+
+`looks --crossing 190 s16-1` resolves a star from the same deterministic
+neighborhood used by the signposts. Unknown IDs fail. The revision 1
+response includes the catalogue, host, system seed, origin, units per
+parsec, distance, start and end poses, scene text and the contents of
+`passage.lights`. Store both files together. A pose supplies Cartesian
+position, forward, up and focal length in millimetres. Subtract the
+origin before converting back to parsecs. The rendering origin avoids
+the singularity of Ray's moving radial frame.
+
+For this visual approximation the nearest sources along the segment
+(up to 96 including the destination) have parallax. Enlarged lit discs
+stand in for stars. The remaining directions are fixed with a common
+night gain for visibility. Neither apparent radius nor scene intensity
+is a physical measurement. Travel ends at 98.8% of the distance to keep
+the observer outside the destination marker. A local view of a body in
+that system uses its own frame.

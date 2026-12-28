@@ -1,5 +1,6 @@
 """looks as a program: what it prints for some bodies, for all of them, and for what is wrong."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,8 +9,9 @@ from pathlib import Path
 LOOKS, SCENES, KEPT, PLATE = sys.argv[1], sys.argv[2], Path(sys.argv[3]).read_text(), sys.argv[4]
 
 
-def looks(*words, given=KEPT, code=0):
-    run = subprocess.run([LOOKS, *words], input=given, capture_output=True, text=True, timeout=60)
+def looks(*words, given=KEPT, code=0, resources=""):
+    env = dict(os.environ, SPLATIVERSE_RESOURCES=resources)
+    run = subprocess.run([LOOKS, *words], input=given, capture_output=True, text=True, timeout=60, env=env)
     assert run.returncode == code, (words, run.returncode, run.stderr)
     return [json.loads(line) for line in run.stdout.splitlines()] if not code else run.stderr
 
@@ -125,6 +127,35 @@ assert "--at" in looks("--scenes", SCENES, "--at", "95,3", "p12", code=1) and "-
 assert "Line 2" in looks("--scenes", SCENES, given='{"id":"a"}\n{"id":\n', code=1)
 assert "Cannot read" in looks("--scenes", "/nowhere", "p12")[0]["refused"]
 
+# One surveyed site can share its room with another. Only the chosen
+# instance pins the scene frame. A plain visit keeps the planet movable.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    assets = root / "assemblies"
+    assets.mkdir()
+    (assets / "room.inc").write_text("; test assembly\n")
+    (assets / "catalog.json").write_text(json.dumps({
+        "room": {"file": "room.inc", "eye": [-2, 1.8, 0], "target": [2, 1, 0], "focalLength": 20}
+    }))
+    sites = root / "placements" / "190"
+    sites.mkdir(parents=True)
+    place = dict(kind="scene", parent="p12", asset="room", latitude=30.42337962631,
+                 longitude=-21.49019635010, height=628.41295)
+    rows = [dict(place, id="room"), dict(place, id="upper", height=place["height"] + 4),
+            dict(place, id="missing", asset="../other"), dict(place, id="far", latitude=-20)]
+    (sites / "1-plates-sea0.11.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    quick, = looks(*CAN, "--quick", "p12", resources=folder)
+    assert set(quick["places"]) & {"room", "upper", "missing", "far"} == {"room", "upper"}
+    room, = looks(*CAN, "--place", "room", "p12", resources=folder)
+    upper, = looks(*CAN, "--place", "upper", "p12", resources=folder)
+    plain, = looks(*CAN, "--place", "coast", "p12", resources=folder)
+    assert "anchor-x" not in plain["scene"] and "room.inc" not in plain["scene"]
+    assert "upper" not in room["places"] and "room" not in upper["places"]
+    assert room["ground"] == upper["ground"] == plain["ground"]
+    assert "(let anchor-x -90.00000)" in room["scene"] and str(assets / "room.inc") in room["scene"]
+    assert "(viewpoint room (at -92.00000 630.21" in room["scene"]
+    assert "(viewpoint upper (at -92.00006 634.21" in upper["scene"]
+
 # A failed map changes only the representation. Projection and graph identity survive.
 maps_supported = spatial.replace("distant light", "distant picture rings light")
 with tempfile.TemporaryDirectory() as folder:
@@ -167,3 +198,16 @@ with tempfile.TemporaryDirectory() as folder:
 
 
 print("The program answers for each body that it was asked about.")
+
+# The same catalogue supplies both signposts and the crossing. Regeneration
+# must reproduce even the sky files or a saved pose cannot be reopened.
+import math
+trip, = looks("--crossing", "190", "s16-1")
+assert trip["host"] == "s16-1" and trip["systemSeed"] == "1128071985829132"
+assert trip["moving"] == trip["scene"].count("(distant ") == 96
+assert trip["scene"].count("(distant s16-1 ") == 1 and trip["lights"]
+assert trip["start"]["position"] == trip["origin"]
+assert math.isclose(math.dist(trip["origin"], trip["end"]["position"]),
+                    .988 * trip["distancePc"] * trip["unitsPerPc"])
+assert [trip] == looks("--crossing", "190", "s16-1")
+assert "Unknown" in looks("--crossing", "190", "missing", code=1)

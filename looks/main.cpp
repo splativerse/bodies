@@ -1,6 +1,7 @@
 // looks as a program: reads bodies as `system` prints them, and says for each one
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
+#include "crossing.h"
 #include "sky.h"
 #include "../system/stars.h"
 #include "../modules/surface/surface.h"
@@ -110,7 +111,7 @@ int main(int argc, char** argv) {
     options.setApplicationDescription("Reads the bodies of a system, one JSON object on a line, and prints for each body what Ray needs to show it.");
     options.addHelpOption();
     options.addPositionalArgument("body", "The bodies to look at, by their id. All of them if none is named.", "[body ...]");
-    options.addOptions({{"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
+    options.addOptions({{"crossing", "Build a neighborhood passage to the named star.", "seed"}, {"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
                         {"ray-forms", "Register the forms advertised by the selected Ray.", "forms"},
                         {"schema", "Show the system schema and registered rendering adapters, then exit."},
                         {"can", "What this Ray can draw, as a list with commas: sky (other bodies and stars), bare (ground of one color, and a frozen sea), air (a planet without air), toward (a sun along the axes of the planet).", "words"},
@@ -120,6 +121,16 @@ int main(int argc, char** argv) {
                         {"maps", "The folder for these maps.", "folder"}});
     options.process(app);
     const auto fail = [](const QString& why) { return std::fprintf(stderr, "%s\n", qPrintable(why)), 1; };
+    if (options.isSet("crossing")) {
+        bool ok = false;
+        const auto seed = options.value("crossing").toULongLong(&ok);
+        const auto ids = options.positionalArguments();
+        if (!ok || ids.size() != 1) return fail("Use --crossing SEED STAR.");
+        const auto view = looks::crossing(seed,ids.first());
+        if (view.isEmpty()) return fail("Unknown destination star.");
+        std::cout << line(view).constData();
+        return 0;
+    }
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
     if (options.isSet("ray-forms") || options.isSet("schema")) {
