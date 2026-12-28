@@ -26,7 +26,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 | [plate](plate/README.md) | A small picture of any body |
 | [modules](modules/README.md) | Optional rendering adapters, beginning with local surface gravity |
 | [looks](looks/README.md) | Adapter from a physical system to a Ray landscape scene |
-| [regions](regions/README.md) | Climates, coasts and snow of a body as lines, for whoever draws a globe or a map |
+| [regions](regions/README.md) | Standpoint profiles for every generated kind, with optional climate and relief maps |
 | [sample](sample/README.md) | Prototype for named scenes on bodies and local observations at one instant |
 
 ## What it needs

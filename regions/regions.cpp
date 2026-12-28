@@ -4,6 +4,7 @@
 #include "../climate/table.h"
 #include "../looks/ground.h"
 #include "lines.h"
+#include "standpoint.h"
 #include "../modules/surface/terrain.h"
 #include <optional>
 #include <QFile>
@@ -193,7 +194,8 @@ int run(int count, char** argument) {
 
     const auto kind = body["kind"].toString(), cls = climate::printedValue(body, "class").toString();
     const auto stands = looks::groundOf(body);
-    const bool solid = (kind == "planet" || kind == "moon") && cls != "giant" && cls != "hulled";
+    const bool solid = (kind == "planet" || kind == "moon") && cls != "giant" && cls != "hulled" &&
+                       climate::printedValue(body, "ground") != "no" && climate::printedValue(body, "air") != "hydrogen";
     const bool dry = stands == looks::Ground::Rock || stands == looks::Ground::Ice;
     std::optional<terrain::Source> generated;
     QJsonObject out{{"body", id}};
@@ -230,9 +232,14 @@ int run(int count, char** argument) {
     }
     out["classes"] = QJsonArray();
     for (const char* what : {"outlines", "coasts", "snow"}) out[what] = QJsonObject{{"coarse", QJsonArray()}, {"fine", QJsonArray()}};
-    const auto print = [&] { out["says"] = says, std::printf("%s\n", QJsonDocument(out).toJson(QJsonDocument::Compact).constData()); return 0; };
-    if (kind != "planet" && kind != "moon") return says << id + " is a " + kind + ". It has no ground.", print();
-    if (cls == "giant" || cls == "hulled") return says << id + " has no ground, only gas.", print();
+    const auto print = [&](bool climateKnown = false) {
+        out["standpoint"] = regions::standpoint(body, out, climateKnown);
+        if (says.isEmpty()) says << out["standpoint"].toObject()["summary"];
+        out["says"] = says;
+        std::printf("%s\n", QJsonDocument(out).toJson(QJsonDocument::Compact).constData());
+        return 0;
+    };
+    if (!solid) return print();
     const auto air = climate::printedValue(body, "air").toString();
     const auto pressure = climate::printedValue(body, "pressure");
     climate::Climate c;
@@ -313,7 +320,7 @@ int run(int count, char** argument) {
     }
     out["reasons"] = reasons;
     out["classes"] = classes;
-    return print();
+    return print(known);
 }
 } // namespace
 

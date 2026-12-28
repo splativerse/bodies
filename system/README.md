@@ -14,6 +14,29 @@ ctest --test-dir build -R system
 
 `--keep` marks the output as kept. `--at p4` prints one body, what it goes around, and all below it. `--with climate` adds the climate, and `--with places` where the bodies stand, see below. `--rules` prints the table of all properties, `--all` adds the candidates that found no room and the reason, and `--orbit` sorts the table from the star outward.
 
+## Standpoint
+
+The `bodies.standpoint` extension adds one optional property describing
+a body's reference for observation. Ask for it on one object, include it
+on every row, or search by profile.
+
+```sh
+build/bin/system 3 --inspect p4.standpoint
+build/bin/system 3 --with standpoint
+build/bin/system --find "standpoint=envelope" --seeds 3
+```
+
+A [single rule](standpoint.h) selects `ground`, `envelope`, `photosphere`
+or `annulus`. Each result carries a short explanation in `note`. A missing
+reference returns null with a reason in `none`. For planets and moons
+`--inspect` lists the ground and air properties behind the result.
+This rule draws no new values, requires no climate calculation and
+leaves the default rows and generation revision unchanged.
+
+[Regions](../regions/README.md#standpoint-profile) uses the same rule
+for resolved catalogues, including those made without `--with standpoint`.
+Pass `--with climate` to include modeled climate facts where available.
+
 ## The data
 
 One body stands on each line, as JSON: the star, then each planet from the inside out, each with its ring and moons behind it.
@@ -30,7 +53,7 @@ One body stands on each line, as JSON: the star, then each planet from the insid
 - **A stated `period`** gives the orbit, if that is not stated too.
 - **`null` with `none`** states that there is no such thing. A limit is something else, see below.
 - **What is missing** in a line does not apply to such a body. `null` alone means that nobody stated it.
-- **A note** stands beside a value where its relation was used outside of the range it holds for.
+- **A note** provides context for a derived value, including where a relation was used outside its range.
 - **A kept file** has `{"kept":"2026-12-25","generator":4}` as its first line, or `kept` and `generator` beside a title. Its bodies stay as they are, none comes and none goes. A drawn value counts as given and still says `drawn`, and what follows is worked out by the relations of today. So a system that somebody likes survives a new version of the generator, and one value can be stated while the rest stays. [kept-190.jsonl](kept-190.jsonl) is one, written by version 1. [kept-1797.jsonl](kept-1797.jsonl) is another, with a broad ring around `p16` and an ocean on `p4`. [kept-278.jsonl](kept-278.jsonl) has two belts, one between its planets and its giant, and a small world with a moon where water may be liquid.
 - **A line with `title` or `sources`** and no `id` is passed on as it came.
 

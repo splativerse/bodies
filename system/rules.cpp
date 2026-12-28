@@ -538,7 +538,7 @@ std::vector<Rule> rules() {
         {"gravity", "m/s2", any, "from mass and radius", [](Ask& a) { return G * a("mass") * earthMass / std::pow(a("radius") * earthRadius, 2); }},
         {"escape", "km/s", any, "the speed that leaves it for good, from mass and radius: how deep its gravity well is", [](Ask& a) {
             return std::sqrt(2 * G * a("mass") * earthMass / (a("radius") * earthRadius)) / 1000; }},
-        {"ground", "", world, "is there one to stand on: not below a hull of hydrogen", [](Ask& a) { return a("hydrogen") > 0 ? "no" : "yes"; }},
+        {"ground", "", world, "is there one to stand on: not below a hull of hydrogen", [](Ask& a) { return physics::groundFor(a("hydrogen")); }},
         {"period", "day", world, "from orbit and both masses (Kepler)", [](Ask& a) { return periodOf(a("orbit"), a.up("mass") + a("mass")); }},
         {"hill", "au", Planet, "how far its own gravity rules (Hill)", [](Ask& a) { return hillRadius(a("orbit"), a("eccentricity"), a("mass"), a.root("mass")); }},
         {"light", "earth", Planet, "from the star's light and the distance, the mean of a year. The Earth gets 1", [](Ask& a) {

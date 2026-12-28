@@ -1,4 +1,4 @@
-# The climates of a body as lines
+# Standpoint profiles and maps
 
 `regions` says where the climates of a planet or moon meet, where its coasts are, and where the snow that lasts begins: as lines of longitude and latitude, for whoever draws a globe or a map. It needs no graphics card and takes about .15 s for a body.
 
@@ -22,6 +22,45 @@ It reads the bodies as [system](../system/README.md) prints them with their clim
 `outlines`, `coasts` and `snow` each have a `coarse` and a `fine` set of lines. A line has the class on its `left` and on its `right` as one goes along it with north above, `closed`, and `points` as pairs of degrees east and north. Every border is there once. Lines end where three classes meet and at the date line, and the last point of a closed line is its first. Two points are at most 5 degrees apart, so a globe may join them by straight lines.
 
 To fill a region, note that a line around a pole is not closed: it runs from one side of the map to the other. `poles` says what lies beyond it.
+
+## Standpoint profile
+
+Every `regions BODY` reply includes `standpoint`, even when there are
+no map boundaries. It uses the [system profile](../system/README.md#standpoint)
+and preserves the top-level climate and optional relief maps. Inspect
+the provider's summary, facts and limitations together.
+
+```sh
+build/bin/system 3 --with climate | build/bin/regions p4 | jq .standpoint
+```
+
+| `profile` | Reference | Examples of available facts |
+| --- | --- | --- |
+| `ground` | Planetary or lunar ground, including seabeds | Gravity, pressure, gas fractions, possible liquids, sea coverage, subsurface heat |
+| `envelope` | Hydrogen envelope with no accessible ground | Reference radius, gravity, rotation, irradiation, equilibrium temperature |
+| `photosphere` | Stellar emitting surface | Temperature, luminosity, radius, mass, age |
+| `annulus` | Ring or belt as an aggregate | Inner and outer radii, mass, bulk ice fraction, largest particle size |
+
+`summary` describes the reference in one line. Insufficient or inconsistent
+facts can yield a null profile. A missing target in empty space requires
+no body query. `surface` reports whether the model supplies continuous
+ground (`present`, `absent` or `unknown`). It makes no promise about
+landing at a specific site. `atmosphere` reports retention separately
+(`retained`, `lost`, `frozen`, `hydrogen`, `unknown` or `not-applicable`).
+
+`facts` preserves the generator's values, units, origins and null reasons.
+Omitted rows remain omitted. For instance, `sea.value = 0` is a dry
+result. A null sea fraction can mean the methane inventory is unknown.
+A giant has no pressure at a ground surface, even though it has air.
+`balance` describes radiative equilibrium. `sea-of` describes a possible
+condensate. Local phase, abundance and temperature require separate
+measurements. `buried-water` concerns a possible subsurface reservoir.
+
+`layers` lists available outputs from this request, including `terrain`,
+`relief`, `climate`, `coasts` or `snow`. `limitations` identifies missing
+models and unexpected units. This version has no vertical model for gas
+giants or spatial model for stars. The separate point and binary map
+commands keep their existing formats.
 
 ## Dry terrain
 

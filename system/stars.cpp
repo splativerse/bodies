@@ -1,6 +1,7 @@
 // What a star system brings along beside its rules: kinds, units, columns, and
 // what may contradict itself.
 #include "stars.h"
+#include "standpoint.h"
 #include "geology.h"
 #include "../climate/rows.h"
 #include <cmath>
@@ -45,6 +46,26 @@ void check(Graph& g, Entry& b, std::vector<std::string>& out) {
 // A column of one property. Kinds that do not have it leave it empty.
 Column plain(const char* name, const char* unit, double times = 1, bool left = false) { return {name, unit, left, [=](Graph& g, Entry& b) { return cell(g, b, name, times); }}; }
 
+void installStandpoint(Module& module) {
+    using R = Requirement;
+    module.extend("bodies.standpoint", {{R::Node, "star"}, {R::Node, "ring"}, {R::Node, "belt"},
+        {R::Property, "planet", "ground"}, {R::Property, "planet", "air"},
+        {R::Property, "moon", "ground"}, {R::Property, "moon", "air"}}, [](Module& m) {
+        std::map<Kinds, std::string> names;
+        for (const auto& kind : m.kinds) names.emplace(kind.bit, kind.name);
+        m.rules.push_back({"standpoint", "", Star | Planet | Moon | Ring | Belt,
+            "Reference for observation, from kind, exposed ground and atmospheric retention",
+            [names](Ask& a) -> Value {
+                const bool world = a.kind() & (Planet | Moon);
+                const auto profile = standpoint::describe(names.at(a.kind()), world ? a.value("ground").text : "",
+                                                          world ? a.value("air").text : "");
+                if (!profile.name) return Value::nothing(profile.summary);
+                a.note(true, profile.summary);
+                return profile.name;
+            }, {}, "standpoint"});
+    });
+}
+
 Module make() {
     Module m;
     m.program = "system";
@@ -83,6 +104,7 @@ Module make() {
     m.nothing = {"no", "none", "lost"}, m.tells = {"class", "mass", "light"};
     addClimate(m, Planet | Moon);
     geology::install(m);
+    installStandpoint(m);
     m.example = "p3.mass=2", m.examples = "p3.mass=2, \"p1.mass=1 jupiter\", p2.room=none";
     return m;
 }
