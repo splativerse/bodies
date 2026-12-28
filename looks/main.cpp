@@ -185,6 +185,12 @@ int main(int argc, char** argv) {
                 if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true)) places << "moons";
             }
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
+            if (made.home) {
+                QJsonObject notes;
+                for (const auto& place : places)
+                    if (place != "globe" && place != "moons") notes[place] = "substitute terrain";
+                out["placeNotes"] = notes;
+            }
             out["illumination"] = made.illumination;
             if (!wish.names) {
                 if (!made.render.isEmpty()) out["render"] = made.render;

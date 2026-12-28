@@ -1,5 +1,6 @@
 #pragma once
 #include "space.h"
+#include "galaxy.h"
 #include <array>
 #include <iomanip>
 #include <iostream>
@@ -124,6 +125,42 @@ inline void node(std::ostream& out, Graph& g, Entry& e) {
     out << '}';
 }
 
+// A focus-only density sample. Its components can refer to real children,
+// but the tracers themselves never enter the graph or the nearest index.
+inline void density(std::ostream& out, Graph& g, Entry& focus) {
+    if (g.module.kind(focus.kind).name != "galaxy") return;
+    const double radius = span(g,focus)/2;
+    if (!(radius > 0)) return;
+    std::vector<galaxy::Anchor> arms;
+    std::string core;
+    size_t visible = 0;
+    for (const auto& child : g.children(focus)) {
+        if (!g.there(*child)) continue;
+        if (++visible > 128) break;
+        if (!g.module.rule(child->kind,"component")) continue;
+        const auto role = g.get(*child,"component").text;
+        if (role == "core") core = child->id;
+        if (role != "arm") continue;
+        if (const auto d = offset(g,*child)) {
+            galaxy::Point p{metres((*d)[0]),metres((*d)[1]),metres((*d)[2])};
+            if (std::hypot(p[0],p[1]) > 0 && std::hypot(p[0],p[1],p[2]) <= radius)
+                arms.push_back({child->id,p});
+        }
+    }
+    const auto sample = galaxy::sample(g.seed,focus.id,g.get(focus,"morphology").text,radius,arms,core,2048);
+    if (sample.points.empty()) return;
+    out << R"(,"density":{"model":"galaxy/v1","unit":"m","frame":)" << stringOf(focus.id)
+        << R"(,"sampleMedianRadius":)" << sample.medianRadius << R"(,"components":[)";
+    for (size_t i=0; i<sample.components.size(); ++i)
+        out << (i ? "," : "") << stringOf(sample.components[i]);
+    out << R"(],"points":[)" << std::setprecision(6);
+    for (size_t i=0; i<sample.points.size(); ++i) {
+        const auto& t = sample.points[i];
+        out << (i ? ",[" : "[") << t.at[0] << ',' << t.at[1] << ',' << t.at[2] << ',' << t.component << ']';
+    }
+    out << "]}" << std::setprecision(17);
+}
+
 inline int browse(const Module& m, int argc, char** argv) {
     const bool near = std::string(argv[0]) == "--near";
     if (argc != (near ? 5 : 2)) throw std::invalid_argument("use --browse ID or --near KIND X Y Z");
@@ -159,6 +196,7 @@ inline int browse(const Module& m, int argc, char** argv) {
         out << "]," << stringOf(key + "Count") << ':' << count;
     };
     list(focus, "children", nullptr);
+    density(out,g,focus);
     if (focus.parent) list(*focus.parent, "siblings", &focus);
     std::cout << out.str() << "}\n";
     return 0;

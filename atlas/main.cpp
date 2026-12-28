@@ -1,5 +1,5 @@
 // A composition of named frames. The physical system generator has its own
-// vocabulary, root and saved worlds. No generation or orbit solver runs here.
+// vocabulary, root and saved worlds. Browse can sample density without creating stars or solving orbits.
 #include "scene/scene.h"
 #include "space.h"
 #include "history.h"

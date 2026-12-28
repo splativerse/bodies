@@ -73,6 +73,18 @@ assert observe(0, "age", world=example.replace('"began":0.2', '"began":0.2,"ende
 galaxy = run("--browse", "spiral")
 assert galaxy["path"] == path[:5] and len(galaxy["spans"]) == 5
 assert galaxy["focus"]["morphology"] == "barred spiral" and galaxy["focus"]["ageGyr"] == 13.6
+# The same frame is sampled identically for explicit and nearest visits.
+field = galaxy["density"]
+assert field == run("--near", "galaxy", "0", "0", "0")["density"]
+assert field["frame"] == "spiral" and field["unit"] == "m" and len(field["points"]) == 2048
+assert field["components"] == ["", "core", "arm-a", "arm-b"]
+assert {p[3] for p in field["points"]} == set(range(4))
+assert all(x*x + y*y + z*z <= (5.0001e20)**2 for x,y,z,_ in field["points"])
+assert run("--browse","spiral",data='{"id":"world","kind":"frame","seed":42}\n'+example)["density"] != field
+assert "density" not in run("--browse","spiral",data=example.replace("barred spiral","unclassified"))
+assert "density" not in run("--browse","group")
+diffuse = run("--browse","veil")["density"]
+assert all(p[3] == 0 for p in diffuse["points"])
 assert galaxy["spans"][0] == 2**90 and galaxy["spans"][-1] == 1e21
 assert [e["id"] for e in galaxy["siblings"]] == ["veil"]
 assert [e["id"] for e in galaxy["children"] if e.get("component") == "arm"] == ["arm-a", "arm-b"]

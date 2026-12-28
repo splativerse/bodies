@@ -53,3 +53,48 @@ build/bin/atlas --inspect spiral.morphology < atlas/example.jsonl
 The galaxies module registers morphology and optional regions with a component role. Space supplies a viewing width (`span`) and local offsets in metres (`dx`, `dy`, `dz`, or the existing scene coordinates). These are illustrative placements in the example. A frame can contain a moon, so its width can exceed the body's diameter. The atlas evaluates properties through the selected graph modules, including age and phase when history is present.
 
 A browse result gives the placement path, the corresponding widths in the same order, the focus and up to 128 children and 128 siblings with full counts. Offsets use each item's parent frame. A missing offset means the placement is unknown. Nearest accepts a kind or `any` and three universal axes in the same format as `--delta`. It scans this finite graph, skips incomplete placements and minimizes distance to the spherical viewing extent, then width and identifier. A placed item without a width is a point. This is a reference implementation for small authored worlds.
+
+## Sampling a galaxy
+
+Browse `spiral` and `veil` in the example. The galaxies provider sends
+one bounded 3D sample to both Navigator views. The graph still owns the
+core and arm identities. Choosing an arm in the sample selects that region.
+A smooth background point has no address.
+
+```mermaid
+flowchart LR
+    G[Galaxy and component offsets] --> S[Sample local density]
+    K[Seed, model version and index] --> S
+    S --> B[Browse result]
+    B --> D[System projection]
+    B --> P[Spatial projection]
+    D --> R[Pick an existing region]
+    P --> R
+```
+
+The optional `density` field identifies the model, unit and focus frame.
+Each row of `points` contains x, y and z in metres followed by an index
+into `components`. An empty component name means unassigned. The sample
+contains 2,048 points within half the frame width. `sampleMedianRadius`
+is the upper middle radial distance of those points. It measures the
+concentration of this sample. It carries no luminosity or stellar count.
+
+[The sampler](galaxy.h) draws each point independently from the reality
+seed, galaxy ID, model revision and index. An increased budget can keep
+the existing prefix. `galaxy/v1` uses the following illustrative models.
+
+- **Barred spiral** combines a central bulge, a bar, an exponential disc
+  and logarithmic arms with a 20-degree pitch. Each measured arm anchors
+  its angular phase and height. The bar follows the first arm by ID.
+  Missing arm directions or an unknown width suppress the sample.
+- **Diffuse** draws an oblate Gaussian clipped to the same bounding
+  sphere. Unrecognized morphologies keep the ordinary child diagram.
+
+[Galaxia](https://arxiv.org/pdf/1101.3561) describes sampling component
+densities to generate a stellar survey. [SKIRT's spiral example](https://skirt.ugent.be/root/_tutorial_grids_tree_voro.html)
+models arm structure on a disc and treats dust separately.
+[Gaia Sky](https://gaia.ari.uni-heidelberg.de/gaiasky/docs/3.7.3/Procedural-galaxies.html)
+illustrates independent particle populations. The proportions, widths and
+pitch here are design choices for browsing. To render this in Ray we
+still need persistent stellar populations, spectra and dust, and a way to
+preserve flux when distant sources are combined.
