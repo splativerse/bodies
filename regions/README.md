@@ -23,7 +23,58 @@ It reads the bodies as [system](../system/README.md) prints them with their clim
 
 To fill a region, note that a line around a pole is not closed: it runs from one side of the map to the other. `poles` says what lies beyond it.
 
-## What stands in for what
+## Opt in to dry terrain
+
+For a rocky or icy body with a known zero sea fraction, use the following
+commands from the Bodies checkout. Supply the same resolved system to each.
+
+```sh
+build/bin/system - --with climate < system/kept-190.jsonl > /tmp/terrain-system.jsonl
+build/bin/regions p8 --terrain < /tmp/terrain-system.jsonl
+build/bin/regions p8 --terrain-at 3.25 -100.75 < /tmp/terrain-system.jsonl
+build/bin/regions p8 --terrain-map < /tmp/terrain-system.jsonl > /tmp/p8.map
+```
+
+* `--terrain` computes the standpoint with estimated elevations at cell
+  centers. A missing climate yields `land` and a reason. The climate table
+  clamps elevations outside its range to the nearest modeled height.
+* `--terrain-at LAT LON` evaluates one point directly. Angles are degrees
+  north and east in the body frame, with north along +Y and longitude zero
+  along +Z. `heightM` is signed elevation relative to the reference sphere.
+  Negative values represent basins even on an airless body.
+* `--terrain-map` streams Ray's `ray-map 1` format. The single `height`
+  field contains 720 × 360 little-endian float32 values in metres, one row
+  at a time. The southwest corner is (180° W, 90° S). Centers begin at
+  (179.75° W, 89.75° S), moving east then north in 0.5° steps. At cell
+  centers the map and the point query agree exactly. Between centers Ray
+  interpolates the grid and can add local detail.
+
+Both JSON replies carry `terrain.id`. The same identifier appears after
+`note terrain` in the map. It includes the model revision, host seed, body
+ID, age, effective material and air retention, gravity and radius. Cache
+a map by this ID **and** its grid and format. A new terrain algorithm or
+parameter convention requires a new model revision. The field is static
+at the supplied host age. Changing the camera or the albedo leaves it alone.
+
+The [shared model](../modules/surface/relief.h) supplies seeded noise,
+craters and ice relief to [plate](../plate/README.md) and to these queries.
+The portrait exaggerates slopes. For the metric estimate, a load of
+`density × gravity × height` limits relief to the lesser of 2% of radius
+and `strength / (density × gravity)`. The assumed strength and density are
+150 MPa and 3300 kg/m³ for rock, 15 MPa and 920 kg/m³ for ice. The model
+multiplies this limit by `tanh(relief / 0.05)`, preserving the order of
+rims and floors. This is an approximate relief scale for comparison. It
+does not model crustal thickness, relaxation over time or local collisions.
+
+The input must identify a host star with a nonnegative signed 64-bit
+integer seed and age in Gyr, a planet or moon with class `rock` or
+`ice and rock`, radius in Earth radii, gravity in m/s², balance temperature
+in K, ice fraction, air retention and zero sea fraction. Missing values,
+wrong units and unsupported surfaces give a diagnostic and nonzero exit.
+Only one of these modes or `--heights` can be used at once. The default
+standpoint and Ray scene still use the existing terrain described below.
+
+## Default terrain and climate
 
 - **Heights and coasts** come from saved samples of Ray's seed 1 terrain. The current landscape adapter and the map choose the ground and sea fraction with [ground.h](../looks/ground.h). The map uses the nearest available percentage from 0, 5, 10, 20, 30, 40, 50, 60, 71, 80, 90 and 95. When the fractions differ, `says` gives both and the mapped coast may differ from the rendered one. A body without a sea uses terrain without plates. Each grid, such as [ground-71.heights](ground-71.heights), records the source Ray revision and stores heights in whole metres at half-degree intervals. Use `--heights FILE` to supply another grid.
 - **The climate** is that of the body, by latitude and height, from [climate](../climate/README.md).

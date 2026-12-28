@@ -6,6 +6,7 @@
 // What a look rests on stands beside it: a known formula, or plain odds. Odds
 // are a function of the star's seed, the body's name and a word, so a body
 // always looks the same and nothing is set by hand for one of them.
+#include "../modules/surface/relief.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,12 +19,16 @@
 #include <string>
 #include <vector>
 
-using V = std::array<double, 3>;
-static V operator+(V a, const V& b) { for (int k = 0; k < 3; ++k) a[k] += b[k]; return a; }
+using surface::relief::V;
+using surface::relief::operator+;
+using surface::relief::operator*;
+using surface::relief::dot;
+using surface::relief::stir;
+using surface::relief::Odds;
+using surface::relief::noise;
+using surface::relief::rough;
 static V operator-(V a, const V& b) { for (int k = 0; k < 3; ++k) a[k] -= b[k]; return a; }
 static V operator*(V a, const V& b) { for (int k = 0; k < 3; ++k) a[k] *= b[k]; return a; }
-static V operator*(V a, double s) { for (double& x : a) x *= s; return a; }
-static double dot(const V& a, const V& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static V unit(const V& a) { return a * (1 / std::sqrt(dot(a, a))); }
 static V mix(const V& a, const V& b, double t) { return a * (1 - t) + b * t; }
 static double ramp(double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0., 1.); return t * t * (3 - 2 * t); }
@@ -96,38 +101,6 @@ static Body read(const std::string& line) {
     return body;
 }
 
-// ---- Odds and noise
-static uint64_t stir(uint64_t x) { x += 0x9e3779b97f4a7c15; x = (x ^ x >> 30) * 0xbf58476d1ce4e5b9; x = (x ^ x >> 27) * 0x94d049bb133111eb; return x ^ x >> 31; }
-struct Odds {
-    uint64_t seed;
-    double operator()(const std::string& what, int which = 0) const { // from 0 to 1
-        uint64_t h = seed;
-        for (const char c : what) h = stir(h ^ uint8_t(c));
-        return double(stir(h ^ uint64_t(which) * 0x9e37) >> 11) / 9007199254740992.;
-    }
-    V way(const std::string& what, int which) const { // evenly over the ball
-        const double z = 2 * (*this)(what + ".z", which) - 1, a = 2 * M_PI * (*this)(what + ".a", which), r = std::sqrt(1 - z * z);
-        return {r * std::cos(a), z, r * std::sin(a)};
-    }
-};
-static double noise(const V& p, uint64_t seed) {
-    const int64_t i[3] = {int64_t(std::floor(p[0])), int64_t(std::floor(p[1])), int64_t(std::floor(p[2]))};
-    double f[3], sum = 0;
-    for (int k = 0; k < 3; ++k) { const double t = p[k] - double(i[k]); f[k] = t * t * (3 - 2 * t); }
-    for (int c = 0; c < 8; ++c) {
-        uint64_t h = seed;
-        double w = 1;
-        for (int k = 0; k < 3; ++k) h = (h ^ uint64_t(i[k] + (c >> k & 1))) * 0x9e3779b97f4a7c15, h ^= h >> 29, w *= c >> k & 1 ? f[k] : 1 - f[k];
-        sum += w * double(h * 0xbf58476d1ce4e5b9 >> 11) / 4503599627370496.;
-    }
-    return sum - 1; // from -1 to 1
-}
-static double rough(V p, int octaves, uint64_t seed) {
-    double sum = 0, part = .5;
-    for (int k = 0; k < octaves; ++k, part *= .5, p = p * 2.03) sum += part * noise(p, seed + k);
-    return sum;
-}
-
 // ---- Light
 static V fromHex(const std::string& s) {
     unsigned c = 0xffffff;
@@ -155,7 +128,6 @@ static double yearly(double height, double tilt) {
 // stands for all, as on Earth.
 constexpr double fromAir = 33;
 
-struct Crater { V at; double wide, deep, bright; };
 struct Look {
     const Body& body;
     Odds odds;
@@ -170,7 +142,7 @@ struct Look {
     std::vector<double> warm;
     double white = 0, cloud = 0, freezes = 271, thins = 9, haze = 0, meters = 1, lapse = 0;
     bool known = false, loose = false; // loose: its years do not repeat
-    std::vector<Crater> craters;
+    surface::relief::Shape shape;
     std::vector<V> cracks; // the axes of the great circles that they follow
     V pale{}, dark{};
 
@@ -180,7 +152,7 @@ struct Look {
         // Ice is light and rises. A few parts in a hundred cover a cold body of
         // rock, as on Europa.
         const double ice = b.number("ice", 0);
-        icy = made != "rock" || (ice > .02 && warmth < 170);
+        icy = surface::relief::icySurface(made, ice, warmth);
         // Flattened by its turning: Radau and Darwin, with the share of the
         // moment of inertia of Jupiter for hulls of gas and of Earth for the rest.
         const double radius = b.number("radius", 1) * 6.371e6, turn = 2 * M_PI / (3600 * std::max(1., b.number("day", 1e6))), pull = turn * turn * radius / std::max(.01, b.number("gravity", 9.8));
@@ -262,14 +234,7 @@ struct Look {
             const double clean = std::clamp(1.3 * (made == "rock" ? .5 : body.number("ice", .4)) + .35 * (mine - .5), .1, 1.);
             pale = mix(V{.36, .33, .30}, V{.74, .76, .78}, clean), dark = mix(pale * .5, V{.42, .24, .15}, warmth < 70 ? .6 * odds("red") : .12);
         }
-        // Craters: as many as the age has left. Air and a young surface wipe them away.
-        const double worn = air ? .12 : 1, fresh = !icy ? 1 : .25 + .75 * odds("old ice");
-        const int count = int(260 * std::clamp(age / 4.5, .1, 2.) * worn * fresh);
-        for (int k = 0; k < count; ++k) {
-            // The number above a size falls with its square.
-            const double wide = std::min(.33, .022 / std::sqrt(std::max(1e-4, odds("crater", k))));
-            craters.push_back({odds.way("crater", k), wide, wide > .12 ? .14 : .27, odds("rays", k) < .035 && wide < .1 ? .5 : 0});
-        }
+        shape = surface::relief::Shape(odds, air, icy, age);
         if (icy && !air) for (int k = 0; k < int(3 + 16 * odds("cracks") * (body.word("kind") == "moon" ? 1 : .5)); ++k) cracks.push_back(odds.way("crack", k));
         // What water does on the ground the data may say, by the light alone. A
         // climate knows more, so it goes before the word `frozen`. If not, the light and
@@ -278,7 +243,7 @@ struct Look {
         if (state.empty() && warmth + fromAir > 373) state = "boils away";
         std::vector<double> heights;
         if (air && !veiled) {
-            for (int k = 0; k < 3000; ++k) heights.push_back(land(odds.way("sound", k)));
+            for (int k = 0; k < 3000; ++k) heights.push_back(shape.land(odds.way("sound", k)));
             std::sort(heights.begin(), heights.end());
             // From the lowest to the highest ground of the ball there are about 12 km.
             meters = 12000 / std::max(.1, heights.back() - heights.front());
@@ -302,7 +267,7 @@ struct Look {
             std::sort(all.begin(), all.end());
             return share <= 0 ? all.front() - 1 : share >= 1 ? all.back() + 1 : all[size_t(share * 2999)];
         };
-        if (known) freezes = limit(white, [&](const V& p) { return cold(p, land(p)); });
+        if (known) freezes = limit(white, [&](const V& p) { return cold(p, shape.land(p)); });
         if (cloud > 0) thins = -limit(cloud, [&](const V& p) { return -sky(p); });
     }
     // How warm a place is for ice: lower on heights, and water freezes later.
@@ -318,31 +283,9 @@ struct Look {
     }
     double clouded(const V& p) const { return cloud > 0 ? .95 * ramp(thins - .10, thins + .14, sky(p)) : 0; }
 
-    double land(const V& p) const {
-        const V bend{noise(p * 1.7, grain + 90), noise(p * 1.7, grain + 91), noise(p * 1.7, grain + 92)};
-        return rough(p * 1.6 + bend * .2, 6, grain); // more would fold the ground over itself
-    }
-
-    // How deep a place lies in craters, below 0, or how high on their edges.
-    double cratered(const V& p) const {
-        double h = 0;
-        for (const auto& c : craters) {
-            const double near = dot(p, c.at);
-            if (near < 1 - 1.3 * c.wide * c.wide) continue;
-            const double r = std::sqrt(std::max(0., 2 - 2 * near)) / c.wide;
-            h += c.deep * c.wide * (r < 1 ? 1.6 * (r * r - 1) + .35 : .35 * std::exp(-9 * (r - 1) * (r - 1) - 3 * (r - 1)));
-        }
-        return h;
-    }
     // The portrait and the exported map use the same illustrative relief.
     static constexpr double reliefGain = 2.2;
-    double height(const V& p) const {
-        // Keep the broad relief of ice subdued even where air can stay.
-        // Impact rims and floors have their own independent scale.
-        const double base = air ? (icy ? .035 : .10) * std::max(land(p), level)
-                                : icy ? .035 * rough(p * 3, 6, grain + 20) : .05 * rough(p * 2.2, 6, grain + 20);
-        return cratered(p) + base;
-    }
+    double height(const V& p) const { return shape.height(p, level); }
 
     // What a place sends back of the light. The axis of the ball is its y.
     V color(const V& p, double toStar, double& smooth) const {
@@ -373,7 +316,7 @@ struct Look {
     V ground(const V& p, double toStar, double& smooth) const {
         const double patch = .5 + 1.1 * rough(p * 1.8, 5, grain + 40);
         V c = mix(dark, pale, std::clamp(.25 + .75 * patch + .5 * rough(p * 9, 3, grain + 41), 0., 1.));
-        for (const auto& k : craters) {
+        for (const auto& k : shape.craters) {
             if (k.bright == 0) continue;
             const double r = std::sqrt(std::max(0., 2 - 2 * dot(p, k.at))) / k.wide;
             if (r < 7 && r > 1e-6) c = mix(c, pale * 1.5, k.bright * std::clamp(1.1 - r / 6 + (r > 1.2 ? 1.3 * noise(unit(p - k.at) * 5, grain + 60) - .2 : 0), 0., 1.));
@@ -395,9 +338,9 @@ struct Look {
         const double sunny = std::pow(std::max(.02, yearly(p[1], tilt)), .25);
         const V ice{.72, .75, .78};
         // Frost of the air itself, where the climate has it or the year is darkest.
-        if (icy) return mix(c, ice * 1.1, .75 * (known ? 1 - ramp(269.5, 272.5, 271 + cold(p, land(p)) - freezes) : 1 - ramp(.94, 1.02, sunny + .08 * rough(p * 3, 4, grain + 51))));
+        if (icy) return mix(c, ice * 1.1, .75 * (known ? 1 - ramp(269.5, 272.5, 271 + cold(p, shape.land(p)) - freezes) : 1 - ramp(.94, 1.02, sunny + .08 * rough(p * 3, 4, grain + 51))));
         // Without a climate in the data: air carries warmth to the poles.
-        const double rock = land(p), here = known ? 271 + cold(p, rock) - freezes : (warmth + fromAir) * (1 + .6 * (sunny - 1)) + 9 * rough(p * 4, 4, grain + 50);
+        const double rock = shape.land(p), here = known ? 271 + cold(p, rock) - freezes : (warmth + fromAir) * (1 + .6 * (sunny - 1)) + 9 * rough(p * 4, 4, grain + 50);
         if (rock < level) {
             smooth = 1;
             const double shelf = ramp(.12, 0, level - rock); // paler where the ground is near
@@ -527,9 +470,7 @@ static std::string picture(const std::vector<unsigned char>& pixels, int size, i
 
 // The seed of all odds of a body.
 static uint64_t seedOf(const Body& star, const Body& body) {
-    uint64_t seed = stir(uint64_t(star.number("seed", 0)));
-    for (const char c : body.word("id")) seed = stir(seed ^ uint8_t(c));
-    return seed;
+    return surface::relief::bodySeed(std::strtoull(star.word("seed").c_str(), nullptr, 10), body.word("id"));
 }
 static unsigned char byteOf(double share) { return (unsigned char)std::lround(255 * std::pow(std::clamp(share, 0., 1.), 1 / 2.2)); }
 
@@ -573,7 +514,7 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
     std::vector<V> seen(size_t(wide) * size_t(high));
     // In a packed map alpha is a linear scalar. Leave rings, gas and wet
     // material boundaries on their existing paths until they supply slopes.
-    const bool relief = surface && !look.craters.empty() && (look.icy || !look.air) && !look.veiled;
+    const bool relief = surface && !look.shape.craters.empty() && (look.icy || !look.air) && !look.veiled;
     std::vector<float> heights;
     if (relief) heights.reserve(seen.size());
     V sum{};
@@ -587,7 +528,7 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
             // A moon turns away from the star and back, and gets the mean of that.
             V c = look.color(p, body.word("kind") == "moon" ? .25 : p[2], smooth);
             if (relief) heights.push_back(float(look.height(p)));
-            else if (look.bands == 0) c = c * std::clamp(1 + 9 * (1 - smooth) * look.cratered(p), .55, 1.35);
+            else if (look.bands == 0) c = c * std::clamp(1 + 9 * (1 - smooth) * look.shape.cratered(p), .55, 1.35);
             if (look.air) c = mix(mix(c, V{.80, .81, .83}, look.clouded(p)), V{.60, .37, .13}, .93 * look.haze);
             seen[size_t(y) * size_t(wide) + size_t(x)] = c, sum = sum + c * around, weight += around;
         }

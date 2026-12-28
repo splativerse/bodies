@@ -18,6 +18,11 @@ units of the body's radius. These are illustrative slopes. They cannot
 supply physical altitude or collision data. Use `--map` for ordinary
 display. Ring strips retain their opacity in both modes.
 
+For estimated metre elevations on dry worlds, use the
+[regions terrain queries](../regions/README.md#opt-in-to-dry-terrain).
+They evaluate the same crater and roughness functions directly, before
+the portrait applies shading or quantizes its height channel.
+
 Without a name it draws the last body it reads. The background is transparent. The ball fills 92 % of the width at its equator, whatever its true size. The tilt leans to the right, and the light comes from the upper left.
 
 `ctest --test-dir build -R plate` checks that the same data gives the same picture, and that kinds of bodies differ as they should.
