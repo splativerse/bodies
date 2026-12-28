@@ -280,6 +280,14 @@ Light lightOf(const QJsonObject& star, double far, double light, bool inSpace) {
     const auto seen = looks::sun(kelvin, light);
     return {true, seen, std::clamp(seen.strength, inSpace ? dimmestInSpace : dimmest, inSpace ? brightestInSpace : brightest), radius / sunRadius / far};
 }
+bool stellarOptics(const QJsonObject& star) {
+    const auto valid = [&](const char* key, const char* unit) {
+        const auto row = star[key].toObject();
+        const double x = row["value"].toDouble();
+        return row["unit"] == unit && std::isfinite(x) && x > 0;
+    };
+    return valid("temperature","K") && valid("radius","earth") && valid("luminosity","sun");
+}
 // The sun of continents.scene is the Sun at the Earth, low and a little warm. This makes it
 // the star, which stands `toward` there, along the axes of the planet.
 const char* const noSun = "The sun in continents.scene is written in another way than looks knows.";
@@ -287,13 +295,20 @@ struct SunBinding {
     air::Light reference;
     QJsonArray color;
     double intensity;
+    QJsonObject preview;
 };
 bool putSun(QString& text, const Frame& frame, const places::Vec& toward, const Light& light, bool free,
             SunBinding* binding = nullptr) {
     static const QRegularExpression form(R"(\(sun \(azimuth (\S+)\) \(elevation (\S+)\) \(color (\S+) (\S+) (\S+)\) \(intensity (\S+)\) \(ambient (\S+)\) \(radius (\S+)\) \(haze (\S+)\)\))");
     const auto m = form.match(text);
     if (!m.hasMatch()) return false;
-    const auto today = [&](int i) { return m.captured(i).toDouble(); };
+    bool validTemplate = true;
+    const auto today = [&](int i) {
+        bool ok;
+        const double value = m.captured(i).toDouble(&ok);
+        validTemplate &= ok && std::isfinite(value);
+        return value;
+    };
     const auto sun = frame.of(toward);
     // `ambient` is the light that the sky throws on clouds, ground and leaves. Ray
     // does not take it from the sun, so it has to follow here. With the 0.34 of
@@ -303,12 +318,27 @@ bool putSun(QString& text, const Frame& frame, const places::Vec& toward, const 
     // they have to change with it, or the star would not stay the same.
     air::Given given{{today(3) * light.seen.red, today(4) * light.seen.green, today(5) * light.seen.blue}, today(7) * light.strength};
     if (!free) given = air::atStart(given, std::sin(today(2) * degree), sun[1]);
-    if (binding) *binding = {{today(3), today(4), today(5)},
-        {number(given.color[0]).toDouble(), number(given.color[1]).toDouble(), number(given.color[2]).toDouble()},
-        number(today(6) * light.strength).toDouble()};
-    text.replace(m.captured(0), "(sun " + (free ? "(toward " + three(toward, 9) + ")" : "(azimuth " + plain(std::atan2(sun[0], sun[2]) / degree, 4) + ") (elevation " + plain(std::asin(std::clamp(sun[1], -1., 1.)) / degree, 4) + ")")
-        + " (color " + number(given.color[0]) + " " + number(given.color[1]) + " " + number(given.color[2]) + ") (intensity " + number(today(6) * light.strength) + ") (ambient " + number(given.sky)
-        + ") (radius " + number(today(8) * std::min(light.size, widest / today(8))) + ") (haze " + m.captured(9) + "))");
+    // Use the very same rounded values for both the scene and its preview.
+    const QStringList direction{plain(toward[0],9), plain(toward[1],9), plain(toward[2],9)};
+    const QStringList rgb{number(given.color[0]), number(given.color[1]), number(given.color[2])};
+    const auto intensity = number(today(6) * light.strength), ambient = number(given.sky);
+    const auto radius = number(today(8) * std::min(light.size, widest / today(8)));
+    if (binding) {
+        *binding = {{today(3), today(4), today(5)}, {rgb[0].toDouble(), rgb[1].toDouble(), rgb[2].toDouble()},
+                    intensity.toDouble(), {}};
+        const auto positive = [](double v) { return std::isfinite(v) && v > 0; };
+        const auto nonnegative = [](double v) { return std::isfinite(v) && v >= 0; };
+        if (free && validTemplate && positive(light.seen.strength) && positive(places::length(toward)) &&
+            std::all_of(given.color.begin(), given.color.end(), nonnegative) &&
+            positive(binding->intensity) && nonnegative(given.sky) && positive(radius.toDouble())) {
+            binding->preview = {{"towardWorld", QJsonArray{direction[0].toDouble(), direction[1].toDouble(), direction[2].toDouble()}},
+                                {"color", binding->color}, {"intensity", binding->intensity},
+                                {"ambient", ambient.toDouble()}, {"radiusDeg", radius.toDouble()}};
+        }
+    }
+    text.replace(m.captured(0), "(sun " + (free ? "(toward " + direction.join(' ') + ")" : "(azimuth " + plain(std::atan2(sun[0], sun[2]) / degree, 4) + ") (elevation " + plain(std::asin(std::clamp(sun[1], -1., 1.)) / degree, 4) + ")")
+        + " (color " + rgb.join(' ') + ") (intensity " + intensity + ") (ambient " + ambient
+        + ") (radius " + radius + ") (haze " + m.captured(9) + "))");
     return true;
 }
 
@@ -379,12 +409,7 @@ places::Vec looks::canonicalCamera(const places::Vec& world) {
 
 QString looks::orbitSun(const QJsonObject& star, const places::Vec& relativeM) {
     // Orbital sampling only requires mass. Check optical data when binding the lamp.
-    const auto valid = [&](const char* key, const char* unit) {
-        const auto row = star[key].toObject();
-        const double x = row["value"].toDouble();
-        return row["unit"] == unit && std::isfinite(x) && x > 0;
-    };
-    if (!valid("temperature","K") || !valid("radius","earth") || !valid("luminosity","sun")) return {};
+    if (!stellarOptics(star)) return {};
     const double distance = places::length(relativeM) / stars::physics::au;
     if (!(distance > 0 && std::isfinite(distance))) return {};
     const double flux = value(star,"luminosity").toDouble()/(distance*distance);
@@ -792,7 +817,16 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
-    const auto illumination = sky::illumination(bodies,id,now,wish.snapshot);
+    auto illumination = sky::illumination(bodies,id,now,wish.snapshot);
+    if (wish.snapshot && wish.epoch && wish.toward && illumination.size() == 1 &&
+        !binding.preview.isEmpty() && stellarOptics(star)) {
+        auto primary = illumination.first().toObject();
+        const double irradiance = primary["irradianceWm2"].toDouble();
+        if (primary["id"] == star["id"] && std::isfinite(irradiance) && irradiance > 0) {
+            primary["previewSun"] = binding.preview;
+            illumination[0] = primary;
+        }
+    }
     const auto directional = localLights(bodies,body,star,illumination,wish,plainMapped && bareSurface,
                                          binding,light,text,said);
     return {text, table, lights, continuous ? "continuous sea" : wet ? "coasts " + share : mapped ? terrain : "mountains",

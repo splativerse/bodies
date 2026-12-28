@@ -312,6 +312,24 @@ Without this capability the graph snapshot remains available and local
 simulation clocks stay independent. Passage duration is independent of the
 paused epoch.
 
+### Preview the primary sun
+
+For a single star over local ground, both `--quick` and a full scene
+include `illumination[0].previewSun` when the epoch is explicit and Ray
+advertises `epoch` and `sun toward`. Both responses use the exact rounded
+numbers from the scene's `sun` form. `towardWorld` follows the rotating
+body axes. `color`, `intensity` and `ambient` are scene inputs and
+`radiusDeg` is the displayed angular radius in degrees. The sibling
+`toward`, `irradianceWm2` and `angularRadiusDeg` retain the physical
+snapshot before display limits and rounding.
+
+An absent preview leaves the snapshot available wherever it can be
+resolved. Unsupported cases include multiple sources, missing optical
+units, envelopes, globes and moon-family views. A host must check
+support for live updates separately. Applying this preview changes
+only the primary sun. Use a full snapshot to refresh the other bodies
+and the rest of the scene at the selected epoch.
+
 ## Compare two stars on a local surface
 
 The [companion profile](../system/README.md#optional-wide-companions) can

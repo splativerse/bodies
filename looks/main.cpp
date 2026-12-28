@@ -131,6 +131,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.thermal = surface::registerThermal(graph);
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
+    wish.epoch = graph.supports("ray", "epoch");
     wish.gas = surface::registerGas(graph);
     wish.directionalCheck = surface::registerDirectional(graph);
     wish.adapters.push_back(graph.supports("ray", "surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
@@ -161,7 +162,7 @@ int main(int argc, char** argv) {
         if (!ok || !std::isfinite(*epoch) || std::abs(*epoch) > 1e12)
             return fail("Use --epoch with finite seconds between -1e12 and 1e12.");
     }
-    bool bindsEpoch = false, beltView = false;
+    bool beltView = false;
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
     {
@@ -169,8 +170,6 @@ int main(int argc, char** argv) {
         try {
             configure(module, options.value("ray-forms"), wish);
             beltView = looks::registerDebris(module);
-            const auto ray = module.capabilities.find("ray");
-            bindsEpoch = ray != module.capabilities.end() && ray->second.count("epoch");
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));
         }
@@ -182,9 +181,9 @@ int main(int argc, char** argv) {
     const auto stamp = [&](QJsonObject& out) {
         if (!epoch) return;
         out["epochSeconds"] = *epoch;
-        out["epochBound"] = bindsEpoch;
+        out["epochBound"] = wish.epoch;
         if (!out.contains("scene")) return;
-        if (bindsEpoch) out["scene"] = "(epoch " + QString::number(*epoch, 'f', QLocale::FloatingPointShortest) +
+        if (wish.epoch) out["scene"] = "(epoch " + QString::number(*epoch, 'f', QLocale::FloatingPointShortest) +
                                         ")\n" + out["scene"].toString();
         else {
             auto notes = out["said"].toArray();

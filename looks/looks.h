@@ -47,6 +47,7 @@ struct Wish {
     bool fullSea = false; // continuous surface without a surveyed coast
     std::optional<double> (*airColumn)(const QJsonObject&) = nullptr;
     bool toward = false; // whether Ray takes the way to the sun along the axes of the planet
+    bool epoch = false; // whether Ray accepts a physical epoch in the scene
     bool space = false;  // Ray can remove the proxy landscape
     bool guides = false; // Ray accepts an ellipse and a physical reference
     bool pictures = true, rings = true; // legacy --can sky includes both

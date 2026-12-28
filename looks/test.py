@@ -1,6 +1,7 @@
 """looks as a program: what it prints for some bodies, for all of them, and for what is wrong."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,42 @@ assert {(r["kind"], r["name"], r["unit"]) for r in module["requires"]} == {
 assert "duplicate form" in looks("--schema", "--ray-forms", "camera\ncamera", code=1)
 def registered(forms, *ids, given=KEPT):
     return looks("--scenes", SCENES, "--ray-forms", forms, *ids, given=given)
+
+# A surface preview is the exact single lamp written to a snapshot.
+timed = forms.replace("planet bare", "planet ground bare").replace("distant light", "distant light track focus") + "\nepoch"
+def preview(*args, capabilities=timed, data=KEPT, body="p12"):
+    quick, = registered(capabilities, "--quick", *args, body, given=data)
+    full, = registered(capabilities, *args, body, given=data)
+    assert quick["illumination"] == full["illumination"] and "scene" not in quick
+    first, = full["illumination"]
+    return first.get("previewSun"), full["scene"]
+
+for seconds in ("0", "18706.95"):
+    lamp, text = preview("--epoch", seconds)
+    line, = [s for s in text.splitlines() if s.startswith("(sun ")]
+    assert set(lamp) == {"towardWorld", "color", "intensity", "ambient", "radiusDeg"}
+    for key, value in lamp.items():
+        field = {"towardWorld": "toward", "radiusDeg": "radius"}.get(key, key)
+        encoded = re.search(r"\(" + field + r" ([^)]+)\)", line)[1]
+        assert list(map(float, encoded.split())) == (value if isinstance(value, list) else [value])
+    if seconds == "0":
+        noon = lamp
+    else:
+        assert noon["towardWorld"] != lamp["towardWorld"]
+
+assert preview()[0] is None
+for mask in ("\nepoch", " toward"):
+    assert preview("--epoch", "0", capabilities=timed.replace(mask, ""))[0] is None
+assert preview("--epoch", "0", body="p4")[0] is None
+assert preview("--epoch", "0", "--place", "globe")[0] is None
+assert preview("--epoch", "0", "--place", "moons", body="p4")[0] is None
+rows = [json.loads(row) for row in KEPT.splitlines() if row.strip()]
+star = next(r for r in rows if r.get("id") == "star")
+star["temperature"]["unit"] = "wrong"
+assert preview("--epoch", "0", data="\n".join(map(json.dumps, rows)))[0] is None
+star["temperature"]["unit"] = "K"
+star["luminosity"]["value"] = 1e307
+assert preview("--epoch", "0", data="\n".join(map(json.dumps, rows)))[0] is None
 
 planet, satellite, giant = registered(gravity, "p12", "p4.m1", "p4")
 old, old_giant = registered(forms, "p12", "p4")

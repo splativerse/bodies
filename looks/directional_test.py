@@ -41,6 +41,7 @@ def spectral(light):
 
 def check(view):
     first, second = view["illumination"]
+    assert "previewSun" not in first and "previewSun" not in second
     color, strength = spectral(first)
     tint, additional = spectral(second)
     sun, light = view["directionalLights"]
