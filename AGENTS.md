@@ -7,6 +7,9 @@ different responsibilities. Keep each usable with its declared dependencies.
 - Declare required graph properties, kinds and edges at registration. Test
   by extension identity. Preserve units, coordinate frame, sample footprint,
   time, provenance and the difference between zero and unavailable data.
+- Keep companion phase properties independent of observed phase and
+  coverage. Resolve requested physical sources from registered graph
+  relationships, even when no scene adapter is installed.
 - Model causes before adding a classification. Hold a seed fixed, vary
   one physical input and inspect the resulting graph explanation. Keep
   interior estimates separate from visible surface state.
