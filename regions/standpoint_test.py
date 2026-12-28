@@ -1,5 +1,6 @@
 """Graph profiles and Standpoint responses agree across all generated kinds."""
 import json
+from pathlib import Path
 import subprocess
 import sys
 
@@ -10,8 +11,12 @@ def generate(*args):
     return subprocess.check_output([system, *args])
 
 
+def mapped(rows, name):
+    return json.loads(subprocess.check_output([regions, name], input=rows))
+
+
 def profile(rows, name):
-    return json.loads(subprocess.check_output([regions, name], input=rows))["standpoint"]
+    return mapped(rows, name)["standpoint"]
 
 
 schema = json.loads(generate("--schema"))
@@ -57,10 +62,44 @@ assert observed["value"] == "envelope" and {r["property"] for r in observed["rea
 frozen = profile(generate("847291", "--with", "climate"), "p2")
 assert frozen["atmosphere"] == "frozen" and frozen["facts"]["sea"]["value"] == 0
 assert frozen["facts"]["pressure"]["value"] is None and "relief" in frozen["layers"]
-retained = profile(generate("685713", "--with", "climate"), "p2")
+methane = mapped(generate("685713", "--with", "climate"), "p2")
+retained = methane["standpoint"]
 assert retained["atmosphere"] == "retained" and retained["facts"]["water"]["value"] == "frozen"
 assert retained["facts"]["sea"]["value"] is None and retained["facts"]["pressure"]["value"] > 2
 assert "climate" not in retained["layers"] and "terrain" not in retained["layers"]
+assert not methane["classes"] and "Sea coverage is unknown" in " ".join(methane["says"])
+assert retained["facts"]["sea-of"]["value"] == "methane"
+
+# Renderer caps are not physical coastlines.
+ocean = mapped(generate("10", "--with", "climate"), "p13")
+assert ocean["standpoint"]["facts"]["sea"]["value"] == 1
+only, = ocean["classes"]
+assert only["phase"] == "solid" and only["letters"] == "sea" and only["words"] == "frozen sea" and only["share"] == 1
+assert "coasts" not in ocean["standpoint"]["layers"] and not ocean["coasts"]["fine"]
+assert "95%" in " ".join(ocean["standpoint"]["limitations"])
+
+# Mutate one resolved fact in an otherwise usable wet-world catalogue.
+kept = Path(__file__).resolve().parents[1] / "system" / "kept-190.jsonl"
+catalogue = subprocess.check_output([system, "-", "--with", "climate"], input=kept.read_bytes())
+
+
+def variant(**facts):
+    rows = list(map(json.loads, catalogue.splitlines()))
+    next(r for r in rows if r.get("id") == "p12").update(facts)
+    return mapped(b"\n".join(json.dumps(r).encode() for r in rows), "p12")
+
+
+normal = variant()
+assert "climate" in normal["standpoint"]["layers"]
+assert normal["classes"][0]["color"] != only["color"]
+for delta in ({"warmth": {"value": None, "unit": "K"}}, {"warmth": {"value": 22, "unit": "C"}},
+              {"pressure": {"value": 1, "unit": "Pa"}}):
+    result = variant(**delta)
+    assert result["standpoint"]["layers"] == ["coasts"]
+    assert {c["letters"] for c in result["classes"]} == {"sea", "land"}
+    assert "No climate is known" in " ".join(result["says"])
+missing = variant(ground={"value": None})
+assert missing["standpoint"]["profile"] is None and not missing["standpoint"]["layers"] and not missing["classes"]
 
 # A role name alone cannot establish ground or an envelope.
 incomplete = {"kind": "planet", "id": "unknown", "class": {"value": "giant"},

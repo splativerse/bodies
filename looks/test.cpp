@@ -86,6 +86,18 @@ int main(int, char** argv) {
     check(cool.said.join(" ").contains("sea stays open") && !cool.text.contains("(ice "), "ice that Ray cannot show is said");
     // What the water is decides on the ground.
     const looks::Wish can{.sky = true, .bare = true};
+    {
+        auto rows = system(5772, 109.1, 1, 1);
+        auto planet = rows[1].toObject();
+        planet["sea"] = v(QJsonValue::Null);
+        rows[1] = planet;
+        const auto proxy = looks::scene(rows, "p1", scenes, can);
+        check(!proxy.text.contains("(sea ") && proxy.said.join(" ").contains("Sea coverage is unknown"),
+              "possible liquid with unknown coverage does not produce a 71 percent ocean");
+        planet["ground"] = v(QJsonValue::Null);
+        rows[1] = planet;
+        check(!looks::scene(rows, "p1", scenes).refused.isEmpty(), "a rock class cannot override unknown ground");
+    }
     const auto shut = looks::scene(system(3900, 66, .993, .132, "rock", "frozen"), "p1", scenes, can);
     check(shut.ground == earth.ground && shut.text.contains("(sea 0.11 water) (snow \"body.snow\") (weather fair) (cover 0.05) (bare 0.3330 0.2970 0.2700) (ice ") && !shut.said.join(" ").contains("stays open"), "a frozen sea has the same coasts, and nothing grows there");
     check(!looks::scene(system(5772, 109.1, 1, 1), "p1", scenes, can).text.contains("(bare "), "where water is liquid, plants grow");

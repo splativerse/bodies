@@ -8,6 +8,7 @@
 #include "../climate/table.h"
 #include "../neighborhood/neighborhood.h"
 #include "../system/glow.h"
+#include "../system/printed_standpoint.h"
 #include <QFile>
 #include <QJsonObject>
 #include <QLocale>
@@ -276,8 +277,7 @@ looks::Sun looks::sun(double kelvin, double light) {
 }
 
 QString looks::snow(const QJsonArray& bodies, const QString& id) {
-    if (!value(find(bodies, id), "warmth").isDouble()) return {};
-    const auto all = climate::climateOf(climate::fromPrinted(bodies, id));
+    const auto all = climate::latitudeClimate(bodies, find(bodies, id));
     return all.outside.empty() ? QString::fromStdString(climate::snowTable(all)) : QString();
 }
 
@@ -300,10 +300,11 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (floats && wish.at) return {{}, {}, {}, {}, {}, what + ", so it has no ground to stand on."};
 
     const bool family = wish.space && wish.guides && wish.place == "moons" && !wish.at;
-    // Without a class there is no basis for choosing a landscape.
-    if (cls.isEmpty() && (!wish.sky || wish.at))
+    // Respect an explicit unknown reference even when a rock class is present.
+    const bool unknown = cls.isEmpty() || (!floats && !stars::standpoint::hasGround(stars::standpoint::fromPrinted(body)));
+    if (unknown && (!wish.sky || wish.at))
         return {{}, {}, {}, {}, {}, id + " has no known surface. It needs a renderer with a space view."};
-    const bool globe = (wish.space && wish.place == "globe" && !wish.at) || cls.isEmpty();
+    const bool globe = (wish.space && wish.place == "globe" && !wish.at) || unknown;
     const auto round = around(body, bodies);
     const auto star = find(bodies, round["parent"].toString());
     const bool fromSpace = floats || globe || family;
@@ -345,6 +346,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         const double from = spaceDistance * out->farther / 1000;
         QStringList said{id + " from space, " + QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(from / 1000) * 1000, 'f', 0) + " km from its middle. The place is our choice.",
             "Which way its moons stand is made up, as in the orbits, and so are the stars."};
+        if (unknown) said << "No known surface. Showing the body from space.";
         if (!wish.space) said << "Behind you is Ray's own planet, a placeholder in this renderer.";
         else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
@@ -514,7 +516,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (cloud.isDouble()) said << (cloud.toDouble() < .05 ? "Its climate has hardly any clouds. Ray draws a few." : "Clouds cover " + percentOf(cloud.toDouble()) + " of it, as its climate says.");
     }
     if (glows(body) && !open) said << "The ground would glow. Ray cannot draw that yet, so it is painted orange.";
-    if (ground == Ground::Ice) said << (water == "frozen" ? "Its water is frozen, so the ground is white all year." : "Its ground is of ice and rock, drawn white.");
+    if (!seaFraction(body)) said << "Sea coverage is unknown. Ray uses dry terrain as a stand-in.";
+    if (ground == Ground::Ice) said << (water == "frozen" ? "Water is classified as frozen. Ray approximates ice cover with a white surface." : "Its ground is of ice and rock, drawn white.");
     else if (ground == Ground::Rock) said << QString(water.startsWith("boils") ? "Its water boils away, so the ground is bare." : "Its ground is bare rock.") + (wish.bare ? "" : " This Ray gives it the colors of the Earth.");
     else {
         if (!table.isEmpty()) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";

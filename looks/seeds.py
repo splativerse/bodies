@@ -45,6 +45,9 @@ assert any("frozen out" in note for note in vacuum["said"])
 assert icy["water"]["value"] == "frozen" and icy["pressure"]["value"] > 0
 assert "(air 0)" not in atmosphere["scene"]
 assert any("caps the atmosphere" in note for note in atmosphere["said"])
+assert icy["sea"]["value"] is None
+assert any("Sea coverage is unknown" in note for note in atmosphere["said"])
+assert not any("white all year" in note for note in atmosphere["said"])
 
 fallback = scene(first, forms.replace(" air", ""))
 assert "(air 0)" not in fallback["scene"]

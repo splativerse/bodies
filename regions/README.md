@@ -56,6 +56,19 @@ A giant has no pressure at a ground surface, even though it has air.
 condensate. Local phase, abundance and temperature require separate
 measurements. `buried-water` concerns a possible subsurface reservoir.
 
+In the default map, missing or null sea coverage leaves `classes`
+empty. For example, system 685713's `p2` has frozen water but unknown
+methane coverage. A sea fraction of 1 yields one sea class and no
+coastlines. On system 10's `p13`, this is a frozen sea. The class
+retains `letters = sea` for boundary matching, carries the label
+`phase = solid`, `words = frozen sea` and uses an ice color. The profile records the
+95% cap that creates artificial coasts in Ray's landscape.
+
+An explicit unknown ground reference suppresses ground layers. A
+temperature missing its value or expressed outside kelvin, or a pressure
+expressed outside bar, suppresses atmospheric climate zones. Valid
+coasts and dry relief remain available independently.
+
 `layers` lists available outputs from this request, including `terrain`,
 `relief`, `climate`, `coasts` or `snow`. `limitations` identifies missing
 models and unexpected units. This version has no vertical model for gas
@@ -156,6 +169,8 @@ with less than one metre of standard deviation has no relief layer.
 - **The climate** is that of the body, by latitude and height, from [climate](../climate/README.md).
 - **The classes** are those of Köppen and Geiger by warmth alone, as if enough rain fell everywhere. The climate has no rain by place, so there are no deserts and steppes, and no dry seasons. `Da` is cold land with a hot summer, where the full rule has `Dfa`, `Dsa` and `Dwa`. All tropical land is `A`. The limits, the words and the colors are the same as in Ray, which has the full rule.
 
-A body without air, a giant and a star have no lines, and `says` tells why. A body with air whose climate is not known, for example since one side always faces the star, has its coasts and the class `land`.
+Airless bodies can have relief and a thermal table without atmospheric
+climate zones. A giant or a star has no ground map. With a mapped
+partial sea and unavailable climate, the classes are `sea` and `land`.
 
 `ctest` compares the areas that the lines enclose with those of the cells. They differ by less than 1 % of the globe for each class, and that is the limit.

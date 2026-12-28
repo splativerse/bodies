@@ -192,15 +192,15 @@ int run(int count, char** argument) {
     const auto body = climate::printedBody(bodies, id);
     if (body.isEmpty()) return std::fprintf(stderr, "There is no %s.\n", qPrintable(id)), 1;
 
-    const auto kind = body["kind"].toString(), cls = climate::printedValue(body, "class").toString();
+    const auto cls = climate::printedValue(body, "class").toString();
     const auto stands = looks::groundOf(body);
-    const bool solid = (kind == "planet" || kind == "moon") && cls != "giant" && cls != "hulled" &&
-                       climate::printedValue(body, "ground") != "no" && climate::printedValue(body, "air") != "hydrogen";
+    const bool solid = stars::standpoint::hasGround(stars::standpoint::fromPrinted(body)) && cls != "giant" && cls != "hulled";
+    const auto sea = looks::seaFraction(body);
     const bool dry = stands == looks::Ground::Rock || stands == looks::Ground::Ice;
     std::optional<terrain::Source> generated;
     QJsonObject out{{"body", id}};
-    QJsonArray says, reasons;
-    if (mode == Terrain || mode == Map || mode == Site || (mode == Default && solid && dry)) {
+    QJsonArray says, reasons, limitations;
+    if (mode == Terrain || mode == Map || mode == Site || (mode == Default && solid && sea && *sea == 0)) {
         try {
             generated = terrain::fromPrinted(bodies, body);
         } catch (const std::runtime_error& error) {
@@ -233,28 +233,36 @@ int run(int count, char** argument) {
     out["classes"] = QJsonArray();
     for (const char* what : {"outlines", "coasts", "snow"}) out[what] = QJsonObject{{"coarse", QJsonArray()}, {"fine", QJsonArray()}};
     const auto print = [&](bool climateKnown = false) {
-        out["standpoint"] = regions::standpoint(body, out, climateKnown);
+        out["standpoint"] = regions::standpoint(body, out, climateKnown, limitations);
         if (says.isEmpty()) says << out["standpoint"].toObject()["summary"];
         out["says"] = says;
         std::printf("%s\n", QJsonDocument(out).toJson(QJsonDocument::Compact).constData());
         return 0;
     };
     if (!solid) return print();
+    if (mode == Default && (!sea || (*sea > 0 && dry))) {
+        // A rendering proxy is no evidence for land, ice or water at a site.
+        const auto why = !sea ? "Sea coverage is unknown. No land or sea distribution is available."
+                              : "The surface model cannot place the reported sea.";
+        limitations << why;
+        return says << why, print();
+    }
+    // The thermal model can return a snow table in a vacuum. Atmospheric
+    // climate zones are inapplicable there.
     const auto air = climate::printedValue(body, "air").toString();
-    const auto pressure = climate::printedValue(body, "pressure");
-    climate::Climate c;
-    const auto warmth = body["warmth"].toObject();
-    if (air == "lost" || air == "frozen" || pressure.toDouble(-1) == 0)
-        c.outside = air == "frozen" ? "the atmosphere has frozen out" : "there is no air";
-    else if (!(pressure.toDouble() > 0)) c.outside = "no positive air pressure is available";
-    else if (warmth["value"].isDouble()) c = climate::climateOf(climate::fromPrinted(bodies, id));
-    else c.outside = warmth.isEmpty() ? "it was not asked for" : warmth["none"].toString().toStdString();
+    const auto c = air == "frozen" ? climate::nothing("the atmosphere has frozen out") :
+                   air == "lost" ? climate::nothing("there is no air") : climate::latitudeClimate(bodies, body);
     const bool known = c.outside.empty();
-    if (!generated && !(pressure.toDouble() > 0))
+    if (!generated && dry && !(climate::printedValue(body, "pressure").toDouble() > 0))
         return says << "No climate is known: " + QString::fromStdString(c.outside) + ".", print();
+    const bool allSea = mode == Default && sea && *sea == 1;
     if (generated) {
         reasons << "The portrait and this map use the same dry relief. Material strength and gravity bound the estimated elevation.";
         if (!known) reasons << "No climate is known: " + QString::fromStdString(c.outside) + ".";
+    } else if (allSea) {
+        const auto proxy = QString("The sea covers the whole body. Ray uses a %1% sea proxy with artificial coasts.").arg(looks::mostSea);
+        limitations << proxy;
+        says << proxy;
     } else if (mode == Heights) reasons << "The supplied height grid sets the elevations and coasts.";
     else reasons << "Ray's seed 1 terrain supplies heights and coasts for this map.";
     if (known) {
@@ -265,7 +273,8 @@ int run(int count, char** argument) {
     const int drawn = dry ? 0 : looks::seaPercent(body);
     int shown = drawn;
     std::vector<int16_t> height;
-    if (!generated) height = groundFrom(file.isEmpty() ? fileFor(drawn, shown) : file);
+    if (allSea) height.assign(size_t(wide) * high, wet);
+    else if (!generated) height = groundFrom(file.isEmpty() ? fileFor(drawn, shown) : file);
     regions::Labels places{wide, high, std::vector<int>(size_t(wide) * high)}, snow = places;
     std::vector<float> elevations(generated ? places.cell.size() : 0);
     double low = 0, peak = 0;
@@ -290,6 +299,11 @@ int run(int count, char** argument) {
     auto shares = places.shares();
     for (const auto& [kind, share] : shares) { // the sea first, then from cold to warm, as they stand above
         QJsonObject one{{"letters", words[kind].letters}, {"words", words[kind].words}, {"color", words[kind].color}, {"share", std::round(share * 1e5) / 1e5}};
+        if (kind == Sea && stands == looks::Ground::Frozen) {
+            one["phase"] = "solid";
+            one["words"] = "frozen sea";
+            one["color"] = "#baddeb";
+        }
         if (kind != Sea) one["warmth"] = words[kind].warmth;
         classes << one;
     }
@@ -307,6 +321,7 @@ int run(int count, char** argument) {
         says << range;
         reasons << range;
     } else if (mode == Heights) says << "Using the supplied height grid.";
+    else if (allSea) reasons << "Complete sea coverage leaves no coastline.";
     else if (!drawn) says << "Heights: Ray's own planet, without a sea.";
     else if (drawn == shown) says << QString("Heights and coasts: Ray's own planet, %1 % sea.").arg(shown);
     else says << QString("Heights and coasts: Ray's own planet with %1 % sea. Ray draws %2 %.").arg(shown).arg(drawn), reasons << QString("There are maps for some shares of sea only, and that of %1 % is the nearest. Ray's coasts lie a little beside these.").arg(shown);

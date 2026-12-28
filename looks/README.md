@@ -112,12 +112,14 @@ existing terrain and coastline rules.
 
 | The body | Ray's ground | Color, snow and sea |
 | --- | --- | --- |
-| Liquid water, and a sea | Continents of plates | Plants, snow by the climate, open water |
+| Liquid water possible, positive sea coverage | Continents of plates | Plants, snow by the climate, open water |
 | A sea, but frozen | The same coasts | Bare rock, snow by the climate or everywhere, a sea of ice |
 | Ice, and no sea | Dry relief or fallback mountains | White all year, steep rock shows |
 | Only rock, or the water boils away | Dry relief or fallback mountains | Bare rock without snow |
 
-**The sea** has the share that the graph states, in whole percent from 3 to 95, or 71 if it states none. In Ray that is another planet for each percent, with other coasts and another start. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
+**Sea coverage** in the Ray landscape is a visual approximation. The adapter rounds positive fractions to whole percentages and limits them to 3–95%. A fully covered world therefore has artificial coastlines in Ray. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
+
+When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.
 
 Bare ground uses `ground-color` when available, otherwise the color of the distant body. Above 1,000 K the surface model approximates the glow with orange paint. Scenes with seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
 
@@ -196,6 +198,8 @@ and east longitude λ has normal (cos φ sin λ, sin φ, cos φ cos λ).
 A negative dot product puts that point on the night side for this star.
 A second star can still light it. An empty array means no direction was
 available. This is a snapshot and excludes terrain, eclipse and cloud shadows.
+The directions describe geometry only. The landscape scene still uses
+one sun and does not combine the irradiance of multiple stars.
 
 ## Anchored places
 

@@ -17,12 +17,18 @@ enum class Ground {
     Ice,  // dry mountains, white all year
     Rock, // dry mountains, bare
 };
+inline std::optional<double> seaFraction(const QJsonObject& body) {
+    const auto sea = body["sea"].toObject();
+    const double fraction = sea["value"].toDouble(-1);
+    if (sea.contains("unit") || !(fraction >= 0 && fraction <= 1)) return {};
+    return fraction;
+}
 inline Ground groundOf(const QJsonObject& body) {
     const auto of = [&](const char* name) -> QJsonValue { return body[name].toObject()["value"]; }; // here and below not auto, which would be a reference into an object that is gone
     const auto water = of("water").toString();
-    const auto sea = of("sea");
-    if (water == "may be liquid" && !(sea.isDouble() && sea.toDouble() <= 0)) return Ground::Sea;
-    if (water == "frozen" && sea.toDouble() > 0) return Ground::Frozen;
+    const auto sea = seaFraction(body);
+    if (sea && *sea > 0 && water == "may be liquid") return Ground::Sea;
+    if (sea && *sea > 0 && water == "frozen") return Ground::Frozen;
     return water == "frozen" || of("class").toString() == "ice and rock" ? Ground::Ice : Ground::Rock;
 }
 
@@ -31,8 +37,8 @@ inline Ground groundOf(const QJsonObject& body) {
 // and below 3 the sea lies deeper than an address there can say, so no place could be found on the ground.
 constexpr int usualSea = 71, leastSea = 3, mostSea = 95;
 inline int seaPercent(const QJsonObject& body) {
-    const QJsonValue sea = body["sea"].toObject()["value"];
-    return sea.isDouble() ? std::clamp(int(std::lround(100 * sea.toDouble())), leastSea, mostSea) : usualSea;
+    const auto sea = seaFraction(body);
+    return sea ? std::clamp(int(std::lround(100 * *sea)), leastSea, mostSea) : usualSea;
 }
 
 // Rock melts between some 1000 and 1500 K and glows, but Ray's ground has no light of its own.

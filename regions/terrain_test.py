@@ -52,6 +52,7 @@ for detail in ("coarse", "fine"):
     assert all({edge["left"], edge["right"]} <= ids for edge in relief["outlines"][detail])
 unknown = run(data=lines(star, dict(body, air={"value": "can stay"})))
 assert "no positive air pressure" in " ".join(unknown["says"])
+sample(data=lines(star, dict(body, ground={"value": None})), fails=True)
 fallback = run(data=lines(star, {k: v for k, v in body.items() if k != "gravity"}))
 assert "terrain" not in fallback and "gravity" in " ".join(fallback["says"])
 assert sample(data=lines(body, star)) == site

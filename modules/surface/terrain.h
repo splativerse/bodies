@@ -2,6 +2,7 @@
 
 #include "relief.h"
 #include "../../climate/printed.h"
+#include "../../system/printed_standpoint.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QtEndian>
@@ -62,6 +63,8 @@ inline Source fromPrinted(const QJsonArray& bodies, const QJsonObject& body) {
     const auto material = printedValue(body, "class").toString();
     if ((kind != "planet" && kind != "moon") || (material != "rock" && material != "ice and rock"))
         throw std::runtime_error("Terrain requires a rocky or icy planet or moon.");
+    if (!stars::standpoint::hasGround(stars::standpoint::fromPrinted(body)))
+        throw std::runtime_error("Terrain requires known ground.");
     if (require(body, "sea") != 0) throw std::runtime_error("Terrain requires a dry surface (sea = 0).");
     auto star = climate::printedBody(bodies, body["parent"].toString());
     if (kind == "moon" && star["kind"] == "planet") star = climate::printedBody(bodies, star["parent"].toString());

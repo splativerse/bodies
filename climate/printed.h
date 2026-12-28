@@ -28,4 +28,22 @@ inline Body fromPrinted(const QJsonArray& bodies, const QString& id) {
     if (const auto falls = printedValue(body, "sea-of"); falls.isString()) b.falls = falls.toString().toStdString();
     return b;
 }
+// A null observation may have no reason string. Never let an empty reason
+// masquerade as a successful latitude calculation with unfilled samples.
+inline Climate latitudeClimate(const QJsonArray& bodies, const QJsonObject& body) {
+    const auto air = printedValue(body, "air").toString();
+    const auto pressure = body["pressure"].toObject(), warmth = body["warmth"].toObject();
+    // Airless bodies can still supply a thermal table. A missing pressure
+    // alone cannot establish a vacuum on a body that retains air.
+    const bool airless = air == "lost" || air == "frozen";
+    if (!airless && (pressure["unit"] != "bar" || !(pressure["value"].toDouble() > 0)))
+        return nothing("no positive air pressure in bar is available");
+    if (airless && pressure["value"].toDouble() != 0) return nothing("pressure conflicts with the absence of air");
+    if (!warmth["value"].isDouble()) {
+        const auto reason = warmth["none"].toString().trimmed();
+        return nothing(reason.isEmpty() ? "surface temperature is unavailable" : qPrintable(reason));
+    }
+    if (warmth["unit"] != "K") return nothing("surface temperature in K is unavailable");
+    return climateOf(fromPrinted(bodies, body["id"].toString()));
+}
 } // namespace climate

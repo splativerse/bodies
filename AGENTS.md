@@ -13,7 +13,7 @@ different responsibilities. Keep each usable with its declared dependencies.
 - Treat illumination and medium as independent inputs. Preserve a vacuum
   control and report unsupported render forms and approximations. Supply
   data for maps and diagnostics without deciding UI colors or scheduling.
-- Keep standalone diagnostics callable during migration to the planned
+- Keep standalone diagnostics callable alongside the application
   [tool registry](https://github.com/splativerse/splativerse/blob/main/programs/README.md#tool-registration-and-composition).
   Compare selected sites with identical inputs and document model limits.
 - Configure and build as in README.md. Pick the affected CTest area such
