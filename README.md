@@ -4,6 +4,7 @@ Bodies provides optional modules for [Splativerse](https://github.com/splativers
 
 - Use [atlas](atlas/README.md) to add selected kinds, references, periodic addresses or formation history to the local graph. It validates named instances. A planet can belong to a system and orbit a separate barycenter.
 - Use [system](system/README.md) to generate a physical system from a seed or load one from a file. This configuration starts at a star. The [sampler](sample/README.md) extends it with local scene placements and point queries.
+- Use [debris-ray](modules/debris/README.md#directional-geometric-optical-depth) to measure a line of sight through a stellar belt without rendering it.
 - Use [looks](looks/README.md) to translate a generated body into the scene language of the current Ray landscape renderer.
 
 Real catalogs remain separate downloads under their own licenses.
@@ -31,7 +32,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 
 ## What it needs
 
-CMake 3.16, a compiler for C++20, and Python 3 for some of the tests. `looks`, `regions` and `sample` also need Qt 6 (Core), and are left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
+CMake 3.16, a compiler for C++20, and Python 3 for some of the tests. `looks`, `regions`, `sample` and `debris-ray` also need Qt 6 (Core), and are left out without it. [latentverse](https://github.com/splativerse/latentverse) is taken from the folder beside this one, or from `-DLATENTVERSE=FOLDER`. Without either, CMake fetches the version that [CMakeLists.txt](CMakeLists.txt) names.
 
 ## License
 

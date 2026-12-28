@@ -86,3 +86,64 @@ The camera follows the focus as time changes while its axes remain
 parallel to the parent frame. Reflectance is an illustrative mixture
 based on the ice fraction. No terrain, bulk opacity or collision is
 implied by the round proxies.
+
+## Directional geometric optical depth
+
+Use `debris-ray` on resolved system rows. This optional CPU query and the
+[orbit sampler](sample.h) read the same population model. A ray uses the
+aggregate directly and never draws representatives. It runs without Ray,
+a scene directory or a display.
+
+```sh
+build/bin/debris-ray --schema
+build/bin/system 3 | build/bin/debris-ray b2 star 0 1e11 1e11 0 0 -1 0
+build/bin/system 3 | build/bin/debris-ray b2 star 0 -4e11 0 0 1 0 0
+build/bin/system 3 | build/bin/debris-ray b2 star -3600 -4e11 0 0 1 0 0 4e11
+```
+
+Arguments are `BELT PARENT SECONDS X Y Z DX DY DZ [MAX_M]`. Supply a
+parent-centred origin in metres and a nonzero direction vector, which the
+query normalizes. The optional nonnegative range is in metres. Signed
+seconds use the same ±10¹² s window as scene snapshots. The individual
+members move with time. The ensemble remains axisymmetric about +Y at
+every epoch. Inclination describes the spread of member orbits about XZ.
+It does not rotate the entire belt.
+
+The first ray crosses the full thickness along the normal. Its dimensionless
+`opticalDepth` equals `normalOpticalDepth`, about 4.87 × 10⁻¹¹. The second
+passes through two parts of the annulus separated by a central gap.
+The total `pathM` is 267,383,800,000 m and the depth about 1.43 × 10⁻⁹.
+The final example stops inside the gap after one crossing. The output
+`intervalsM` lists up to two entry and exit distances measured forward
+from the supplied point. An empty list means a measured miss.
+
+### The uniform-annulus-v1 approximation
+
+The [query](ray.h) uses a uniform distribution over annular area between
+the catalogue radii. Approximate each thin orbit's height as
+`y = r i sin(phase)`. For the untruncated Rayleigh law with mean inclination
+μ in radians, the mean of i² is 4μ²/π. Uniform phase contributes 1/2.
+The mean of r² over the annulus is (inner² + outer²)/2. Matching this
+vertical variance to a uniform slab with variance H²/3 gives
+`halfHeightM = H = μ sqrt(3 (inner² + outer²) / π)`. This approximation
+discards local clumping, truncation tails and radial gradients in density.
+
+The solver clips the forward ray to |y| < H and the outer cylinder,
+then removes the interior of the inner cylinder. Radial bounds include
+the inner edge and exclude the outer edge. A tangent contributes zero
+length. The path integral is `normalOpticalDepth × pathM / (2H)`.
+`transmission = exp(-opticalDepth)` estimates the probability of avoiding
+a geometric occultation for independent Poisson encounters. It includes
+only the census of bodies at least 1 km in diameter. Dust, wavelength,
+reflectance, absorption and scattering are unresolved. A renderer that
+traces individual bodies would need to remove their contribution from
+any overlapping aggregate.
+
+The `bodies.debris.ray` extension reports missing model inputs as
+`status=unknown` with a null depth and an explanation in `none`.
+An occupied belt outside 0 < μ ≤ 0.15 rad has `status=unsupported`.
+The upper bound limits the small-angle approximation. A zero inclination
+would make this volume model singular. An empty census still gives zero
+depth even when the slab thickness and path are unavailable. Uncertainty
+is unquantified. Invalid query coordinates, ambiguous IDs and parent
+mismatches fail the command.

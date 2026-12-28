@@ -1,17 +1,11 @@
 #include "debris.h"
-#include "graph.h"
+#include "../modules/debris/registration.h"
 #include <QRegularExpression>
 #include <algorithm>
 
 bool looks::registerDebris(graph::Module& module) {
     using Need = graph::Requirement;
-    std::vector<Need> physics{
-        {Need::Property, "star", "mass", "earth"},
-        {Need::Property, "belt", "inner", "km"}, {Need::Property, "belt", "outer", "km"},
-        {Need::Property, "belt", "mass", "earth"}, {Need::Property, "belt", "largest", "m"},
-        {Need::Property, "belt", "inclination", "degree"}, {Need::Property, "belt", "eccentricity"},
-        {Need::Property, "belt", "ice"}, {Need::Property, "belt", "bodies"}};
-    module.extend("bodies.debris.sample", physics, [](auto&) {});
+    const auto physics = debris::registerSample(module);
     std::vector<Need> forms{
         {Need::Capability,"ray","planet",{},{"ground","frame-canonical"}},
         {Need::Capability,"ray","sun",{},{"toward","color","intensity","ambient","radius"}},

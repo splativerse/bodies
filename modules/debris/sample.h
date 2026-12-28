@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <queue>
 #include <utility>
 #include <vector>
@@ -87,9 +88,9 @@ inline QJsonObject member(const QString& id, const QString& root, double inner, 
                           (2*pi*path.size/(period*(1-e*c)));
     return {{"id",id},{"positionM",xyz(path.body())},{"velocityMps",xyz(velocity)},{"periodS",period}};
 }
-} // namespace detail
 
-inline QJsonObject sample(const QJsonObject& belt, const QJsonObject& star, double seconds, int limit = 256) {
+// A directional measurement uses the same aggregate without drawing members.
+inline QJsonObject population(const QJsonObject& belt, const QJsonObject& star, double seconds, std::optional<int> limit) {
     using namespace stars::physics;
     using detail::field;
     const auto fail = [](const char* why) { return QJsonObject{{"refused",why}}; };
@@ -113,7 +114,7 @@ inline QJsonObject sample(const QJsonObject& belt, const QJsonObject& star, doub
     if (!(count >= 0 && count < 9007199254740992. && count == std::floor(count) &&
           largest >= 0 && largest < inner*2 && (largest >= floorM) == (count > 0)))
         return fail("Expected a resolved count and a compatible largest diameter in metres.");
-    if (limit < 1 || limit > 1024 || (count > 1 && limit == 1))
+    if (limit && (*limit < 1 || *limit > 1024 || (count > 1 && *limit == 1)))
         return fail("Limit must be 1 to 1024 with room for the largest body and any tail.");
 
     // Same specific volumes as largestIn in system/rules.cpp. Reserve
@@ -138,7 +139,7 @@ inline QJsonObject sample(const QJsonObject& belt, const QJsonObject& star, doub
 
     QJsonArray members;
     const QString root = QString::number(seed) + "/" + parent;
-    for (const auto [rank, weight] : detail::groups(qint64(count),limit)) {
+    if (limit) for (const auto [rank, weight] : detail::groups(qint64(count),*limit)) {
         const auto name = id + ".d" + QString::number(rank);
         auto item = detail::member(name,root,inner,outer,e,tilt*pi/180,starMass,seconds);
         // Count the tail from its large end. Use the midpoint of each rank.
@@ -154,5 +155,10 @@ inline QJsonObject sample(const QJsonObject& belt, const QJsonObject& star, doub
             {"assumptions","Spheres, one largest plus a truncated inverse-square cumulative size law. "
                            "Mean normal geometric optical depth for diameters >=1 km only. No dust or interactions."},
             {"members",members}};
+}
+} // namespace detail
+
+inline QJsonObject sample(const QJsonObject& belt, const QJsonObject& star, double seconds, int limit = 256) {
+    return detail::population(belt,star,seconds,limit);
 }
 } // namespace debris
