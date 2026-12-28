@@ -2,7 +2,7 @@
 #include "graph.h"
 #include <QJsonObject>
 #include <QStringList>
-#include <cmath>
+#include <QLocale>
 
 namespace surface {
 // Bind the provider's two fluxes only on a compatible local ground scene.
@@ -33,7 +33,9 @@ inline QString thermal(const QJsonObject& body, QStringList& said) {
     }
     said << (uniform ? "Thermal emission uses a uniform blackbody temperature."
                      : "Thermal emission uses annual illumination and internal heating, with no heat transport or storage.");
-    return QString(" (thermal %1 %2)").arg(base, 0, 'g', 15).arg(direct, 0, 'g', 15);
+    // Ray's scene numbers use fixed decimal notation even for tiny fluxes.
+    return QString(" (thermal %1 %2)").arg(QString::number(base, 'f', QLocale::FloatingPointShortest),
+                                           QString::number(direct, 'f', QLocale::FloatingPointShortest));
 }
 
 inline auto registerThermal(graph::Module& module) {

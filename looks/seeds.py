@@ -96,6 +96,8 @@ assert any("reflected light only" in note for note in old["said"])
 assert "(thermal " not in scene(raw, thermal.replace(" air", ""), "p4")["scene"]
 uniform = subprocess.check_output([system, "109", "--set", "p4.surface-temperature=0 K"], timeout=10)
 assert "(thermal 0 0)" in scene(uniform, thermal, "p4")["scene"]
+tiny = subprocess.check_output([system, "109", "--set", "p4.surface-temperature=1 K"], timeout=10)
+assert "(thermal 0.0000000567037 0)" in scene(tiny, thermal, "p4")["scene"]
 
 for key, field in (("thermal-base", {"value": 0, "unit": "K"}),
                    ("thermal-solar", {"value": -1, "unit": "W/m2"}),
