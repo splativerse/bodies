@@ -103,7 +103,7 @@ The host sends this to Ray so it can resolve the ground. The scene's
 while the ground is being resolved. `orbit` retains its orbital viewpoint.
 
 A missing capability, missing input or cache failure preserves the previous
-mountain scene and explains the fallback in `said`. Wet worlds keep their
+mountain scene and explains the fallback in `said`. Partial seas keep their
 existing terrain and coastline rules.
 
 ### Applying the physical radius
@@ -140,6 +140,41 @@ neighboring sky scales by the ratio of applied to physical radius. The
 cached relief grid is independent of this choice. Compare
 `referenceRadiusM` with Ray's terrain telemetry before transferring a
 Cartesian pose. Ray's site report uses `radiusM` for its sample footprint.
+
+### Complete liquid seas
+
+The independent `bodies.surface.sea-radius` adapter uses the same radius
+interval for a known surface with `sea = 1` and `sea-phase = liquid`.
+It needs the standard plates template and Ray's `planet` fields
+`radius-sea-full`, `radius`, `sea-full`, `sea`, `bare`, `air` and
+`cover-zero`. No relief grid is needed. The sea level defines zero height.
+The ground below it is still an estimate.
+
+This projection requires vacuum or a resolved clear gas. For gas, the
+rounded radius must be at least 50 atmospheric scale heights. Unknown
+cloud cover allows a clear preview, with an explanation in `said`. A
+positive cloud fraction, unsupported atmosphere or missing capability
+keeps the previous projection. An out-of-range radius leaves a usable
+gas model intact. Partial seas and solid surfaces keep their own rules.
+
+```sh
+build/bin/system 66 --with climate |
+    build/bin/looks p1 --epoch 0 --at 12,-34,orbit \
+        --ray-forms "$("$RAY" --forms)" --scenes ../ray/scenes |
+    jq '{ground,stand,terrain,said}'
+```
+
+For this example `terrain.radiusM` is 10,090,198.67 m. The renderer uses
+10,090,199 m with gravity 20.7124 m/s² when it advertises `surface-gravity`.
+The terrain token `1-plates-sea1-r10090199` identifies both `ground` and
+`stand.planet`. The equatorial origin and local east, up and south axes
+stay fixed. The surface camera starts 3 m above sea level.
+
+A renderer advertising `local-solid box` can also receive an authored
+placement for this exact token. Both quick discovery and full visits
+read `placements/66/1-plates-sea1-r10090199.jsonl` under the configured
+resource root. Ray checks the included geometry. A placement saved
+for the Earth-sized projection stays attached to that projection.
 
 ## The ground
 

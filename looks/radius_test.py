@@ -17,10 +17,10 @@ facts = {r["id"]: r for r in map(json.loads, catalog.splitlines()) if "id" in r}
 earth = 6371000
 
 
-def visit(*args, capabilities=forms, body="p4", data=catalog, folder=scenes):
+def visit(*args, capabilities=forms, body="p4", data=catalog, folder=scenes, resources=""):
     result = subprocess.check_output(
         [looks, "--scenes", folder, "--maps", cache, "--plate", "unused", "--ray-forms", capabilities, body, *args],
-        input=data, env=dict(os.environ, SPLATIVERSE_RESOURCES=""), timeout=10)
+        input=data, env=dict(os.environ, SPLATIVERSE_RESOURCES=resources), timeout=10)
     return json.loads(result)
 
 
@@ -97,3 +97,85 @@ with tempfile.TemporaryDirectory() as cache:
     (Path(cache)/scene.parent).mkdir()
     (Path(cache)/scene).write_text((Path(scenes)/scene).read_text() + "\n(clear (box 0 0 1 1))\n")
     assert not visit(folder=cache)["terrain"]["radiusExplicit"]
+
+# Complete oceans need neither a relief grid nor a shoreline estimate.
+ocean_forms = ("planet ground sea sea-full radius radius-sea-full bare air cover-zero gas\n"
+               "material liquid density tension ior\nsun toward\nlocal-solid box\nsurface-gravity\n"
+               "sea-wind at offset toward speed\ndistant light\nfar-lights\nepoch")
+wind = [arg for key in ("latitude", "longitude", "toward", "speed") for arg in ("--set", "p1.wind-" + key + "=0")]
+ocean = subprocess.check_output([system, "66", "--with", "climate", *wind])
+rows = list(map(json.loads, ocean.splitlines()))
+host = next(row for row in rows if row.get("id") == "p1")
+requested = host["radius"]["value"] * earth
+datum = round(requested)
+terrain = f"1-plates-sea1-r{datum}"
+
+
+def at_sea(*args, capabilities=ocean_forms, **changes):
+    data = "\n".join(json.dumps(dict(r, **changes) if r is host else r) for r in rows).encode()
+    return visit(*args, capabilities=capabilities, data=data, body="p1", resources=cache)
+
+
+with tempfile.TemporaryDirectory() as cache:
+    schema = json.loads(subprocess.check_output([looks, "--schema", "--ray-forms", ocean_forms]))
+    adapter, = [e for e in schema["extensions"] if e["name"] == "bodies.surface.sea-radius"]
+    cap, = [r for r in adapter["requires"] if r["type"] == "capability"]
+    assert set(cap["fields"]) == {"sea", "sea-full", "radius", "radius-sea-full", "bare", "air", "cover-zero"}
+    view = at_sea("--at", "12,-34,orbit", "--epoch", "0")
+    assert view["ground"] == view["stand"]["planet"] == terrain
+    assert view["terrain"] == dict(radiusExplicit=True, referenceRadiusM=datum, radiusM=requested, continuousSea=True)
+    scene = view["scene"]
+    assert f"(radius {datum})" in scene and "(sea 1 sea-medium)" in scene and "(bare " in scene
+    assert f'(gas (height {host["gas-height"]["value"]})' in scene and "(cover 0)" in scene
+    assert "(sea-wind " in scene and "(speed 0)" in scene and f'(surface-gravity {host["gravity"]["value"]})' in scene
+    assert any("absorption is unknown" in note for note in view["said"])
+    for name, at, target in re.findall(r"\(viewpoint (\w+) \(at ([^)]+)\) \(target ([^)]+)\)", scene):
+        eye, to = numbers(at), numbers(target)
+        eye[1] += datum
+        to[1] += datum
+        orbit = name in ("orbit", "there")
+        assert abs(math.hypot(*eye) - datum - (5000000 if orbit else 3)) < .02
+        if orbit:
+            delta = [t-a for t, a in zip(to, eye)]
+            inward = -sum(a*b for a, b in zip(eye, delta)) / math.hypot(*delta)
+            assert inward > 0 and math.hypot(*eye)**2 - inward**2 < datum*datum
+        if name == "there":
+            assert abs(math.degrees(math.asin(-eye[2]/math.hypot(*eye))) - 12) < 1e-5
+            assert abs(math.degrees(math.atan2(eye[0], eye[1])) + 34) < 1e-5
+
+    for missing in ("radius", "radius-sea-full", "bare", "cover-zero", "gas", "toward"):
+        subset = ocean_forms.replace(" " + missing + " ", " ").replace(" " + missing + "\n", "\n")
+        assert "terrain" not in at_sea(capabilities=subset)
+    for changes in ({"radius": {"value": 1, "unit": "m"}}, {"cloud": {"value": .2}},
+                    {"sea": {"value": .999}}, {"sea-phase": {"value": "solid"}},
+                    {"gas-height": {"value": None, "unit": "m"}}):
+        assert "terrain" not in at_sea(**changes)
+    # Unsupported curvature preserves the selected optical model.
+    shallow = {"radius": {"value": 150000 / earth, "unit": "earth"}}
+    fallback = at_sea(**shallow)
+    assert "terrain" not in fallback and "(gas " in fallback["scene"]
+    assert any("50 scale heights" in text for text in fallback["said"])
+    vacuum = dict(shallow, air={"value": "lost"}, pressure={"value": 0, "unit": "bar"})
+    plain = at_sea(**vacuum)
+    assert plain["ground"].endswith("-r150000") and "(air 0)" in plain["scene"] and "(cover 0)" in plain["scene"]
+    vacuum["pressure"]["value"] = 1
+    assert "terrain" not in at_sea(**vacuum)
+
+    # A placement is written against one projection. Its local axes are
+    # east, up and south even when the host has a different radius.
+    assets = Path(cache) / "assemblies"
+    placements = Path(cache) / "placements/66"
+    assets.mkdir()
+    placements.mkdir(parents=True)
+    asset = dict(file="sample.inc", eye=[0, 1, 2], target=[0, 0, 0], focalLength=30)
+    (assets/"catalog.json").write_text(json.dumps({"sample": asset}))
+    (assets/"sample.inc").write_text("(local-solid hull (box (half .3 .06 .3)) (density 917) (at $anchor-x $anchor-y $anchor-z) white)")
+    node = dict(id="hull", kind="scene", parent="p1", asset="sample", latitude=.01, longitude=.02, height=.25)
+    (placements/(terrain+".jsonl")).write_text(json.dumps(node))
+    quick = at_sea("--quick")
+    assert quick["ground"] == terrain and "hull" in quick["places"]
+    assert "hull" not in at_sea("--quick", capabilities=ocean_forms.replace("local-solid box", ""))["places"]
+    assert "hull" not in at_sea("--quick", capabilities=ocean_forms.replace(" radius-sea-full", ""))["places"]
+    placed = at_sea("--place", "hull")
+    x, y, z = map(float, re.findall(r"\(let anchor-[xyz] ([^)]+)\)", placed["scene"]))
+    assert x > 0 and z < 0 and abs(math.hypot(x, y + datum, z) - datum - .25) < .00002

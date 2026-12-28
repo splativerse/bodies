@@ -612,10 +612,29 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         map.metadata["radiusExplicit"] = radius.has_value();
         map.metadata["referenceRadiusM"] = planetRadius;
     }
+    auto terrainInfo = map.metadata;
     // A global ocean has no surveyed coast. Never round partial inventory
     // up to a full ocean or invent ice support on a legacy renderer.
     const bool continuous = wet && wish.fullSea && seaFraction(body) == 1. &&
                             (ground != Ground::Frozen || wish.bare);
+    if (continuous && ground == Ground::Sea) {
+        // Both quick and full visits must resolve the same placement file.
+        // Only the stock plate template has a known equatorial origin and
+        // insertion points for the datum, ground and atmospheric controls.
+        static const QRegularExpression oceanTemplate(
+            R"re(^\(planet \(seed 1\) \(landforms plates\) \(sea 0\.71 water\) \(snow "[^"]+"\)\)$)re",
+            QRegularExpression::MultilineOption);
+        if (!wish.seaRadius) {
+            radiusNotes << "The renderer lacks support for a physical radius on a complete sea.";
+        } else if (!plainLandscape(text) || !oceanTemplate.match(text).hasMatch()) {
+            radiusNotes << "A physical sea radius needs the plain plates scene.";
+        } else if (const auto requested = wish.seaRadius(body, !gas.isEmpty(), radiusNotes)) {
+            radius = int(std::round(*requested));
+            planetRadius = *radius;
+            terrainInfo = {{"continuousSea", true}, {"radiusM", *requested},
+                           {"radiusExplicit", true}, {"referenceRadiusM", planetRadius}};
+        }
+    }
     // The legacy terrestrial palette is a preview. A liquid phase alone
     // establishes neither a water cycle nor suitability for vegetation.
     const bool waterCycle = value(body, "water") == "may be liquid" &&
@@ -624,9 +643,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto plates = surface::plateSea(seaFraction(body), continuous);
     const int percent = plates.percent;
     // Ray's full-sea tangent frame is at the equator on the prime meridian.
-    static constexpr Share ocean{{0, 0, surface::terrainRadiusM}, 0, 0, 1.2}; // 3 m including eye height
+    const Share ocean{{0, 0, planetRadius}, 0, 0, 1.2}; // 3 m including eye height
     const auto& own = continuous ? ocean : shareOf(percent);
-    const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}) :
+    const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}, planetRadius) :
                        mapped ? Frame({0, 0, 1}, planetRadius) : mountains;
     using places::operator*;
     // The initial named view clears all mapped relief until Ray probes the
@@ -635,7 +654,10 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const places::Vec shore = wet ? sky::up({own.latitude * degree, own.longitude * degree}) * (planetRadius + own.height + 1.8) : sky::up({23.6675 * degree, -156.03979 * degree}) * (planetRadius + (mapped ? approach : 2413.9));
     const auto here = spotOf(shore);
     const auto share = plates.share();
-    if (wet) terrain = plates.terrain();
+    if (wet) {
+        terrain = plates.terrain();
+        if (radius) terrain += "-r" + QString::number(*radius);
+    }
     const QString surface = wet && !continuous ? "coast" : "surface";
     // The orbits tab says over which latitude the sun stands. The hour is chosen: a
     // low sun in the morning, or the night that has most to see.
@@ -719,10 +741,14 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
                 .arg(material->density, 0, 'g', 15).arg(material->tension, 0, 'g', 15).arg(material->index, 0, 'g', 15));
         }
         text.replace(sea, "(sea " + share + (material ? " sea-medium)" : " water)") + (!snowy.hasMatch() ? medium : QString()));
-        bareSurface = !coastalPlants && wish.bare;
+        bareSurface = !coastalPlants && (wish.bare || radius.has_value());
         if (snowy.hasMatch()) {
             const auto file = table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile;
-            const auto land = bareSurface ? bare : QString();
+            auto land = bareSurface ? bare : QString();
+            if (radius) {
+                land += QString(" (radius %1)").arg(*radius);
+                if (airless) land += " (cover 0)";
+            }
             QString ice = open ? QString() : " (ice 0.62 0.7 0.78)";
             if (!open && continuous) {
                 if (!wish.solidFacets) {
@@ -766,7 +792,10 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         : wish.place == "home" ? "a valley, at the hour when the sun stands low at the " + surface + "."
         : (wet ? "a coast in the morning, with the sun " : "a summit in the morning, with the sun ") + plain(sky::seen(now.sun, here).height / degree, 0) + " degrees high.")};
     if (continuous) {
-        said[0] = "The sea covers all of " + id + ". Ray uses an Earth-radius sphere with an estimated seabed.";
+        said[0] = "The sea covers all of " + id + (radius
+            ? QString(". Ray applies a radius of %1 m and estimates the seabed.").arg(*radius)
+            : QString(". Ray uses an Earth-radius sphere with an estimated seabed."));
+        said << radiusNotes;
         if (!wish.at && wish.place != "orbit")
             said[1] = "The surface view starts at the equator and prime meridian. " + sunHigh(here);
     } else if (wet && !gas.isEmpty()) {
@@ -834,7 +863,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (wish.sky && (dark || high || wish.place == "orbit")) said << "The background star field is illustrative.";
     // Surveyed anchors use the terrain that Ray actually draws. Local metres
     // map to the east, up and south axes of the scene near its origin.
-    if (!radius && !wish.at && (wish.names || !wish.place.isEmpty())) {
+    // A local solid on a metric ocean needs its own datum-qualified placement.
+    // Ray validates the included assembly against the allowed geometry.
+    if ((!radius || (continuous && wish.localSolid)) && !wish.at && (wish.names || !wish.place.isEmpty())) {
         for (const auto& node : attachments(star["seed"].toInteger(-1), terrain, id)) {
             if ((!wish.names && wish.place != node.id) || places(text).contains(node.id) ||
                 node.id == "globe" || node.id == "moons" || node.id == "there") continue;
@@ -865,6 +896,6 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     const auto directional = localLights(bodies,body,star,illumination,wish,plainMapped && bareSurface,
                                          binding,light,text,said);
-    return {text, table, lights, continuous ? "continuous sea" : wet ? "coasts " + share : mapped ? terrain : "mountains",
-            said, {}, stand, true, illumination, render.records, map.metadata, directional};
+    const QString groundName = mapped || radius ? terrain : continuous ? "continuous sea" : wet ? "coasts " + share : "mountains";
+    return {text, table, lights, groundName, said, {}, stand, true, illumination, render.records, terrainInfo, directional};
 }

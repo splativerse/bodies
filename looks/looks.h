@@ -62,6 +62,8 @@ struct Wish {
     std::vector<Adapter> adapters = {};
     surface::MapWriter heightMap = nullptr;
     surface::Radius radius = nullptr;
+    surface::SeaRadius seaRadius = nullptr;
+    bool localSolid = false; // accepts an authored local box on a continuous liquid sea
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
     surface::SolidFacets solidFacets = nullptr;

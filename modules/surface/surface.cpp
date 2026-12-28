@@ -1,5 +1,6 @@
 #include "surface.h"
 #include "requirements.h"
+#include "../../system/physics.h"
 #include <cmath>
 
 namespace surface {
@@ -14,6 +15,39 @@ std::optional<double> airColumn(const QJsonObject& body) {
     const double ratio = (p / 1.01325) * (9.80665 / g);
     if (!std::isfinite(ratio) || ratio <= 0) return {};
     return ratio;
+}
+
+// A complete sea has a known level everywhere. Its reference sphere
+// does not depend on the height-map generator or the identity of the fluid.
+std::optional<double> seaRadius(const QJsonObject& body, bool clearGas, QStringList& notes) {
+    const auto field = [&](const char* key, const char* unit = nullptr) {
+        const auto row = body[key].toObject();
+        if (unit ? row["unit"] != unit : row.contains("unit")) return QJsonValue(QJsonValue::Undefined);
+        return row.value("value");
+    };
+    if (field("ground") != "yes" || field("sea") != 1 || field("sea-phase") != "liquid") {
+        notes << "A physical sea radius needs a confirmed liquid over the entire surface.";
+        return {};
+    }
+    const auto cloud = field("cloud"), pressure = field("pressure", "bar"), air = field("air");
+    const bool vacuum = (air == "lost" || air == "frozen") &&
+        (!body.contains("pressure") || pressure.isNull() || pressure == 0);
+    // The registered gas adapter has already checked the column and optical depths.
+    if ((!vacuum && !clearGas) || (body.contains("cloud") && !cloud.isNull() && cloud != 0)) {
+        notes << "A physical sea radius requires vacuum or a resolved clear gas without cloud cover.";
+        return {};
+    }
+    const double metres = field("radius", "earth").toDouble() * stars::physics::earthRadius;
+    const auto datum = std::round(metres);
+    if (!(datum >= 100000 && datum <= 20000000)) {
+        notes << "The sea needs a radius in Earth units that rounds to 100000 through 20000000 m.";
+        return {};
+    }
+    if (clearGas && datum < 50 * field("gas-height", "m").toDouble()) {
+        notes << "The sea radius must span at least 50 scale heights for this gas model.";
+        return {};
+    }
+    return metres;
 }
 
 // A material can be authored independently of coverage and phase. Require
@@ -60,6 +94,22 @@ void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
     scene += "\n(surface-gravity " + QString::number(g, 'g', 15) + ")\n";
 }
 } // namespace
+
+SeaRadius registerSeaRadius(graph::Module& module) {
+    using Need = graph::Requirement;
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {},
+        {"sea", "sea-full", "radius", "radius-sea-full", "bare", "air", "cover-zero"}}};
+    if (!offered(module, needs)) return nullptr;
+    for (auto kind : {"planet", "moon"}) {
+        for (auto key : {"ground", "sea", "sea-phase", "air", "cloud"})
+            needs.push_back({Need::Property, kind, key});
+        needs.push_back({Need::Property, kind, "pressure", "bar"});
+        needs.push_back({Need::Property, kind, "radius", "earth"});
+        needs.push_back({Need::Property, kind, "gas-height", "m"});
+    }
+    module.extend("bodies.surface.sea-radius", needs, [](auto&) {});
+    return seaRadius;
+}
 
 SeaMaterial registerSeaMaterial(graph::Module& module) {
     using Need = graph::Requirement;

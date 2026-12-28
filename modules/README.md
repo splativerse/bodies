@@ -55,6 +55,11 @@ radius of an airless, dry height map. It checks the body's declared
 radius and the map metadata. [Projection and terrain identity](../looks/README.md#applying-the-physical-radius)
 change together across named views, selected points and the neighboring sky.
 
+`bodies.surface.sea-radius` independently binds a [complete liquid sea](../looks/README.md#complete-liquid-seas)
+on a bare sphere. It requires explicit support for a radius on a complete
+sea and checks the resolved atmosphere. Gravity, material coefficients
+and wind remain independent bindings.
+
 ## Anchor a local wind observation
 
 The optional `bodies.wind.observation` extension accepts a steady wind on
