@@ -27,8 +27,20 @@ inline Ground groundOf(const QJsonObject& body) {
     const auto of = [&](const char* name) -> QJsonValue { return body[name].toObject()["value"]; }; // here and below not auto, which would be a reference into an object that is gone
     const auto water = of("water").toString();
     const auto sea = seaFraction(body);
-    if (sea && *sea > 0 && water == "may be liquid") return Ground::Sea;
-    if (sea && *sea > 0 && water == "frozen") return Ground::Frozen;
+    if (sea && *sea > 0) {
+        // Legacy catalogues only report water. A present but unresolved
+        // phase must not borrow an unrelated condensate's classification.
+        if (body.contains("sea-phase")) {
+            const auto phase = of("sea-phase").toString();
+            if (of("ground") == "yes" && !body["sea-phase"].toObject().contains("unit")) {
+                if (phase == "liquid") return Ground::Sea;
+                if (phase == "solid") return Ground::Frozen;
+            }
+        } else {
+            if (water == "may be liquid") return Ground::Sea;
+            if (water == "frozen") return Ground::Frozen;
+        }
+    }
     return water == "frozen" || of("class").toString() == "ice and rock" ? Ground::Ice : Ground::Rock;
 }
 

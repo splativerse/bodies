@@ -32,6 +32,7 @@ for phase in ("frozen", "may be liquid"):
     rows = [json.loads(s) for s in KEPT.splitlines() if s.strip()]
     target = next(b for b in rows if b.get("id") == "p12")
     target["water"]["value"] = phase
+    target["sea-phase"] = {"value": "solid" if phase == "frozen" else "liquid"}
     def ocean(fraction, *extra, fields="sea sea-full bare ice"):
         target["sea"]["value"] = fraction
         return looks("--scenes", SCENES, "--ray-forms", "planet " + fields, *extra,
@@ -68,6 +69,28 @@ for item in (planet, satellite):
     assert f"(surface-gravity {fact['value']})" in item["scene"]
 assert planet["scene"].split("(surface-gravity")[0].rstrip() == old["scene"].rstrip()
 entry = next(row for row in rows if row.get("id") == "p12")
+# A liquid is described by coefficients. Changing the name or the water
+# assessment must not substitute the standard material for an authored one.
+liquid = gravity.replace("planet bare", "planet sea bare") + "\nmaterial liquid density tension ior"
+schema, = looks("--schema", "--ray-forms", liquid)
+assert any(m["name"] == "bodies.surface.liquid" for m in schema["extensions"])
+def material(overrides, capabilities=liquid):
+    sample = [dict(r, **overrides) if r.get("id") == "p12" else r for r in rows]
+    return registered(capabilities, "p12", given="\n".join(map(json.dumps, sample)))[0]
+
+active = material({})
+assert "(sea 0.11 sea-medium)" in active["scene"]
+assert active["scene"].index("(material sea-medium") < active["scene"].index("(planet ")
+replacement = material({"sea-of": {"value": "other"}, "water": {"value": "frozen"},
+                        "sea-density": {"value": 517, "unit": "kg/m3"},
+                        "sea-index": {"value": 1.4}, "sea-tension": {"value": .03, "unit": "N/m"}})
+assert "(bare " in replacement["scene"] and "(ice " not in replacement["scene"]
+assert "(density 517) (tension 0.03) (ior 1.4)" in replacement["scene"]
+assert "sea-medium" not in material({}, liquid.removesuffix(" ior"))["scene"]
+for key, value in [("ground", "no"), ("sea", 0), ("sea-phase", "solid"), ("sea-phase", None),
+                   ("sea-index", .9), ("sea-tension", 0), ("sea-density", 998)]:
+    assert "sea-medium" not in material({key: {"value": value}})["scene"]
+assert any("default water" in s for s in material({"sea-index": {"value": None}})["said"])
 for invalid in ({"value": 3, "unit": "kg"}, {"value": None}, {"value": 0, "unit": "m/s2"}):
     entry["gravity"] = invalid
     fallback, = registered(gravity, "p12", given="\n".join(map(json.dumps, rows)))

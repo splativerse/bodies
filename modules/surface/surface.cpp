@@ -1,4 +1,5 @@
 #include "surface.h"
+#include "graph.h"
 #include <cmath>
 
 namespace surface {
@@ -15,6 +16,26 @@ std::optional<double> airColumn(const QJsonObject& body) {
     return ratio;
 }
 
+// A material can be authored independently of coverage and phase. Require
+// all three to agree before using coefficients for an active liquid surface.
+std::optional<Liquid> liquid(const QJsonObject& body) {
+    const auto read = [&](const char* key, const char* unit, double low, double high) -> std::optional<double> {
+        const auto row = body[key].toObject();
+        const auto n = row["value"].toDouble(-1);
+        if (!(*unit ? row["unit"] == unit : !row.contains("unit")) || !(n >= low && n <= high)) return {};
+        return n;
+    };
+    const auto sea = read("sea", "", 0, 1);
+    const auto phase = body["sea-phase"].toObject(), ground = body["ground"].toObject();
+    if (!sea || !*sea || phase["value"] != "liquid" || phase.contains("unit") ||
+        ground["value"] != "yes" || ground.contains("unit")) return {};
+    const auto density = read("sea-density", "kg/m3", 10, 30000);
+    const auto tension = read("sea-tension", "N/m", 1e-4, 1);
+    const auto index = read("sea-index", "", 1, 100);
+    if (!(density && tension && index)) return {};
+    return Liquid{*density, *tension, *index};
+}
+
 void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
     const auto fact = body["gravity"].toObject();
     const auto value = fact["value"];
@@ -26,6 +47,19 @@ void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
     scene += "\n(surface-gravity " + QString::number(g, 'g', 15) + ")\n";
 }
 } // namespace
+
+SeaMaterial registerSeaMaterial(graph::Module& module) {
+    using Need = graph::Requirement;
+    std::vector<Need> needs{{Need::Capability, "ray", "planet"}, {Need::Capability, "ray", "material"}};
+    for (auto kind : {"planet", "moon"}) {
+        for (auto key : {"ground", "sea", "sea-phase", "sea-index"})
+            needs.push_back({Need::Property, kind, key});
+        needs.push_back({Need::Property, kind, "sea-density", "kg/m3"});
+        needs.push_back({Need::Property, kind, "sea-tension", "N/m"});
+    }
+    module.extend("bodies.surface.liquid", needs, [](auto&) {});
+    return liquid;
+}
 
 Adapter registerGravity(graph::Module& module) {
     using Need = graph::Requirement;

@@ -73,6 +73,9 @@ assert retained["facts"]["sea-of"]["value"] == "methane"
 # Renderer caps are not physical coastlines.
 ocean = mapped(generate("10", "--with", "climate"), "p13")
 assert ocean["standpoint"]["facts"]["sea"]["value"] == 1
+assert ocean["standpoint"]["facts"]["sea-phase"]["value"] == "solid"
+assert ocean["standpoint"]["facts"]["sea-density"]["unit"] == "kg/m3"
+assert ocean["standpoint"]["facts"]["sea-tension"]["value"] is None
 only, = ocean["classes"]
 assert only["phase"] == "solid" and only["letters"] == "sea" and only["words"] == "frozen sea" and only["share"] == 1
 assert "coasts" not in ocean["standpoint"]["layers"] and not ocean["coasts"]["fine"]

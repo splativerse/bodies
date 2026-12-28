@@ -391,6 +391,11 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // up to a full ocean or invent ice support on a legacy renderer.
     const bool continuous = wet && wish.fullSea && seaFraction(body) == 1. &&
                             (ground != Ground::Frozen || wish.bare);
+    // The legacy terrestrial palette is a preview. A liquid phase alone
+    // establishes neither a water cycle nor suitability for vegetation.
+    const bool waterCycle = value(body, "water") == "may be liquid" &&
+        (!body.contains("sea-of") || value(body, "sea-of") == "water");
+    const bool coastalPlants = !continuous && ground == Ground::Sea && waterCycle;
     const int percent = continuous ? 100 : seaPercent(body);
     // Ray's full-sea tangent frame is at the equator on the prime meridian.
     static constexpr Share ocean{{0, 0, planetRadius}, 0, 0, 1.2}; // 3 m including eye height
@@ -458,6 +463,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto c = groundColor(body).value_or(sky::colorOf(body));
     const auto bare = " (bare " + three({c[0], c[1], c[2]}, 4) + ")";
     constexpr const char *white = "snow 2 2 1000\n1 1\n1 1\n", *none = "snow 2 2 1000\n0 0\n0 0\n";
+    const auto material = ground == Ground::Sea && wish.seaMaterial ? wish.seaMaterial(body) : std::nullopt;
     bool bareSurface = false;
     if (wet) {
         if (continuous) {
@@ -468,13 +474,24 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         // A Ray that reads tables of snow has one in this scene, by a name that counts from its folder.
         static const QRegularExpression named(R"re(\(snow "([^"]+)"\))re");
         const auto snowy = named.match(text);
-        table = snowy.hasMatch() && !wish.names ? snow(bodies, id) : QString();
+        table = snowy.hasMatch() && !wish.names && (waterCycle || !open) ? snow(bodies, id) : QString();
+        if (open && !waterCycle) table = none;
         if (table.isEmpty() && !open) table = white;
         static const QRegularExpression sea(R"(\(sea 0\.71 water\))");
         if (!sea.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "The sea in continents.scene is written in another way than looks knows."};
-        text.replace(sea, "(sea " + share + " water)" + (!snowy.hasMatch() ? medium : QString()));
-        bareSurface = continuous || (snowy.hasMatch() && !open);
-        if (snowy.hasMatch()) text.replace(snowy.captured(0), "(snow \"" + (table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile) + "\")" + weather + (open ? QString() : bare + " (ice 0.62 0.7 0.78)"));
+        if (material) {
+            // Only validated numeric values cross into scene instructions.
+            text.prepend(QString("(material sea-medium (type liquid) (density %1) (tension %2) (ior %3))\n")
+                .arg(material->density, 0, 'g', 15).arg(material->tension, 0, 'g', 15).arg(material->index, 0, 'g', 15));
+        }
+        text.replace(sea, "(sea " + share + (material ? " sea-medium)" : " water)") + (!snowy.hasMatch() ? medium : QString()));
+        bareSurface = !coastalPlants && wish.bare;
+        if (snowy.hasMatch()) {
+            const auto file = table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile;
+            const auto land = bareSurface ? bare : QString();
+            text.replace(snowy.captured(0), "(snow \"" + file + "\")" + weather + land +
+                         (open ? QString() : " (ice 0.62 0.7 0.78)"));
+        }
     } else {
         static const QRegularExpression planet(R"(\(planet .*\))"), home(R"(\(camera .*\))");
         if (!planet.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "continents.scene has no planet any more."};
@@ -492,7 +509,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         const double is = sky::seen(now.sun, at).height / degree;
         return is < 0 ? QString("The sun does not rise there on this day, so ") + (is < -6 ? "it is dark." : "there is only twilight.") : "The hour is our choice: the sun stands " + plain(is, 0) + " degrees high.";
     };
-    QStringList said{wet ? "Ray's own planet stands in for " + id + ", with its own size, coasts, " + (open ? "plants, " : "") + "air and weather." : "Ray's own mountains stand in for the ground of " + id + ", on a planet as large as the Earth.",
+    QStringList said{wet ? "Ray's own planet stands in for " + id + ", with its own size, coasts, " + (coastalPlants ? "plants, " : "") + "air and weather." : "Ray's own mountains stand in for the ground of " + id + ", on a planet as large as the Earth.",
         wish.at ? sunHigh(there)
         : "The place is our choice: " + (dark ? QString(wet ? "a coast at night" : "a summit at night") + ", at the hour with most to see in the sky."
         : wish.place == "orbit" ? "in orbit, where the sun stands " + plain(over / degree, 0) + " degrees high over the ground below."
@@ -501,7 +518,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (continuous) {
         said[0] = "The sea covers all of " + id + ". Ray uses an Earth-radius sphere with an estimated seabed.";
         if (!wish.at && wish.place != "orbit")
-            said[1] = "The surface view is 3 m above sea level at the equator and prime meridian. " + sunHigh(here);
+            said[1] = "The surface view starts at the equator and prime meridian. " + sunHigh(here);
     }
     if (mapped) {
         said[0] = "Generated dry relief for " + id + ". Ray uses an Earth-radius sphere and adds local detail.";
@@ -532,11 +549,18 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (cloud.isDouble()) said << (cloud.toDouble() < .05 ? "Its climate has hardly any clouds. Ray draws a few." : "Clouds cover " + percentOf(cloud.toDouble()) + " of it, as its climate says.");
     }
     if (glows(body) && !open) said << "The ground would glow. Ray cannot draw that yet, so it is painted orange.";
+    if (ground == Ground::Sea) {
+        if (material) said << "Sea density, surface tension and refractive index use body-level values. Absorption and scattering use defaults.";
+        else if (wish.seaMaterial) said << "Incomplete or invalid liquid properties. Ray uses default water.";
+        else said << "This renderer did not advertise the liquid material fields. The sea uses default water.";
+    } else if (!wet && seaFraction(body).value_or(0.) > 0) {
+        said << "The reported sea has no usable phase. Ray substitutes dry terrain.";
+    }
     if (!seaFraction(body)) said << "Sea coverage is unknown. Ray uses dry terrain as a stand-in.";
     if (ground == Ground::Ice) said << (water == "frozen" ? "Water is classified as frozen. Ray approximates ice cover with a white surface." : "Its ground is of ice and rock, drawn white.");
     else if (ground == Ground::Rock) said << QString(water.startsWith("boils") ? "Its water boils away, so the ground is bare." : "Its ground is bare rock.") + (wish.bare ? "" : " This Ray gives it the colors of the Earth.");
     else {
-        if (!continuous && !table.isEmpty()) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";
+        if (!continuous && !table.isEmpty() && table != none) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";
         if (ground == Ground::Frozen) said << (open ? "Its water is frozen. In Ray the sea stays open." : "Its water is frozen, and the sea too.");
         const double states = value(body, "sea").toDouble(-1);
         if (continuous) said << "There is no coastline.";

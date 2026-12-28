@@ -117,11 +117,17 @@ existing terrain and coastline rules.
 | Ice, and no sea | Dry relief or fallback mountains | White all year, steep rock shows |
 | Only rock, or the water boils away | Dry relief or fallback mountains | Bare rock without snow |
 
-**Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` view opens 3 m above the equator at longitude zero. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
+**Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.
 
-Bare ground uses `ground-color` when available, otherwise the color of the distant body. Above 1,000 K the surface model approximates the glow with orange paint. Scenes with seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
+Bare ground uses `ground-color` when available, otherwise the color of the distant body. Above 1,000 K the surface model approximates the glow with orange paint. Partial seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
+
+### Liquid materials
+
+The `bodies.surface.liquid` adapter registers when Ray advertises a sea and all four material fields `liquid density tension ior`. The adapter accepts finite values in supported units and ranges for an accessible surface with positive coverage and a liquid phase. Invalid or incomplete properties leave the default water material in place with a diagnostic. The same material form accepts other numerical coefficients. The name of the liquid never enters shader selection.
+
+Density and surface tension drive the wave spectrum. The refractive index drives reflections. The [body-level estimates](../system/README.md#sea-material) specify reference conditions. Absorption and scattering still use the default optical medium. The preview uses a terrestrial vegetation palette only for partial seas consistent with a liquid water cycle. It supplies no evidence of life.
 
 ### Atmosphere and surface ice
 

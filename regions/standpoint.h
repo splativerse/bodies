@@ -52,6 +52,10 @@ inline QJsonObject standpoint(const QJsonObject& body, const QJsonObject& map, b
         if (stars::standpoint::hasGround(profile)) {
             for (const char* key : {"nitrogen", "carbon-dioxide", "methane", "sea-of", "sea", "water", "buried-water",
                                     "freezes", "cloud", "white", "thawed"}) copy(key);
+            copy("sea-phase");
+            copy("sea-density", "kg/m3");
+            copy("sea-tension", "N/m");
+            copy("sea-index");
             copy("heat-below", "W/m2");
             copy("ice-shell", "km");
             copy("warmth", "K");

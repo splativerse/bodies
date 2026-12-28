@@ -1,6 +1,7 @@
 // Adapt a resolved system to Ray's current landscape scenes.
 #pragma once
 #include "../modules/surface/height_map.h"
+#include "../modules/surface/surface.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -57,6 +58,7 @@ struct Wish {
     std::vector<Adapter> adapters = {};
     surface::MapWriter heightMap = nullptr;
     QString maps;
+    surface::SeaMaterial seaMaterial = nullptr;
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.

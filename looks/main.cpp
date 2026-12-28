@@ -103,6 +103,9 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.air = has("planet", "air");
     wish.zeroCover = has("planet", "cover-zero");
     wish.fullSea = has("planet", "sea") && has("planet", "sea-full");
+    if (has("planet", "sea") && has("material", "liquid") && has("material", "density") &&
+        has("material", "tension") && has("material", "ior"))
+        wish.seaMaterial = surface::registerSeaMaterial(graph);
     if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
     if (has("planet", "height-map")) wish.heightMap = surface::registerHeightMap(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
