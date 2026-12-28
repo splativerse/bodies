@@ -3,7 +3,7 @@
 Bodies provides optional modules for [Splativerse](https://github.com/splativerse/splativerse). A local [Latentverse](https://github.com/splativerse/latentverse) scene can run without any of them.
 
 - Use [atlas](atlas/README.md) to add selected kinds, references, periodic addresses or formation history to the local graph. It validates named instances. A planet can belong to a system and orbit a separate barycenter.
-- Use [system](system/README.md) to generate a physical system from a seed or load one from a file. This configuration starts at a star. The [sampler](sample/README.md) extends it with local scene placements and point queries.
+- Use [system](system/README.md) to generate a physical system from a seed or load one from a file. This configuration starts at a star. The [optional Life profile](system/README.md#search-for-a-scenario-biosphere) supports bounded searches for occupied worlds. The [sampler](sample/README.md) extends the system with local scene placements and point queries.
 - Use [debris-ray](modules/debris/README.md#directional-geometric-optical-depth) to measure a line of sight through a stellar belt without rendering it.
 - Use [looks](looks/README.md) to translate a generated body into the scene language of the current Ray landscape renderer.
 

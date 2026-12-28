@@ -14,6 +14,46 @@ ctest --test-dir build -R system
 
 `--keep` marks the output as kept. `--at p4` prints one body, what it goes around, and all below it. `--with climate` adds the climate, and `--with places` where the bodies stand, see below. `--rules` prints the table of all properties, `--all` adds the candidates that found no room and the reason, and `--orbit` sorts the table from the star outward.
 
+## Search for a scenario biosphere
+
+To try the optional [Life occurrence scenario](https://github.com/splativerse/life#choose-a-world-occurrence-scenario), supply a Life checkout at revision `2e2b7aa` or a compatible successor. An embedding build can also define the `life_occurrence` target before adding Bodies. Selection requires both the dependency and the runtime option. The ordinary system generator, including its seed revision, stays unchanged.
+
+```sh
+cmake -S . -B build-life -DLIFE=../life
+cmake --build build-life --target system
+ctest --test-dir build-life -R system-biosphere
+build-life/bin/system --with biosphere --schema
+build-life/bin/system --with biosphere --rules
+```
+
+The [adapter](biosphere.cpp) supplies four properties on planets. `biosphere-world` and `biosphere-key` are the graph entry ID and its full 64-bit seed, encoded as text. `biosphere-age` in Gyr assumes coeval formation with the root star. `biosphere-eligible` screens for terrestrial vegetation in this scenario. It requires exposed ground and a partial water sea. The climate model must converge and predict liquid water at the global annual mean sea-level temperature and modeled atmospheric pressure. This conservative test can miss seasonal havens. It cannot predict local soil moisture, oxygen, nutrients, or the presence of organisms at a landing site.
+
+The screen uses the [climate phase relation](../climate/climate.h) with `warmth` in K and `climate-pressure` converted from bar to Pa. The latter includes modeled changes in carbon dioxide. The search below separately constrains `pressure`, the initial atmosphere. The occurrence profile has no independent Earth-like pressure cutoff. Missing or unconverged climate evidence leaves occupancy unknown where a climate is needed. Known exclusions such as a methane sea can rule out this scenario independently. Add `--with climate` to inspect the modeled fields and use the climate-refined `water` property in searches.
+
+Life revision 1 selects established worlds from eligible planets at least **0.5 Gyr** old whose draw is below **0.5**. These are scenario assumptions. The draw depends only on the generator key, identity and occurrence revision. `biosphere-reason` explains the outcome. The model provides no estimate of the real frequency of life.
+
+### Reproduce the bounded search
+
+```sh
+coast='kind=planet class=rock ground=yes pressure>0.65 pressure<1.6 sea>0.08 sea<0.88 gravity>6 gravity<15 light>0.55 light<1.5 water=liquid warmth>273 warmth<305 cloud>0.05 settled=yes'
+build-life/bin/system --with climate --with biosphere --seeds 20000 \
+  --find "$coast biosphere=established" --find "$coast biosphere=sterile" > coast.jsonl
+build-life/bin/system 17305 --with biosphere --inspect p2.biosphere-eligible
+build-life/bin/system 17305 --with biosphere --inspect p2.biosphere-reason
+build-life/bin/system 17305 --with biosphere --set p2.biosphere-fraction=0 --inspect p2.biosphere
+```
+
+The generated search returned four worlds with identical eligibility under this screen. A fresh query restores the same draw. The last command changes the scenario fraction for the same world, retaining its physical inputs and draw while making the result sterile.
+
+| Seed and body | Outcome | Age (Gyr) | Draw | Climate pressure (bar) | Mean (K) | Sea fraction |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 5158/p3 | established | 1.963 | 0.096957 | 1.27315 | 287.100 | 0.496871 |
+| 8946/p3 | established | 0.969892 | 0.041265 | 0.684859 | 282.222 | 0.610824 |
+| 17305/p2 | established | 2.7649 | 0.253770 | 1.35271 | 293.894 | 0.343593 |
+| 9354/p6 | sterile | 0.684093 | 0.966414 | 0.975774 | 274.786 | 0.119271 |
+
+Keep the selected parts, host and Life revisions, scenario parameters, query and seed range with any saved results. Population composition and actual ground observations require separate site samples. Nothing in this profile changes vegetation placement or the opening view.
+
 ## Optional wide companions
 
 Use `--with companions` to search a generated profile that can put a second
