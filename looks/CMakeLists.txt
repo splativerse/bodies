@@ -20,6 +20,11 @@ if(NOT BODIES_TESTS)
 endif()
 add_executable(looks_test test.cpp)
 target_link_libraries(looks_test PRIVATE looks_of_bodies neighbors)
+if(TARGET land_sites)
+    add_executable(delivery_test delivery_test.cpp)
+    target_link_libraries(delivery_test PRIVATE life_community)
+    add_test(NAME region-delivery COMMAND delivery_test)
+endif()
 
 add_test(NAME looks-system COMMAND sh -c "$<TARGET_FILE:system> - --with climate < ${CMAKE_CURRENT_SOURCE_DIR}/../system/kept-190.jsonl > kept.jsonl")
 set_tests_properties(looks-system PROPERTIES FIXTURES_SETUP kept)
@@ -28,6 +33,8 @@ set_tests_properties(looks PROPERTIES FIXTURES_REQUIRED kept)
 if(Python3_FOUND)
     if(TARGET land_sites)
         add_test(NAME coastal-placement COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/patch_test.py
+                 $<TARGET_FILE:system> $<TARGET_FILE:looks> ${CMAKE_CURRENT_SOURCE_DIR}/scenes)
+        add_test(NAME looks-stream-replay COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/stream_replay_test.py
                  $<TARGET_FILE:system> $<TARGET_FILE:looks> ${CMAKE_CURRENT_SOURCE_DIR}/scenes)
     endif()
     add_test(NAME looks-fragments COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/fragment_test.py

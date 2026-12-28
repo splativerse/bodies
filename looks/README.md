@@ -211,6 +211,13 @@ run `./splat 17305 --with biosphere --no-session` and enter `go p2 coast`.
 The location selects the observer. Other sites on this terrain use the
 same population rules. A sterile or unresolved site supplies no plants.
 
+Keep the `kept` header when piping a saved catalogue to `looks`. It tells
+the worker to use the saved draws, including the climate inputs that
+govern placement. Without a header the worker regenerates draws at full
+precision. If an established host fails validation or the build lacks
+Life, the stream reports `unavailable` and the scene uses bare terrain.
+Renderers unable to disable stock plants receive a refusal instead.
+
 For dry relief and frozen seas the additional capability is
 `scatter-solid-stream`. Try `go p5 -7.3377269 -28.3366886` in system 190 or
 `go p13 0 0` in system 10. The [substrate sampler](../modules/substrate/README.md)
@@ -228,6 +235,16 @@ observer approaches from. The [surface sampler](../sample/README.md) owns
 ground influence and cross-boundary placement. Static resources remain
 readable for historical scenes and compatibility tests.
 
+For living surfaces, `looks` prepares the [Life shapes](https://github.com/splativerse/life#generate-a-rooted-plant)
+once per scene. Revision 2 provides 24 tuft meshes and 18 woody meshes,
+including pole, compact and branching forms. The material library
+distinguishes opaque bark and translucent foliage. A positive trunk
+radius gives the renderer a solid contact dimension. Each worker checks
+the pool ID and reads a compact `palette` in `surface.json`. Each entry
+holds lineage ID, variant, model name and measured height in metres.
+The workers need no OBJ files. Older manifests without a palette or
+morphology revision use the original tuft names and stock trees.
+
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.
@@ -243,6 +260,15 @@ request per line. A request identifies a cube region in `home` as
 Each cell holds a unit direction in three components, ground and sea
 heights in metres, grade and wet fraction. See the [region
 sampler](../sample/README.md) for neighboring measurements.
+
+The worker resolves the population and material grid before applying
+the 32,768 record limit. Each region can contain at most 8,576 primary
+roots. If their shoots exceed the remaining capacity, all primaries
+stay and a stable rank of shoot IDs decides which shoots to send.
+`omitted` reports how many were left out when this happens. `limited`
+counts delivered shapes whose scale reached the display limits of
+0.01 to 2 or the 52 m height ceiling. The physical height remains
+available in the inspection data.
 
 Add `"facts":true` to inspect accepted placements. The reply gains a
 `facts` object while the original records and material grid stay identical.

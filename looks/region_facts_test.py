@@ -10,6 +10,7 @@ import subprocess
 def inspect(looks, folder, scene, radius, revision, measurements):
     resource = Path(folder) / "surface.json"
     resource.write_text(scene["files"]["surface.json"])
+    manifest = json.loads(resource.read_text())
     cells, halo = [], []
     for z in range(-1, 9):
         for x in range(-1, 9):
@@ -32,6 +33,33 @@ def inspect(looks, folder, scene, radius, revision, measurements):
     facts = detailed.pop("facts")
     assert detailed == plain and "facts" not in plain
     assert facts["version"] == 1 and facts["revision"] == revision and facts["measurements"] == measurements
+    palette = {}
+    if measurements == ["heightM"]:
+        assert manifest["morphologyRevision"] == scene["surfaceStream"]["morphologyRevision"] == 2
+        assert manifest["pool"] == scene["surfaceStream"]["pool"]
+        palette = {(model, v): (line, height) for line, v, model, height in manifest["palette"]}
+        declared = json.loads(scene["files"]["surface.scatter.json"])["prototypes"]
+        assert len(palette) == len(declared) == 42
+        assert sum(p["trunkRadiusM"] > 0 for p in declared) == 18
+        for p in declared:
+            name, v = p["model"], p["variant"]
+            assert palette[name, v][1] == p["heightM"]
+            if p["trunkRadiusM"] > 0:
+                assert not p["flexible"]
+                mtl = scene["files"][name+str(v)+".mtl"]
+                assert "translucent 0\n" in mtl and "translucent 0.6\n" in mtl
+        # A revision 1 resource selects stock woody meshes. The worker
+        # still returns identical IDs, parent links and physical dimensions.
+        original = dict(manifest)
+        del original["palette"], original["morphologyRevision"]
+        resource.write_text(json.dumps(original))
+        command = [looks, "--surface-worker", resource]
+        previous = json.loads(subprocess.check_output(command, text=True, input=json.dumps(queries[1]), timeout=10))
+        assert previous["facts"] == facts and previous["rg8"] == plain["rg8"]
+        assert any(not name.startswith("shape-") for name, _ in previous["models"])
+        for invalid in (dict(manifest, pool="wrong"), dict(manifest, palette=manifest["palette"][:-1])):
+            resource.write_text(json.dumps(invalid))
+            assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2
     records = base64.b64decode(plain["records"], validate=True)
     rows = base64.b64decode(facts["rows"], validate=True)
     count, = struct.unpack_from("<I", records)
@@ -58,6 +86,11 @@ def inspect(looks, folder, scene, radius, revision, measurements):
             owner = None if parent == 65535 else ids[parent]
         assert key and key not in items
         items[key] = (facts["labels"][label], owner, secondary, dims.unpack_from(rows, f))
+        if palette:
+            line, height = palette[tuple(plain["models"][model])]
+            assert items[key][0]["lineageId"] == line
+            target = items[key][-1][0]
+            assert math.isclose(scale, max(.010001, min(2., 52./height, target/height)), rel_tol=2e-6)
         ids.append(key)
         f += dims.size
     assert r == len(records) and f == len(rows)

@@ -19,15 +19,24 @@ Model stock(life::Form form,double h,const std::string& lineage) {
     throw std::runtime_error("Unknown growth form");
 }
 
+QString modelName(const std::string& lineage) {
+    return "shape-" + QString::number(graph::keyed(0,lineage),16) + "-";
+}
 
 std::optional<Model> Prototypes::select(const life::Entity& entity) {
+    // Retain stock trees on the original fixed-patch path.
+    if (entity.form!=life::Form::Tuft) return std::nullopt;
     const auto spec = life::prototypeOf(entity);
     if (!spec) return std::nullopt;
-    const auto key = std::pair{spec->lineageId,spec->variant};
+    return add(*spec);
+}
+Model Prototypes::add(const life::Prototype& spec) {
+    const auto key = std::pair{spec.lineageId,spec.variant};
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    const auto g = spec->generate(spec->lineageId,spec->variant);
-    const auto name = "shape-" + QString::number(graph::keyed(0,spec->lineageId),16) + "-";
-    const auto symbol = name + QString::number(spec->variant);
+    if (cache.size()>=64 || spec.variant>3) throw std::runtime_error("Surface prototype limit exceeded");
+    const auto g = spec.generate(spec.lineageId,spec.variant);
+    const auto name = modelName(spec.lineageId);
+    const auto symbol = name + QString::number(spec.variant);
     if (files.contains(symbol+".obj")) throw std::runtime_error("Ambiguous prototype name");
     const auto tag = symbol.toStdString();
     std::ostringstream mesh, palette;
@@ -37,21 +46,33 @@ std::optional<Model> Prototypes::select(const life::Entity& entity) {
     for (const auto& v : g.vertices) mesh << "v " << v[0] << ' ' << v[1] << ' ' << v[2] << '\n';
     for (size_t i=0; i<g.colors.size(); ++i) {
         const auto& c = g.colors[i];
+        const auto through = g.translucency.empty() ? spec.translucency : g.translucency.at(i);
         palette << "newmtl " << tag << i << "\nKd " << c[0] << ' ' << c[1] << ' ' << c[2]
-                << "\ntranslucent " << spec->translucency << '\n';
+                << "\ntranslucent " << through << '\n';
     }
-    for (size_t i=0; i<g.triangles.size(); ++i) {
-        const auto& face = g.triangles[i];
+    auto triangle=[&](size_t i) {
+        const auto& face=g.triangles.at(i);
+        mesh << "f " << face[0]+1 << ' ' << face[1]+1 << ' ' << face[2]+1 << '\n';
+    };
+    if (g.trunkRadiusM>0) {
+        // Group the many interleaved leaves and twigs by material. The
+        // original ribbon assets retain their face order and file bytes.
+        for (size_t m=0; m<g.colors.size(); ++m) {
+            mesh << "usemtl " << tag << m << '\n';
+            for (size_t i=0; i<g.triangles.size(); ++i)
+                if (g.materials.at(i)==m) triangle(i);
+        }
+    } else for (size_t i=0; i<g.triangles.size(); ++i) {
         if (!i || g.materials.at(i) != g.materials.at(i-1))
             mesh << "usemtl " << tag << unsigned(g.materials.at(i)) << '\n';
-        mesh << "f " << face[0]+1 << ' ' << face[1]+1 << ' ' << face[2]+1 << '\n';
+        triangle(i);
     }
     files[symbol+".obj"] = QString::fromStdString(mesh.str());
     files[symbol+".mtl"] = QString::fromStdString(palette.str());
     bindings += QString("(obj-mesh %1 \"%1.obj\")\n").arg(symbol);
-    declarations.append(QJsonObject{{"model",name},{"variant",int(spec->variant)},{"heightM",g.heightM},
-                                    {"trunkRadiusM",g.trunkRadiusM},{"flexible",spec->flexible}});
-    Model model{name,int(spec->variant),g.heightM,g.radiusM};
+    declarations.append(QJsonObject{{"model",name},{"variant",int(spec.variant)},{"heightM",g.heightM},
+                                    {"trunkRadiusM",g.trunkRadiusM},{"flexible",spec.flexible}});
+    Model model{name,int(spec.variant),g.heightM,g.radiusM};
     cache.emplace(key,model);
     return model;
 }

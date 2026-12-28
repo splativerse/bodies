@@ -4,6 +4,7 @@
 #include "../system/physics.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "prototypes.h"
+#include "delivery.h"
 #include "../sample/region_population.h"
 #include "../system/biosphere.h"
 #include "../system/stars.h"
@@ -24,24 +25,57 @@ QString hash(const QByteArray& data) {
 }
 
 #ifdef BODIES_HAS_PLACEMENT
-// The complete prototype set belongs to the world, independent of the
-// camera or which region happens to enter the worker first.
-struct Shapes {
+// Generate the mesh library only once, when publishing the scene. Workers
+// read a compact, pool-bound table of model names and measured heights.
+Prototypes shapesFor(const life::Pool& pool,QJsonObject& input) {
     Prototypes resources;
-    std::map<std::string,std::array<Model,4>> variants;
+    QJsonArray palette;
+    for (const auto& l : pool.lineages)
+        for (const auto& spec : life::prototypesOf(l)) {
+            const auto model=resources.add(spec);
+            palette.append(QJsonArray{QString::fromStdString(l.id),model.variant,model.name,model.height});
+        }
+    input["pool"]=QString::fromStdString(pool.id);
+    input["morphologyRevision"]=life::morphologyRevision;
+    input["palette"]=palette;
+    return resources;
+}
 
-    explicit Shapes(const life::Pool& pool) {
+struct Shapes {
+    std::map<std::string,std::array<Model,4>> variants;
+    bool legacy;
+    Shapes(const life::Pool& pool,const QJsonObject& input)
+        : legacy(!input.contains("palette") && !input.contains("morphologyRevision")) {
+        if (input["pool"].toString()!=QString::fromStdString(pool.id))
+            throw std::runtime_error("Surface resource belongs to a different species pool");
+        if (!legacy && input["morphologyRevision"].toInt()!=life::morphologyRevision)
+            throw std::runtime_error("Unrecognized surface morphology");
+        const auto palette=input["palette"].toArray();
+        int i=0;
         for (const auto& l : pool.lineages) {
-            if (l.form != life::Form::Tuft) continue;
-            for (int v=0; v<4; ++v) {
-                life::Entity exemplar{"",l.id,{},l.form,l.stratum,0,0,0,v>=2 ? .80 : .34,bool(v&1)};
-                variants[l.id][v] = resources.select(exemplar).value();
+            if (legacy && l.form!=life::Form::Tuft) continue;
+            const auto name=modelName(l.id);
+            for (const auto& spec : life::prototypesOf(l)) {
+                const auto v=spec.variant;
+                // First-generation streams used these measured tuft tops
+                // and stock woody models. No geometry is needed to replay.
+                double height=(v&2) ? .80f : .34f;
+                if (!legacy) {
+                    const auto row=palette.at(i++).toArray();
+                    height=row.at(3).toDouble();
+                    if (row.size()!=4 || row.at(0).toString()!=QString::fromStdString(l.id) ||
+                        row.at(1).toInt(-1)!=int(v) || row.at(2).toString()!=name || !(height>0 && height<=54))
+                        throw std::runtime_error("Invalid surface palette entry");
+                }
+                variants[l.id].at(v)={name,int(v),height,0.};
             }
         }
+        if (i!=palette.size() || i>64) throw std::runtime_error("Invalid surface palette size");
     }
     Model model(const life::Entity& e) const {
-        if (const auto spec = life::prototypeOf(e))
-            return variants.at(spec->lineageId).at(spec->variant);
+        if (!legacy || e.form==life::Form::Tuft)
+            if (const auto spec=life::prototypeOf(e))
+                return variants.at(spec->lineageId).at(spec->variant);
         return stock(e.form,e.heightM,e.lineageId);
     }
 };
@@ -102,13 +136,14 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         auto& border = region.halo.emplace();
         for (int i=0;i<36;++i) border[i] = measurement(halo[i].toArray());
     }
-    const auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,request["woodyOnly"].toBool());
+    auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,request["woodyOnly"].toBool());
     QByteArray grid;
     auto encode = [](double v){ return char(std::lround(255*std::clamp(v,0.,1.))); };
     for (int i=0;i<64;++i) {
         grid.append(encode(page.fines[i]));
         grid.append(encode(page.mat[i]));
     }
+    const auto omitted=limitDelivery(page.entities);
     RegionRecords records;
     const bool facts=request["facts"].toBool();
     std::unordered_map<std::string_view,quint8> labels;
@@ -136,7 +171,9 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
             records.describe(label,{e.heightM},RegionRecords::externalParent,e.parentId);
         } else throw std::runtime_error("Missing surface parent");
     }
-    return records.reply(home,grid,limited);
+    auto reply=records.reply(home,grid,limited);
+    if (omitted) reply["omitted"]=qint64(omitted);
+    return reply;
 }
 #endif
 
@@ -158,7 +195,10 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
     QJsonObject summary{{"id",id},{"host",input["body"]},{"seconds",input["seconds"]},
                         {"prototypeCount",resources.declarations.size()},{"regionWidth",128}};
     if (!support.isEmpty()) summary["support"]=support;
-    else summary["pool"]=input["pool"];
+    else {
+        summary["pool"]=input["pool"];
+        summary["morphologyRevision"]=input["morphologyRevision"];
+    }
     report["surfaceStream"]=summary;
 }
 
@@ -184,7 +224,7 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
                   Scene& scene,QJsonObject& files,QJsonObject& report) {
     const bool frozen=scene.ground=="continuous sea" && groundOf(body)==Ground::Frozen &&
         seaFraction(body)==1. && body["sea-of"].toObject()["value"]=="water" && scene.text.contains("(ice ");
-    const bool dry=scene.terrain["radiusExplicit"].toBool() && scene.terrain["model"]=="dry-v1" && seaFraction(body)==0.;
+    const bool dry=scene.terrain.value("radiusExplicit").toBool() && scene.terrain.value("model")=="dry-v1" && seaFraction(body)==0.;
     const bool mineral=solid && (frozen || dry) && scene.text.contains("(bare ");
     if (!scene.populationSeaPercent && !mineral) return;
     QJsonArray rows;
@@ -206,8 +246,8 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
 #ifdef BODIES_HAS_PLACEMENT
     input["key"]=body["biosphere-key"].toObject()["value"];
     Habitat h(input);
-    input["pool"]=QString::fromStdString(h.pool.id);
-    publish(input,Shapes(h.pool).resources,{},scene,files,report);
+    const auto resources=shapesFor(h.pool,input);
+    publish(input,resources,{},scene,files,report);
 #endif
 }
 
@@ -223,7 +263,7 @@ int surfaceWorker(const QString& resource) {
         }
 #ifdef BODIES_HAS_PLACEMENT
         Habitat habitat(input);
-        const Shapes shapes(habitat.pool);
+        const Shapes shapes(habitat.pool,input);
         return serve([&](const auto& request){return resolve(habitat,shapes,request);});
 #else
         return 2;

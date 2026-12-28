@@ -551,7 +551,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // A local clearing on an old renderer cannot exclude distant stands.
     const bool profiled = body.contains("biosphere-key") || body.contains("biosphere");
     const auto occupancy = value(body, "biosphere").toString();
-    const bool excludePlants = profiled && occupancy != "established";
+    const bool excludePlants = wish.suppressVegetation || (profiled && occupancy != "established");
     if (excludePlants && !(fromSpace ? wish.space : wish.bare))
         return {{}, {}, {}, {}, {}, "This renderer cannot exclude preview vegetation for " + id + "."};
     auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), fromSpace);
@@ -926,7 +926,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
     }
     if (profiled && !coastalPlants) {
-        if (occupancy == "sterile") said << "The biosphere profile marks this world sterile. Vegetation is disabled.";
+        if (wish.suppressVegetation) said << "Vegetation is disabled because the local population is unavailable.";
+        else if (occupancy == "sterile") said << "The biosphere profile marks this world sterile. Vegetation is disabled.";
         else if (excludePlants) said << "Biosphere occupancy is unknown. Vegetation is disabled.";
         else said << "Life is established. This surface has no vegetation preview.";
     }

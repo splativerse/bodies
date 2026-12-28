@@ -78,6 +78,7 @@ struct Wish {
     QString (*gas)(const QJsonObject&, QStringList&) = nullptr;
     QString (*directionalCheck)(const QJsonObject&, const QJsonObject&, const QJsonObject&) = nullptr;
     const sky::Snapshot* snapshot = nullptr; // absent for legacy composed lighting
+    bool suppressVegetation = false; // a failed population cannot authorize stock plants
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.

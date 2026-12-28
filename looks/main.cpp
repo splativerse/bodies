@@ -20,6 +20,7 @@
 #include "scene/scene.h"
 #include <algorithm>
 #include <iostream>
+#include <stdexcept>
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -283,6 +284,7 @@ int main(int argc, char** argv) {
     QFile input;
     if (!input.open(stdin, QIODevice::ReadOnly)) return fail(input.errorString());
     QJsonArray bodies;
+    QJsonObject kept;
     QStringList all;
     int number = 0;
     for (const auto& text : input.readAll().split('\n')) {
@@ -291,7 +293,10 @@ int main(int argc, char** argv) {
         QJsonParseError wrong;
         const auto one = QJsonDocument::fromJson(text, &wrong).object();
         if (wrong.error != QJsonParseError::NoError) return fail(QString("Line %1 is no JSON: %2.").arg(number).arg(wrong.errorString()));
-        if (!one.contains("id")) continue; // a title or something else about the whole system
+        if (!one.contains("id")) {
+            if (one.contains("kept")) kept = one;
+            continue;
+        }
         bodies << one, all << one["id"].toString();
     }
     if (options.isSet("plate")) {
@@ -324,6 +329,30 @@ int main(int argc, char** argv) {
             out["debris"] = distribution;
             return looks::debrisView(body,star,distribution,wish,beltView);
         }();
+        QJsonObject files;
+        if (made.refused.isEmpty() && !wish.names && stream) {
+            try {
+                // A kept catalogue's drawn values are authoritative. Leave
+                // generated catalogues unmarked to replay full-precision draws.
+                auto rows = bodies;
+                if (made.populationSeaPercent && !kept.isEmpty()) rows.prepend(kept);
+                looks::attachStream(rows,body,epoch.value_or(0),solidStream,made,files,out);
+                if (made.populationSeaPercent && !out.contains("surfaceStream"))
+                    throw std::runtime_error("No population provider in this build");
+            } catch (const std::exception& error) {
+                files = {};
+                const auto reason = QString::fromUtf8(error.what());
+                out["surfaceStream"] = QJsonObject{{"status","unavailable"},{"reason",reason}};
+                if (made.populationSeaPercent) {
+                    auto fallback = wish;
+                    fallback.suppressVegetation = true;
+                    made = looks::scene(bodies,id,options.value("scenes"),fallback);
+                }
+                const auto notice = "Surface provider unavailable. " + reason;
+                if (made.refused.isEmpty()) made.said << notice;
+                else made.refused += " " + notice;
+            }
+        }
         if (!made.refused.isEmpty()) out["refused"] = made.refused;
         else {
             auto places = looks::places(made.text);
@@ -355,16 +384,7 @@ int main(int argc, char** argv) {
                 if (!made.terrain.isEmpty()) out["terrain"] = made.terrain;
                 if (!made.directionalLights.isEmpty()) out["directionalLights"] = made.directionalLights;
                 if (!made.render.isEmpty()) out["render"] = made.render;
-                QJsonObject files;
-                if (stream) {
-                    try { looks::attachStream(bodies,body,epoch.value_or(0),solidStream,made,files,out); }
-                    catch (const std::exception& error) {
-                        // An unsupported substrate should leave ordinary terrain usable.
-                        out["surfaceStream"] = QJsonObject{{"status","unavailable"},
-                                                          {"reason",QString::fromUtf8(error.what())}};
-                        std::cerr << "Surface provider unavailable: " << error.what() << '\n';
-                    }
-                } else {
+                if (!stream) {
                     looks::attachFragments(bodies,body,epoch.value_or(0),fragments,made,files,out);
 #ifdef BODIES_HAS_PLACEMENT
                     looks::attachPatch(bodies,body,epoch.value_or(0),scatter,material,made,files,out,options.value("life-entity"));
