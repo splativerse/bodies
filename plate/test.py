@@ -49,6 +49,9 @@ assert earth.size == 96 and earth.at(0, 0)[3] == 255 and earth.at(-1, 1)[3] == 0
 
 # The same data gives the same file, wherever the line stands. Another seed or name gives another.
 assert run(STAR, EARTH).stdout == earth.file
+secondary = {"id": "s1", "kind": "star", "parent": "star", "color": "#ee3300"}
+assert run(STAR, EARTH, secondary).stdout == earth.file
+assert Picture(STAR, secondary, name="s1").at(0, 0)[1] < Picture(STAR, secondary, name="star").at(0, 0)[1]
 assert run({**EARTH, "id": "b"}, EARTH, STAR).stdout == earth.file, "the order of the lines must not count"
 assert run({**STAR, "seed": 8}, EARTH).stdout != earth.file
 assert run(STAR, {**EARTH, "id": "b"}, name="b").stdout != earth.file
@@ -279,6 +282,7 @@ surface = Map(STAR, cold, mode="--surface-map")
 values = {a for row in surface.rows for a in row[3::4]}
 assert surface.relief and min(values) == 0 and max(values) == 255 and len(values) > 40
 plain = Map(STAR, cold)
+assert Map(STAR, cold, secondary).rows == plain.rows
 assert not plain.relief and all(a == 255 for row in plain.rows for a in row[3::4])
 assert Map(STAR, GIANT, mode="--surface-map").rows == Map(STAR, GIANT).rows
 print("all kinds as they should be")

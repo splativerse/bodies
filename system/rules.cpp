@@ -19,7 +19,7 @@ using System = graph::Graph;
 namespace {
 
 using namespace physics;
-constexpr double sunMass = 332946, sunRadius = 109.076, year = 365.25, sunlike = 5772;
+constexpr double sunRadius = 109.076, year = 365.25, sunlike = 5772;
 
 // ---- From an even number between 0 and 1 to the odds that are meant
 double logEven(double u, double low, double high) { return low * std::pow(high / low, u); }
@@ -49,7 +49,6 @@ double hulledRadius(double mass, double iron, double ice, double hydrogen, doubl
     return solidRadius(mass * (1 - hydrogen), iron, ice) + hull;
 }
 double hillRadius(double orbit, double eccentricity, double mass, double around) { return orbit * (1 - eccentricity) * std::cbrt(mass / (3 * around)); }
-double periodOf(double orbit, double masses) { return 2 * pi * std::sqrt(std::pow(orbit * au, 3) / (G * masses * earthMass)) / day; }
 // Heat that arrives and glows away again, both as if spread over all of the ball.
 double balanceOf(double light, double albedo) { return 278.6 * std::pow(light * (1 - albedo), .25); }
 

@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "../system/physics.h"
 #include "sea.h"
 #include "scene/scene.h"
 #include <algorithm>
@@ -79,6 +80,8 @@ Path orbit(Graph& g, Entry& body, double seconds) {
         if (body.stated.count(key)) throw std::invalid_argument(body.id + " has an unsupported stated frame " + key);
     Path p;
     p.size = number(g, body, "orbit") * au;
+    if (body.kind == Star)
+        return advance(circular(p.size, number(g,body,"binary-phase")), seconds, number(g,body,"period"));
     p.eccentricity = std::clamp(number(g, body, "eccentricity"), 0., .99);
     p.lean = number(g, body, "inclination") * degree;
     invent(p, body.id);
@@ -160,6 +163,13 @@ void registerProviders(graph::Providers& p) {
         const auto ratio = radius / distance;
         const auto pull = number(s.graph, e, "gravity") * ratio * ratio;
         return vector(xyz(s.get(e.id, "bodies.offset")) * (pull / distance));
+    }});
+    p.add({"bodies.irradiance", "W/m2", Star, [](Sample& s, Entry& e) -> Value {
+        const auto distance = s.get(e.id, "bodies.distance").number;
+        if (distance <= earth * number(s.graph, e, "radius"))
+            return Value::nothing("at or inside the stellar photosphere");
+        const auto flux = stars::physics::lightEarth(number(s.graph,e,"luminosity"), distance / au);
+        return stars::physics::solarFlux * flux;
     }});
     p.add({"bodies.sea-covered", "", seaHosts, uniformSea});
     registerSea(p);

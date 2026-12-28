@@ -39,6 +39,15 @@ struct Path {
     Vec body() const { return at(place); }
 };
 
+// Relative binary orbit in the primary's translating, nonrotating axes.
+// At zero phase the companion is on +X and moves towards -Z.
+inline Path circular(double separation, double phaseDeg) {
+    Path path;
+    path.size = separation;
+    path.place = phaseDeg * pi / 180.;
+    return path;
+}
+
 // What the data do not say: node, nearest, place and axis, from the name alone.
 inline void invent(Path& path, std::string_view id) {
     std::uint64_t h = 14695981039346656037ull;

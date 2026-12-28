@@ -484,7 +484,7 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
     Body star, body, planet;
     int rings = 0;
     for (const Body& b : all) {
-        if (b.word("kind") == "star") star = b;
+        if (b.word("kind") == "star" && b.word("parent").empty()) star = b;
         if (b.word("id") == wanted) body = b;
     }
     if (body.word("id").empty()) return said = "no body with the id " + wanted, "";
@@ -552,7 +552,7 @@ static std::string draw(const std::vector<Body>& all, const std::string& wanted,
     std::vector<Body> others;
     bool found = false;
     for (const Body& b : all) {
-        if (b.word("kind") == "star") star = b;
+        if (b.word("kind") == "star" && b.word("parent").empty()) star = b;
         if (b.word("kind") == "ring") others.push_back(b);
         else if (!b.word("id").empty() && (wanted.empty() || b.word("id") == wanted)) body = b, found = true;
     }

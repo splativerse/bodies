@@ -52,9 +52,10 @@ for a, b in [("p4", moon), (moon, "p4")]:
 one = query("harbour", "p12")
 assert math.isclose(-value(one, "p12", "gravity")[1], rows["p12"]["gravity"]["value"])
 assert value(query("p12", "p12"), "p12", "gravity") is None
-for prop in query("gallery", moon, radius=5)[moon].values():
+for key, prop in query("gallery", moon, radius=5)[moon].items():
     if isinstance(prop, dict):
-        assert prop["value"] is None and "point" in prop["none"]
+        reason = "no provider" if key == "bodies.irradiance" else "point"
+        assert prop["value"] is None and reason in prop["none"]
 
 circular = """{"id":"star","candidates":0}
 {"id":"example","kind":"planet","orbit":1,"period":1,"eccentricity":0,"mass":1,"radius":1,"tilt":0,"day":24}
@@ -79,7 +80,7 @@ query("p9", "star", data='{"id":"star","seed":190}\n{"id":"p9","kind":"scene","p
 schema = json.loads(subprocess.check_output([sample, "--schema"]))
 assert schema["module"] == "sample" and "scene" in schema["kinds"]
 assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
-    "height", "offset", "gravity", "distance", "sea-covered", "sea-phase", "sea-density", "sea-index", "sea-tension")}
+    "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-index", "sea-tension")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(not p["footprints"] for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]

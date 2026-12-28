@@ -14,6 +14,49 @@ ctest --test-dir build -R system
 
 `--keep` marks the output as kept. `--at p4` prints one body, what it goes around, and all below it. `--with climate` adds the climate, and `--with places` where the bodies stand, see below. `--rules` prints the table of all properties, `--all` adds the candidates that found no room and the reason, and `--orbit` sorts the table from the star outward.
 
+## Optional wide companions
+
+Use `--with companions` to search a generated profile that can put a second
+star beside the primary. The ordinary profile and the primary's planetary
+draws are unchanged. The profile is part of a reproducible choice of world.
+Pass it again when regenerating with `system -`. A kept list retains its
+membership. The [point sampler](../sample/README.md) recovers the choice
+from the exported root's `companion-candidates` property.
+
+```sh
+build/bin/system --with companions --find 'star.companions=1 kind=moon air=lost sea=0 light<0.00003' --seeds 406
+build/bin/system 406 --with companions --inspect s1.period
+build/bin/system 406 --with companions --with places --with climate > binary.jsonl
+build/bin/sample p1.m1 0 0 0 0 0 star s1 < binary.jsonl
+build/bin/looks --scenes looks/scenes --epoch 0 --quick p1.m1 < binary.jsonl
+```
+
+The [registered extension](companions.h) uses an independent one-in-four
+draw for a candidate. The root star's `companions` counts accepted
+secondaries. Seed 1 has none. In seed 406, `s1` is another `star` with
+`parent=star`, the same age and metallicity and no modeled disk. Its mass
+is uniform from the larger of 0.08 solar masses and one quarter of the
+primary mass up to the primary mass. Both stars use the same luminosity,
+radius, lifetime and temperature rules.
+
+The primary defines the moving origin. The relative orbit is circular in
+the reference plane. Phase increases from +X toward −Z. `orbit`, `place`
+and `barycenter` give separation, relative position and the stellar center
+of mass in au at epoch zero. The period uses both masses. The minimum
+separation is the largest of 0.1 au, ten times the sum of the stellar radii
+and six times the farthest planetary apoapsis or belt edge. Candidates draw
+between one and two times that minimum and must lie within 5000 au.
+These choices give bounded test cases. The
+[binary stability study by Holman and Wiegert](https://arxiv.org/abs/astro-ph/9809315)
+discusses the separate question of long-term orbital stability. This model
+omits orbital perturbations, disk evolution and stability integration.
+
+Planetary climate, thermal estimates, previews and the search field
+`light` still use the primary. The explicit epoch sky report and the
+sampler resolve both sources independently. At the center of `406 p1.m1`
+at epoch zero the respective irradiances are about 0.02559 and 0.0005822
+W/m². Those numbers exclude shadowing and atmospheric attenuation.
+
 ## Standpoint
 
 The `bodies.standpoint` extension adds one optional property describing

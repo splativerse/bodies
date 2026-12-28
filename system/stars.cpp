@@ -7,6 +7,7 @@
 #include "wind.h"
 #include "thermal.h"
 #include "molecular.h"
+#include "companions.h"
 #include "../climate/rows.h"
 #include <cmath>
 
@@ -92,7 +93,7 @@ Module make() {
     m.placing = {"room", "mass", named::leastMass, "orbit", "period", "eccentricity", "inner", "outer"};
     m.check = check;
     m.columns = {{"body", "", true, [](Graph&, Entry& b) { return b.id; }}, plain("class", "", 1, true), plain("mass", "Earths"), plain("radius", "km", 6371), plain("gravity", "m/s2"), plain("escape", "km/s"),
-                 {"orbit", "au, km", false, [](Graph& g, Entry& b) { return b.kind == Star ? "" : cell(g, b, "orbit", b.kind & (Planet | Belt) ? 1 : auInKm) + (b.kind & (Planet | Belt) ? " au" : " km"); }},
+                 {"orbit", "au, km", false, [](Graph& g, Entry& b) { return !b.parent ? "" : cell(g, b, "orbit", b.kind & (Star | Planet | Belt) ? 1 : auInKm) + (b.kind & (Star | Planet | Belt) ? " au" : " km"); }},
                  plain("period", "days"), plain("day", "hours"), plain("tilt", "deg"), plain("light", "Earth=1"),
                  {"balance", "K", false, [](Graph& g, Entry& b) { return cell(g, b, b.kind == Star ? "temperature" : "balance"); }},
                  {"air", "", true, [](Graph& g, Entry& b) { return b.kind & (Star | Ring | Belt) ? "" : g.get(b, "air").text; }},
@@ -110,6 +111,7 @@ Module make() {
     geology::install(m);
     thermal::install(m);
     molecular::install(m);
+    companions::install(m);
     material::install(m);
     wind::install(m);
     installStandpoint(m);

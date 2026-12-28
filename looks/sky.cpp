@@ -1,4 +1,5 @@
 #include "sky.h"
+#include "../system/physics.h"
 #include <QHash>
 #include <QJsonObject>
 #include <algorithm>
@@ -13,9 +14,20 @@ QJsonObject find(const QJsonArray& bodies, const QString& id) {
     for (const auto& b : bodies) if (b.toObject()["id"] == id) return b.toObject();
     return {};
 }
+// Rejected candidates can still have a row for their authored statements.
+bool absent(const QJsonObject& body) {
+    return body["room"].toObject().value("value").isNull();
+}
 Path pathOf(const QJsonObject& body) {
     Path p;
     p.size = value(body, "orbit") * au;
+    if (body["kind"] == "star" && body.contains("binary-phase")) {
+        const auto phase = body["binary-phase"].toObject();
+        if (phase["unit"] != "degree" || !phase["value"].isDouble() ||
+            value(body,"eccentricity") != 0 || value(body,"inclination") != 0)
+            return Path{0}; // not a resolvable stellar position
+        return circular(p.size, phase["value"].toDouble());
+    }
     p.eccentricity = std::clamp(value(body, "eccentricity"), 0., .99), p.lean = value(body, "inclination") * degree;
     invent(p, body["id"].toString().toStdString());
     return p;
@@ -24,6 +36,7 @@ Path pathOf(const QJsonObject& body) {
 std::optional<Vec> placeOf(const QJsonArray& bodies, QJsonObject body, const sky::Snapshot* snapshot = nullptr) {
     Vec at{};
     for (int k = 0; k < 8 && !body.isEmpty(); ++k) {
+        if (absent(body)) return {};
         if (body["parent"].toString().isEmpty()) return at;
         const auto path = snapshot ? snapshot->paths.value(body["id"].toString(), Path{0}) : pathOf(body);
         if (!(path.size > 0)) return {};
@@ -55,6 +68,7 @@ namespace sky {
 Snapshot::Snapshot(const QJsonArray& bodies, double t) : seconds(t) {
     for (const auto& entry : bodies) {
         const auto body = entry.toObject();
+        if (absent(body)) continue;
         const auto id = body["id"].toString();
         const auto star = body["kind"] == "star";
         if (body["kind"] != "planet" && body["kind"] != "moon" &&
@@ -77,6 +91,7 @@ Snapshot::Snapshot(const QJsonArray& bodies, double t) : seconds(t) {
                 throw std::invalid_argument((id + " needs a resolved " + key).toStdString());
         }
         auto path = pathOf(body);
+        if (!(path.size > 0)) throw std::invalid_argument("binary-phase needs degrees and a circular coplanar orbit");
         paths.insert(id, advance(path, t, t ? require("period","day") : 0));
         if (star) continue;
         const auto start = placeOf(bodies,body);
@@ -98,7 +113,7 @@ Radiation radiation(const QJsonArray& bodies, const QString& id, const QJsonObje
     const auto distance = length(*here-*there), far = distance / au;
     const auto radius = value(star,"radius") * earth;
     if (!(distance > radius && radius > 0)) return {};
-    return {far, value(star,"luminosity") / (far*far), std::asin(radius/distance) / degree};
+    return {far, stars::physics::lightEarth(value(star,"luminosity"),far), std::asin(radius/distance) / degree};
 }
 // Hues of the pictures of plate, against its gray ice. How bright it is the albedo says.
 std::array<double, 3> colorOf(const QJsonObject& body) {
@@ -262,11 +277,12 @@ QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& 
         if (snapshot) {
             const auto incident = radiation(bodies,id,star,*snapshot);
             light["epochSeconds"] = snapshot->seconds;
-            if (incident.lightEarth > 0) light["irradianceWm2"] = 1361. * incident.lightEarth;
+            if (incident.lightEarth > 0) light["irradianceWm2"] = stars::physics::solarFlux * incident.lightEarth;
             if (incident.angularRadiusDeg > 0) light["angularRadiusDeg"] = incident.angularRadiusDeg;
             if (value(star,"temperature") > 0) light["temperatureK"] = value(star,"temperature");
         }
-        lights.append(light);
+        if (star["id"] == system) lights.prepend(light);
+        else lights.append(light);
     }
     return lights;
 }

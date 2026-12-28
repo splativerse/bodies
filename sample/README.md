@@ -22,7 +22,7 @@ For standalone playback use Latentverse's `scene` command. It has no system gene
 Give it one asset ID or one generator ID and a complete coordinate triple. Use source IDs beginning with an ASCII letter, followed by letters, digits, dots, slashes, underscores or hyphens. The word `none` and double dots are reserved. The IDs are data. This program opens no assets and runs no generator.
 
 - `latitude`, `longitude`, `height` on planets and moons use degrees north (−90 through 90), degrees east (−180 through 180) and metres above the graph radius. Longitude defines the tangent axes even at a pole. The scene axes are east, up and south. There is no terrain correction.
-- `x`, `y`, `z` use metres in the parent axes. A nested scene inherits those axes. A star is the system origin. A body's north pole is +Y and its zero meridian points along +Z at the equator.
+- `x`, `y`, `z` use metres in the parent axes. A nested scene inherits those axes. The primary star is the system origin. A body's north pole is +Y and its zero meridian points along +Z at the equator.
 - Named instances keep their own identity when they share an asset. A generator ID describes the intended source only. The sample program does not make towns, vehicles or other geometry.
 
 ## Request and result
@@ -42,8 +42,12 @@ The built-in providers require radius zero. Unknown entries and malformed reques
 | `bodies.distance` | Length of that vector, metres |
 | `bodies.height` | Signed distance above a body's reference sphere, metres |
 | `bodies.gravity` | Gravitational acceleration toward this body alone in FRAME axes, m/s², from its surface gravity and the inverse square of distance. Unavailable inside the sphere. |
+| `bodies.irradiance` | Unattenuated flux from a target star on a plane facing it, W/m². Uses 1361 W/m² per solar luminosity at 1 au and inverse-square dilution. Unavailable at or inside the photosphere. |
 
-The final two properties apply only to bodies. Gravity excludes rotation, other targets and acceleration of the frame.
+Height and gravity apply only to bodies. Gravity excludes rotation, other targets and acceleration of the frame.
+For [wide companions](../system/README.md#optional-wide-companions), request both stars as targets.
+The sampler restores the optional generator profile from the exported primary and
+uses the same nonrotating axes for either stellar frame.
 [frames.cpp](frames.cpp) and [paused views](../looks/README.md#pause-the-system-at-a-shared-epoch)
 share [the orbital and sidereal motion functions](../system/places.h).
 It advances independent ellipses using the graph periods, with eccentricity capped at 0.99, and rotates each body around its own pole using its sidereal day.

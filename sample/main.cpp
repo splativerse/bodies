@@ -55,9 +55,20 @@ int main(int argc, char** argv) try {
         std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl\n";
         return 2;
     }
-    auto data = graph::fromLines(module, {std::istreambuf_iterator<char>(std::cin), {}});
+    const std::string source{std::istreambuf_iterator<char>(std::cin), {}};
+    auto data = graph::fromLines(module, source);
     graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
     world.parts.insert("climate");
+    // Derived rows are regenerated from the seed on read. Restore the
+    // selected profile only for a catalog that requested companions.
+    if (source.find("\"companion-candidates\"") != std::string::npos)
+        for (const auto& line : QByteArray::fromStdString(source).split('\n')) {
+            const auto row = QJsonDocument::fromJson(line).object();
+            if (row["id"] == text(module.root) && row.contains("companion-candidates")) {
+                world.parts.insert("companions");
+                break;
+            }
+        }
     frames::validate(world, argv[1]);
     graph::Sample sample(world, providers, {argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])});
     QJsonArray entries;
