@@ -1,0 +1,50 @@
+#pragma once
+#include "graph.h"
+#include <QJsonObject>
+#include <QStringList>
+#include <cmath>
+
+namespace surface {
+// Bind the provider's two fluxes only on a compatible local ground scene.
+// Received JSON may be edited or supplied by another producer.
+inline QString thermal(const QJsonObject& body, QStringList& said) {
+    const auto field = [&](const char* key) { return body[key].toObject(); };
+    const auto dimensionless = [&](const char* key) {
+        const auto row = field(key);
+        return row.contains("unit") ? QJsonValue{} : row["value"];
+    };
+    const auto pressure = field("pressure");
+    if (dimensionless("ground") != "yes" || dimensionless("air") != "lost" || dimensionless("sea") != 0 ||
+        pressure["unit"] != "bar" || !(pressure["value"].isNull() || pressure["value"] == 0)) {
+        said << "Thermal emission requires dry ground in vacuum.";
+        return {};
+    }
+    const auto flux = [&](const char* key) {
+        const auto row = field(key);
+        return row["unit"] == "W/m2" ? row["value"].toDouble(-1) : -1.;
+    };
+    const auto base = flux("thermal-base"), direct = flux("thermal-solar");
+    const auto model = dimensionless("thermal-model");
+    const bool uniform = model == "uniform-temperature";
+    if (!(base >= 0 && base <= 1e12 && direct >= 0 && direct <= 1e12) ||
+        (uniform ? direct != 0 : model != "vacuum-equilibrium")) {
+        said << "Thermal emission omitted. Missing or inconsistent model or fluxes in W/m2.";
+        return {};
+    }
+    said << (uniform ? "Thermal emission uses a uniform blackbody temperature."
+                     : "Thermal emission uses annual illumination and internal heating, with no heat transport or storage.");
+    return QString(" (thermal %1 %2)").arg(base, 0, 'g', 15).arg(direct, 0, 'g', 15);
+}
+
+inline auto registerThermal(graph::Module& module) {
+    using Need = graph::Requirement;
+    std::vector<Need> needs{{Need::Capability, "ray", "planet"}};
+    for (auto kind : {"planet", "moon"}) {
+        for (auto key : {"ground", "sea", "air", "thermal-model"}) needs.push_back({Need::Property, kind, key});
+        needs.push_back({Need::Property, kind, "pressure", "bar"});
+        for (auto key : {"thermal-base", "thermal-solar"}) needs.push_back({Need::Property, kind, key, "W/m2"});
+    }
+    module.extend("bodies.ray.thermal", needs, [](auto&) {});
+    return thermal;
+}
+} // namespace surface

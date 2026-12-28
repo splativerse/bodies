@@ -126,9 +126,8 @@ int main(int, char** argv) {
     check(desert.text.contains(" (weather fair) (cover 0.05) (bare 0.1200 0.0800 0.0400)") && !desert.said.join(" ").contains("painted"), "bare ground has the color of the graph");
     check(desert.said.join(" ").contains("hardly any clouds"), "clouds that are not there are said");
     const auto lava = with({{"sea", 0}, {"ground-color", rust}, {"balance", 1776}});
-    const auto m = QRegularExpression(R"(\(bare (\S+) (\S+) (\S+)\))").match(lava.text);
-    check(m.captured(1).toDouble() == 1 && m.captured(2).toDouble() < .6 && m.captured(3).toDouble() < .1 && lava.said.join(" ").contains("painted orange"), "ground that would glow is orange, and the line says that it is paint");
-    check(with({{"sea", 0}, {"ground-color", rust}, {"balance", 1776}, {"warmth", 400}}).text.contains("(bare 0.1200 "), "the warmth of a climate counts before that of the light");
+    check(lava.text.contains("(bare 0.1200 0.0800 0.0400)") && !lava.text.contains("(thermal "),
+          "temperature alone cannot change reflectance or supply thermal power");
     check(with({{"sea", .7}, {"cloud", .437}, {"ground-color", rust}}, "may be liquid").text.contains("(sea 0.7 water) (snow \"") && with({{"sea", .7}, {"cloud", .437}}, "may be liquid").text.contains("\") (weather fair) (cover 0.44))"), "a sea has the clouds of its climate");
     check(with({{"sea", .7}, {"cloud", 1.}}, "may be liquid").text.contains("(weather fair) (cover 0.95)") && with({{"sea", .7}, {"cloud", 1e-7}}, "frozen").text.contains("(weather fair) (cover 0.05) (bare "), "clouds stay within what Ray takes");
     check(!with({{"sea", .7}}, "may be liquid").text.contains("(cover "), "where nobody knows the clouds, a sea has those of Ray");

@@ -59,6 +59,7 @@ struct Wish {
     surface::MapWriter heightMap = nullptr;
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
+    QString (*thermal)(const QJsonObject&, QStringList&) = nullptr;
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.

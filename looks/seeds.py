@@ -10,9 +10,9 @@ system, looks, scenes = sys.argv[1:]
 forms = "planet bare ice air\nsun toward\nsurface-gravity"
 
 
-def scene(world, capabilities=forms):
+def scene(world, capabilities=forms, body="p2"):
     result = subprocess.check_output(
-        [looks, "p2", "--at", "23.5,-45.5", "--scenes", scenes, "--ray-forms", capabilities],
+        [looks, body, "--at", "23.5,-45.5", "--scenes", scenes, "--ray-forms", capabilities],
         input=world, env=dict(os.environ, SPLATIVERSE_RESOURCES=""), timeout=10)
     return json.loads(result)
 
@@ -83,3 +83,26 @@ target["gravity"]["value"] *= 2
 assert math.isclose(density(changed()), expected, rel_tol=1e-7)
 target["pressure"]["unit"] = "Pa"
 assert "(air " not in changed()["scene"]
+
+# Emission and reflection can change independently on the same body.
+thermal = forms.replace(" air", " air thermal")
+raw = subprocess.check_output([system, "109", "--with", "climate"], timeout=10)
+hot = scene(raw, thermal, "p4")
+old = scene(raw, forms, "p4")
+assert "(thermal 140.77 1600450)" in hot["scene"] and "(air 0)" in hot["scene"]
+assert hot["scene"].replace(" (thermal 140.77 1600450)", "") == old["scene"]
+assert "(bare 0.2558 0.2246 0.1868)" in old["scene"]
+assert any("reflected light only" in note for note in old["said"])
+assert "(thermal " not in scene(raw, thermal.replace(" air", ""), "p4")["scene"]
+uniform = subprocess.check_output([system, "109", "--set", "p4.surface-temperature=0 K"], timeout=10)
+assert "(thermal 0 0)" in scene(uniform, thermal, "p4")["scene"]
+
+for key, field in (("thermal-base", {"value": 0, "unit": "K"}),
+                   ("thermal-solar", {"value": -1, "unit": "W/m2"}),
+                   ("thermal-solar", {"value": 1e13, "unit": "W/m2"}),
+                   ("thermal-model", {"value": "uniform-temperature"}),
+                   ("pressure", {"value": 1, "unit": "bar"}),
+                   ("sea", {"value": None})):
+    altered = [dict(r, **{key: field}) if r["id"] == "p4" else r for r in map(json.loads, raw.splitlines())]
+    rejected = scene("\n".join(map(json.dumps, altered)).encode(), thermal, "p4")
+    assert "(thermal " not in rejected["scene"] and any("Thermal emission" in note for note in rejected["said"])

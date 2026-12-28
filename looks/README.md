@@ -121,7 +121,31 @@ existing terrain and coastline rules.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.
 
-Bare ground uses `ground-color` when available, otherwise the color of the distant body. Above 1,000 K the surface model approximates the glow with orange paint. Partial seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
+Bare ground uses `ground-color` when available, otherwise the color of the distant body. Partial seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
+
+### Thermal emission
+
+Try a generated airless rock with a renderer that advertises `planet thermal`.
+
+```sh
+RAY=../ray/build/ray
+build/bin/system 109 --with climate |
+    build/bin/looks --ray-forms "$("$RAY" --forms)" --scenes ../ray/scenes --place orbit p4 |
+    jq -r '.scene | split("\n")[] | select(startswith("(planet "))'
+```
+
+The [adapter](../modules/surface/thermal.h) registers as `bodies.ray.thermal`
+when the planet supports thermal emission, bare terrain, ice and atmosphere
+control. It checks dry ground and vacuum and translates the two
+[thermal fluxes](../system/README.md#thermal-emission-from-dry-ground)
+to `(thermal 140.77 1600450)` in W/m². The values represent uniform
+emission and additional emission at normal incidence. Ray supplies the
+local direction to the primary light. Thermal power leaves the reflected
+ground color unchanged even when the renderer lacks this capability.
+The optional form applies to local terrain. A distant mapped globe
+still shows reflected light only. The display scale for emission and the
+existing limit on stellar brightness prevent a direct brightness comparison
+between the rendered sky and the physical spectrum.
 
 ### Liquid materials
 

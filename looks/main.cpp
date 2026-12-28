@@ -5,6 +5,7 @@
 #include "sky.h"
 #include "../system/stars.h"
 #include "../modules/surface/surface.h"
+#include "../modules/surface/thermal.h"
 #include "scene/scene.h"
 #include <algorithm>
 #include <iostream>
@@ -109,6 +110,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
     if (has("planet", "height-map")) wish.heightMap = surface::registerHeightMap(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
+    if (wish.bare && wish.air && has("planet", "thermal")) wish.thermal = surface::registerThermal(graph);
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
     if (ray.count("surface-gravity")) wish.adapters.push_back(surface::registerGravity(graph));

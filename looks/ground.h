@@ -4,7 +4,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
-#include "../system/glow.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -53,17 +52,10 @@ inline int seaPercent(const QJsonObject& body) {
     return sea ? std::clamp(int(std::lround(100 * *sea)), leastSea, mostSea) : usualSea;
 }
 
-// Rock melts between some 1000 and 1500 K and glows, but Ray's ground has no light of its own.
-// So it is painted in that color, which is a stand-in: such paint is dark at night.
-inline bool glows(const QJsonObject& body) {
-    const auto of = [&](const char* name) -> QJsonValue { return body[name].toObject()["value"]; };
-    return of("warmth").toDouble(of("balance").toDouble()) > 1000;
-}
 // What bare ground sends back of red, green and blue. This is the place to say so for any kind of body.
 // Nothing if the data have no color for it.
 inline std::optional<std::array<double, 3>> groundColor(const QJsonObject& body) {
     const auto of = [&](const char* name) -> QJsonValue { return body[name].toObject()["value"]; };
-    if (glows(body)) return glow(of("warmth").toDouble(of("balance").toDouble()));
     const auto color = of("ground-color").toArray();
     if (color.size() != 3) return {};
     std::array<double, 3> out;

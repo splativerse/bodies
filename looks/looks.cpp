@@ -464,6 +464,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto bare = " (bare " + three({c[0], c[1], c[2]}, 4) + ")";
     constexpr const char *white = "snow 2 2 1000\n1 1\n1 1\n", *none = "snow 2 2 1000\n0 0\n0 0\n";
     const auto material = ground == Ground::Sea && wish.seaMaterial ? wish.seaMaterial(body) : std::nullopt;
+    QStringList thermalNotes;
     bool bareSurface = false;
     if (wet) {
         if (continuous) {
@@ -498,6 +499,10 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         table = ground == Ground::Ice ? white : none;
         // An older Ray has no word for bare ground. There it is at least a clearing, though not everywhere.
         bareSurface = wish.bare;
+        if (value(body, "thermal-model").isString()) {
+            if (wish.thermal) form += wish.thermal(body, thermalNotes);
+            else thermalNotes << "This renderer lacks the dry vacuum thermal surface forms. Showing reflected light only.";
+        }
         const auto look = bareSurface ? bare + ")" : QString(")\n(clear (box -10000000 -10000000 10000000 10000000))");
         text.replace(planet, QString("(planet (seed 1)") + form + " (snow \"" + snowFile + "\")" + weather + look);
         text.replace(home, mapped ? "(camera (at 0 9000 0) (target 0 8800 -1000))" :
@@ -548,7 +553,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
                             "Cloud cover is unavailable. Ray omits clouds in this view.");
         else if (cloud.isDouble()) said << (cloud.toDouble() < .05 ? "Its climate has hardly any clouds. Ray draws a few." : "Clouds cover " + percentOf(cloud.toDouble()) + " of it, as its climate says.");
     }
-    if (glows(body) && !open) said << "The ground would glow. Ray cannot draw that yet, so it is painted orange.";
+    said << thermalNotes;
     if (ground == Ground::Sea) {
         if (material) said << "Sea density, surface tension and refractive index use body-level values. Absorption and scattering use defaults.";
         else if (wish.seaMaterial) said << "Incomplete or invalid liquid properties. Ray uses default water.";
