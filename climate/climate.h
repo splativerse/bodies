@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,10 @@ struct Band {
     std::vector<double> floe;                // share of the sea under ice
 };
 
+inline double potentialFalls(double vaporPa, double seaShare, double reference) {
+    return reference * std::min(3., vaporPa / water.full(288)) * seaShare / .71;
+}
+
 struct Result {
     std::vector<Band> bands;
     double mean = 0, albedo = 0, out = 0; int years = 0; bool settled = false;
@@ -112,9 +117,9 @@ public:
     bool hasSea() const { return c.sea > 0 || !c.seas.empty(); }
     // Falls in a day, kg/m2, where the air at the ground has this warmth. Ice gives vapor as well as water does, and
     // how little it gives when it is cold is in the vapor already
-    double fallsAt(double t) const { return k.falls * std::min(3., vaporAt(t) / water.full(288)) * seaShare / .71; }
+    double fallsAt(double t) const { return potentialFalls(vaporAt(t), seaShare, k.falls); }
 
-    Result run(int yearsMost = 400) {
+    Result run(int yearsMost = 400, std::vector<double>* landIncident = nullptr) {
         Result r; r.bands.resize(n);
         const double full = c.year * 86400, dt = full / m, step = M_PI / n;
         std::vector<double> area(n), edge(n + 1), land(n, c.start), sea(n, c.start), snow(n, 0.), frost(n, 0.), floeFrost(n, 0.), sun(n * m), slant(n * m);
@@ -137,6 +142,14 @@ public:
         const double exchange = k.exchange * (c.pressure / 101325) * (c.heat / 1005);
         const double air = .5 * c.pressure * c.heat / c.gravity, onLand = air + k.ground * std::sqrt(full / tau), onSea = k.mixed * 4.2e6 + air;
         const double clearX = k.clear * c.pressure / 101325 * 9.81 / c.gravity, clear = clearX / (1 + clearX), melts = c.falls.triple;
+        const auto skyReturn = [&](double t, double lie) {
+            const double cloud = cloudOver(t) * (k.cloudWhite + k.cloudSlant * (1 - lie));
+            return 1 - (1 - clear) * (1 - cloud);
+        };
+        const auto cover = [&](double snow, double frost) {
+            const double lies = snow + (c.carbon < dioxide.pressure ? frost : 0);
+            return lies / (lies + 20);
+        };
 
         double before = 1e9; int calm = 0;
         std::vector<double> a(n), b(n), al(n), bl(n), as(n), bs(n), up(n), rhs(n), sent(n);
@@ -148,10 +161,9 @@ public:
                     Band& band = r.bands[i];
                     const double S = sun[i * m + s], lie = slant[i * m + s], fs = band.sea, fl = 1 - fs;
                     const double floe = hasSea() ? std::clamp(1 - std::exp((sea[i] - melts) / 10), 0., 1.) : 0;
-                    const double lies = snow[i] + (c.carbon < dioxide.pressure ? frost[i] : 0), covered = lies / (lies + 20);
+                    const double covered = cover(snow[i], frost[i]);
                     const auto top = [&](double ground, double t) {
-                        const double cloud = cloudOver(t) * (k.cloudWhite + k.cloudSlant * (1 - lie));
-                        const double sky = 1 - (1 - clear) * (1 - cloud);
+                        const double sky = skyReturn(t, lie);
                         return sky + (1 - sky) * (1 - sky) * ground / (1 - sky * ground);
                     };
                     const double seaDark = k.seaDark + .25 * std::pow(1 - lie, 4);
@@ -220,6 +232,18 @@ public:
             }
         }
         r.years = y;
+        // Downward shortwave before the ground absorbs its share. Evaluate
+        // only for the final year, using its periodic start-of-step state.
+        if (landIncident) {
+            landIncident->resize(n * m);
+            for (int i = 0; i < n; ++i) for (int s = 0; s < m; ++s) {
+                const Band& band = r.bands[i];
+                const int at = i * m + s, prev = (s + m - 1) % m;
+                const double sky = skyReturn(band.land[prev], slant[at]);
+                const double ground = k.landDark + (k.white - k.landDark) * cover(band.snow[prev], band.frost[prev]);
+                (*landIncident)[at] = sun[at] * (1 - sky) / (1 - sky * ground);
+            }
+        }
         return r;
     }
 
@@ -227,13 +251,15 @@ public:
     struct Year { double adds = 0, covered = 0; };
     // For heights 0, rise, 2 rise ... Each month climbs once: along dry air until its vapor condenses, then along moist air.
     // `warmth`, if given, gets the K of each height and step of the year.
-    std::vector<Year> heights(const Band& band, double rise, int count, std::vector<double>* warmth = nullptr) const {
+    std::vector<Year> heights(const Band& band, double rise, int count, std::vector<double>* warmth = nullptr, std::vector<double>* pressurePa = nullptr) const {
         std::vector<Year> out(count); std::vector<double> change(size_t(count) * m); std::vector<char> frozen(size_t(count) * m); if (warmth) warmth->assign(size_t(count) * m, 0.);
+        if (pressurePa) pressurePa->resize(size_t(count) * m);
         const double R = gas / c.molar, Rv = gas / c.falls.molar, dry = c.gravity / c.heat, days = c.year / m, melts = c.falls.triple, most = c.falls.boils, more = c.falls.melts;
         for (int s = 0; s < m; ++s) {
             double t = band.land[s], p = c.pressure; const double held0 = k.humid * vaporAt(t);
             for (int h = 0; h < count; ++h) {
                 const size_t at = size_t(h) * m + s; if (warmth) (*warmth)[at] = t;
+                if (pressurePa) (*pressurePa)[at] = p;
                 if (hasSea()) change[at] = days * (fallsAt(t) * below(t - melts, k.changes) - 86400 * k.melting * positive(t - melts, k.changes) / c.falls.melts);
                 frozen[at] = band.frost[s] > 1 || (c.carbon > 0 && t <= dioxide.frost(c.carbon * p / c.pressure));
                 const int parts = std::max(1, int(std::ceil(rise / 250)));
@@ -312,7 +338,14 @@ struct Climate {
     double warmth = NAN;           // K, of the ground at the height of the sea, mean of the ball and the year
     std::array<double, places> latitudes; // the same for each latitude
     std::array<std::array<double, heights>, places> snow; // share of the year under snow or frost, for land of a latitude and height
-    std::array<std::array<std::array<float, 12>, heights>, places> months; // K, of land of a latitude and height, for each twelfth of the year from the spring of the north
+    using Monthly = std::array<std::array<std::array<float, 12>, heights>, places>;
+    Monthly months; // K, of land of a latitude and height, for each twelfth of the year from the spring of the north
+    struct SeasonalLand {
+        Monthly pressurePa;
+        std::array<std::array<float, 12>, places> incidentWm2;
+        double seaShare;
+    };
+    std::shared_ptr<const SeasonalLand> seasonal; // only for settled rotating worlds with water seas and exposed land
     std::array<double, places> snowLine;  // m, where snow of a year outlasts it. HUGE_VAL if that is above all heights here
     double equator = NAN, poles = NAN;    // K
     double warmest = NAN;          // K, the warmest half month of any latitude, on low land or at sea
@@ -327,6 +360,13 @@ struct Climate {
     bool faces() const { return !std::isnan(fromNoon[0]); }
     Climate() { fromNoon.fill(NAN), latitudes.fill(NAN), snowLine.fill(NAN); for (auto& s : snow) s.fill(NAN); for (auto& at : months) for (auto& s : at) s.fill(NAN); }
 };
+// Fractional grid indices in [0, places-1] and [0, heights-1], month 0..11.
+inline double landMonth(const Climate::Monthly& field, double x, double y, int m) {
+    const int i = std::min(int(x), Climate::places - 2), h = std::min(int(y), Climate::heights - 2);
+    const double u = x - i, v = y - h;
+    const auto at = [&](int a, int b) { return double(field[a][b][m]); };
+    return (1 - u) * ((1 - v) * at(i, h) + v * at(i, h + 1)) + u * ((1 - v) * at(i + 1, h) + v * at(i + 1, h + 1));
+}
 inline Climate nothing(const char* why) { Climate out; out.outside = why; return out; }
 // Would air of carbon dioxide freeze onto the side that never sees the star? Wordsworth 2015, equation 43 and table 2,
 // from a model of the whole air for .2 to 3 times the Earth's light and for 1 and 10 Earth masses. Between the two it
@@ -381,7 +421,9 @@ inline Climate workedOut(const Body& body) { // for any body. climateOf and clim
             carbon = std::exp(high), swings = takes(carbon, true) > 1.5;
         }
     }
-    const Causes c = causes(carbon, warm); Model model(c, {}, bands, steps); const Result r = model.run(years);
+    std::vector<double> incident;
+    const Causes c = causes(carbon, warm); Model model(c, {}, bands, steps);
+    const Result r = model.run(years, !body.faces && sea > 0 && sea < 1 && !swings ? &incident : nullptr);
     if (body.faces) if (const char* why = missing(c, r)) return nothing(why);
     if (sea > 0 && r.mean > 330) return nothing("hotter than any sea the model was tried on");
     if (c.pressure < 100 && out.note.empty() && !body.faces) out.note = "with so little air days are far hotter than nights, and this is their mean";
@@ -405,13 +447,32 @@ inline Climate workedOut(const Body& body) { // for any body. climateOf and clim
         out.note += std::string(out.note.empty() ? "" : ". ") + "by the angle from the point under the star, without winds, currents and the clouds that gather there";
         return out;
     }
+    std::shared_ptr<Climate::SeasonalLand> seasonal;
+    if (out.settled && !incident.empty()) {
+        seasonal = std::make_shared<Climate::SeasonalLand>();
+        seasonal->seaShare = sea;
+    }
     for (int i = 0; i < Climate::places; ++i) { // each place lies on the edge of two bands
         const Band &a = r.bands[std::max(0, i - 1)], &b = r.bands[std::min(bands - 1, i)]; Band here = a; double sum = 0;
         for (int s = 0; s < steps; ++s) here.land[s] = (a.land[s] + b.land[s]) / 2, here.frost[s] = (a.frost[s] + b.frost[s]) / 2, sum += ((1 - a.sea) * a.land[s] + a.sea * a.water[s] + (1 - b.sea) * b.land[s] + b.sea * b.water[s]) / 2;
-        std::vector<double> warm; const auto column = model.heights(here, Climate::rise, Climate::heights, &warm);
-        for (int h = 0; h < Climate::heights; ++h) { out.snow[i][h] = column[h].covered; for (int s = 0; s < 12; ++s) out.months[i][h][s] = float((warm[h * steps + 2 * s] + warm[h * steps + 2 * s + 1]) / 2); }
+        std::vector<double> warm, pressure;
+        const auto column = model.heights(here, Climate::rise, Climate::heights, &warm, seasonal ? &pressure : nullptr);
+        const auto month = [](const std::vector<double>& field, int row, int s) {
+            const int at = row * steps + 2 * s;
+            return (field[at] + field[at + 1]) / 2;
+        };
+        for (int h = 0; h < Climate::heights; ++h) {
+            out.snow[i][h] = column[h].covered;
+            for (int s = 0; s < 12; ++s) {
+                out.months[i][h][s] = float(month(warm, h, s));
+                if (seasonal) seasonal->pressurePa[i][h][s] = float(month(pressure, h, s));
+            }
+        }
+        if (seasonal) for (int s = 0; s < 12; ++s)
+            seasonal->incidentWm2[i][s] = float((month(incident, std::max(0, i - 1), s) + month(incident, std::min(bands - 1, i), s)) / 2);
         out.latitudes[i] = sum / steps, out.snowLine[i] = Model::line(column, Climate::rise); if (out.snowLine[i] > 1e8) out.snowLine[i] = HUGE_VAL;
     }
+    out.seasonal = std::move(seasonal);
     out.equator = out.latitudes[9], out.poles = (out.latitudes[0] + out.latitudes[18]) / 2;
     return out;
 }

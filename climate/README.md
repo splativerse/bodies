@@ -53,6 +53,39 @@ Every value follows from the causes. The table `snow` is all that a renderer wou
 
 `Model` gives more: finer latitudes, each month, land and sea apart, and `heights()` for heights of one's own.
 
+## Seasonal conditions on land
+
+Include [site.h](site.h) and link against `stars`. Call
+`climate::landSeason(graph, host, latitudeDeg, groundM)` for a known land
+site. The caller determines land coverage and height above sea level.
+The first request uses the graph's `settled` solve. Later requests reuse
+its monthly temperature, pressure and shortwave fields.
+
+| Observation | Meaning |
+| --- | --- |
+| `liquidFraction` | Fraction of the 12 equal parts of the year whose mean land temperature and pressure permit liquid water |
+| `temperatureK` | Mean ground temperature in K during those parts |
+| `lightWm2` | Incident shortwave in W/m² on horizontal land over the same interval, nights included |
+| `precipitationKgM2Day` | Potential precipitation in kg/m² per 86,400 s during that interval |
+
+Each available observation carries the meridional width of 10° in metres
+and a description of the estimate. The temperature and pressure columns
+use 500 m steps from 0 to 12 km. They share the region map's interpolation.
+The zonal model has no longitude or local terrain shading. Shortwave
+uses the sea-level sky and ground reflectance including multiple returns.
+Precipitation applies the solver's vapor-pressure and global sea-share
+rule to each eligible month's mean temperature. This supplies a coarse
+input for a water budget. Local rainfall, runoff and soil moisture
+remain unresolved. No calibrated uncertainty is available.
+
+The model requires a converged rotating world with water seas and exposed
+land. Unsupported climates and out-of-grid sites return unknown values.
+Where no month qualifies, the fraction is zero and the three means are
+inapplicable. For example, generated system 17305's p2 has 12, eight
+and zero qualifying months at the equator at hypothetical land heights of
+0, 2 and 6 km respectively. Run `ctest --test-dir build -R climate-site`
+to check these columns and an analytic day-night radiation control.
+
 ## How it works
 
 1. **Light** for each latitude and part of the year, from orbit and tilt.

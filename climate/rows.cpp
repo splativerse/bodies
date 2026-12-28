@@ -1,5 +1,7 @@
 #include "rows.h"
 #include "climate.h"
+#include "site.h"
+#include "../system/physics.h"
 #include <cstdio>
 
 using namespace graph;
@@ -69,6 +71,68 @@ Value known(const climate::Climate& c, double share) { return c.noEye.empty() ? 
 template <size_t n> std::vector<double> list(const std::array<double, n>& a) { return {a.begin(), a.end()}; }
 
 } // namespace
+
+climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDeg, double groundM) {
+    const auto unknown = [](const std::string& why) -> Season {
+        const auto missing = Observation::absent(Status::Unknown, why);
+        return {missing, missing, missing, missing};
+    };
+    if (!(latitudeDeg >= -90 && latitudeDeg <= 90 && groundM >= 0 && groundM <= (Climate::heights - 1) * Climate::rise))
+        return unknown("Outside the seasonal land grid (latitude -90 to 90 degrees, height 0 to 12000 m)");
+
+    // Only our own rule can supply the typed payload behind settled.whole.
+    const auto* rule = graph.module.rule(host.kind, "settled");
+    const auto* solve = rule ? rule->work.target<decltype(&::workedOut)>() : nullptr;
+    if (!solve || *solve != &::workedOut || !graph.there(host)) return unknown("No Bodies seasonal solver for this host");
+    if (graph.get(host, "ground").text != "yes" || graph.get(host, "sea-of").text != "water")
+        return unknown("Seasonal land estimate requires exposed ground and water seas");
+    const auto& result = graph.get(host, "settled");
+    if (!result.is()) return unknown(result.none);
+    if (!result.whole || result.text != "yes") return unknown("No converged seasonal climate solution");
+    const auto& c = *static_cast<const Climate*>(result.whole.get());
+    if (!c.seasonal) return unknown("No latitude seasons for this climate or sea coverage");
+    // Graph rows are rounded to six significant digits, the solver keeps full precision.
+    const auto& pressure = graph.get(host, "climate-pressure");
+    if (!pressure.is() || !(pressure.number > 0) || !std::isfinite(pressure.number) ||
+        std::abs(pressure.number - c.pressure) > 1e-5 * c.pressure)
+        return unknown("Climate pressure conflicts with the seasonal solution");
+    const auto& land = *c.seasonal;
+    const auto& radius = graph.get(host, "radius");
+    const double resolution = radius.number * stars::physics::earthRadius * stars::physics::pi / (Climate::places - 1);
+    if (!radius.is() || !std::isfinite(resolution) || resolution <= 0) return unknown("Missing physical climate resolution");
+
+    const double x = (latitudeDeg / 180 + .5) * (Climate::places - 1), y = groundM / Climate::rise;
+    const int i = std::min(int(x), Climate::places - 2);
+    const double u = x - i;
+    int months = 0;
+    double heat = 0, light = 0, falls = 0;
+    for (int m = 0; m < 12; ++m) {
+        const double t = landMonth(c.months, x, y, m), p = landMonth(land.pressurePa, x, y, m);
+        const double flux = (1 - u) * land.incidentWm2[i][m] + u * land.incidentWm2[i + 1][m];
+        if (!(t > 0 && p > 0 && flux >= 0) || !std::isfinite(t + p + flux))
+            return unknown("Incomplete seasonal land column");
+        if (water.at(t, p) != Substance::Liquid) continue;
+        ++months;
+        heat += t;
+        light += flux;
+        falls += potentialFalls(water.full(t), land.seaShare, Constants{}.falls);
+    }
+    const auto estimate = [&](double value, const char* meaning) {
+        Observation obs(value);
+        obs.resolutionM = resolution;
+        obs.validity = std::string("Bodies settled land climate, 10 degree latitude, 500 m height, liquid-water twelfths. ") + meaning;
+        if (!c.note.empty()) obs.validity += ". " + c.note;
+        return obs;
+    };
+    const auto fraction = estimate(months / 12., "Fraction at monthly land temperature and pressure");
+    if (!months) {
+        const auto empty = Observation::absent(Status::Inapplicable, "No liquid-water months to average");
+        return {empty, empty, fraction, empty};
+    }
+    return {estimate(heat / months, "Mean temperature at ground height"),
+            estimate(light / months, "Mean horizontal incident shortwave at sea level, nights included"),
+            fraction, estimate(falls / months, "Potential precipitation per 86400 s from vapor pressure and global sea share")};
+}
 
 void addClimate(Module& to, Kinds kinds) {
     using climate::Climate;

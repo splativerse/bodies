@@ -70,13 +70,8 @@ Kind classOf(const std::array<double, 12>& celsius) {
 }
 Kind classAt(const climate::Climate& c, double latitude, double height) {
     const double x = std::clamp((latitude / 180 + .5) * (c.places - 1), 0., c.places - 1.001), y = std::clamp(height / c.rise, 0., c.heights - 1.001);
-    const int i = int(x), h = int(y);
-    const double u = x - i, v = y - h;
     std::array<double, 12> year;
-    for (int m = 0; m < 12; ++m) {
-        const auto at = [&](int a, int b) { return double(c.months[a][b][m]); };
-        year[m] = (1 - u) * ((1 - v) * at(i, h) + v * at(i, h + 1)) + u * ((1 - v) * at(i + 1, h) + v * at(i + 1, h + 1)) - 273.15;
-    }
+    for (int m = 0; m < 12; ++m) year[m] = climate::landMonth(c.months, x, y, m) - 273.15;
     return classOf(year);
 }
 
