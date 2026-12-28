@@ -1,0 +1,10 @@
+add_library(bodies_soil STATIC EXCLUDE_FROM_ALL soil.cpp)
+target_include_directories(bodies_soil PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(bodies_soil PUBLIC graph)
+target_compile_features(bodies_soil PUBLIC cxx_std_17)
+
+if(BODIES_TESTS)
+    add_executable(soil_test test.cpp)
+    target_link_libraries(soil_test PRIVATE bodies_soil)
+    add_test(NAME soil COMMAND soil_test)
+endif()
