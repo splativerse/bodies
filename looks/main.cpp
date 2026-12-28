@@ -101,6 +101,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.guides = has("distant", "track") && has("distant", "focus");
     wish.air = has("planet", "air");
     wish.bare = has("planet", "bare") && has("planet", "ice");
+    wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
     if (ray.count("surface-gravity")) wish.adapters.push_back(surface::registerGravity(graph));
 }

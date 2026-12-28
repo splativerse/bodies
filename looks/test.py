@@ -94,7 +94,15 @@ with tempfile.TemporaryDirectory() as folder:
     assert resource("p4", "orbit") == old_scene.replace("/plants.inc", "/frame.inc")
     assert "/planet/frame.inc" in resource("p4", "moons")
     assert "/planet/frame.inc" in resource("p12", "globe")
-    assert "/planet/plants.inc" in resource("p8", "orbit")
+    lean = spatial + "\ninclude planet/bare.inc"
+    original = resource("p8", "orbit")
+    assert "/planet/plants.inc" in original and "(bare " in original
+    assert resource("p8", "orbit", lean) == original  # older resource directory
+    (planet_dir / "bare.inc").write_text('(include "frame.inc")\n')
+    assert resource("p8", "orbit") == original  # older renderer
+    assert resource("p8", "orbit", lean) == original.replace("/plants.inc", "/bare.inc")
+    assert "/planet/plants.inc" in resource("p12", "coast", lean)
+    assert "/planet/frame.inc" in resource("p4", "orbit", lean)
     assert "/planet/plants.inc" in resource("p4", "orbit", gravity)
 
 def incomplete(field):

@@ -313,13 +313,15 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     QFile file(scenes + "/planet/continents.scene");
     if (!file.open(QIODevice::ReadOnly)) return {{}, {}, {}, {}, {}, "Cannot read " + file.fileName() + "."};
     auto text = QString::fromUtf8(file.readAll());
-    // Only a frame explicitly marked ground off can omit the terrain models.
-    // Older Ray resource sets combine the defaults and the models in plants.inc.
-    const auto frameFile = scenes + "/planet/frame.inc";
-    const auto defaults = fromSpace && wish.space && QFile::exists(frameFile) ? frameFile : scenes + "/planet/plants.inc";
-    text.replace("\"plants.inc\"", "\"" + defaults + "\"");
+    // Older Ray resource sets supply frame defaults and all meshes together.
+    const auto useResources = [&](const QString& optional) {
+        const auto folder = scenes + "/planet/";
+        const auto name = !optional.isEmpty() && QFile::exists(folder + optional) ? optional : "plants.inc";
+        text.replace("\"plants.inc\"", "\"" + folder + name + "\"");
+    };
     Render render;
     if (fromSpace) {
+        useResources(wish.space ? "frame.inc" : "");
         const auto out = space(bodies, id, family);
         if (!out && family) return {{}, {}, {}, {}, {}, "No moon system can be drawn for " + id + "."};
         if (!out) return {{}, {}, {}, {}, {}, "Nothing says where " + id + " stands."};
@@ -414,6 +416,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto c = groundColor(body).value_or(sky::colorOf(body));
     const auto bare = " (bare " + three({c[0], c[1], c[2]}, 4) + ")";
     constexpr const char *white = "snow 2 2 1000\n1 1\n1 1\n", *none = "snow 2 2 1000\n0 0\n0 0\n";
+    bool bareSurface = false;
     if (wet) {
         // A Ray that reads tables of snow has one in this scene, by a name that counts from its folder.
         static const QRegularExpression named(R"re(\(snow "([^"]+)"\))re");
@@ -423,16 +426,19 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         static const QRegularExpression sea(R"(\(sea 0\.71 water\))");
         if (!sea.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "The sea in continents.scene is written in another way than looks knows."};
         text.replace(sea, "(sea " + share + " water)");
+        bareSurface = snowy.hasMatch() && !open;
         if (snowy.hasMatch()) text.replace(snowy.captured(0), "(snow \"" + (table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile) + "\")" + cloudsOf(body) + (open ? QString() : bare + " (ice 0.62 0.7 0.78)"));
     } else {
         static const QRegularExpression planet(R"(\(planet .*\))"), home(R"(\(camera .*\))");
         if (!planet.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "continents.scene has no planet any more."};
         table = ground == Ground::Ice ? white : none;
         // An older Ray has no word for bare ground. There it is at least a clearing, though not everywhere.
-        const auto look = wish.bare ? bare + ")" : QString(")\n(clear (box -10000000 -10000000 10000000 10000000))");
+        bareSurface = wish.bare;
+        const auto look = bareSurface ? bare + ")" : QString(")\n(clear (box -10000000 -10000000 10000000 10000000))");
         text.replace(planet, QString("(planet (seed 1) (snow \"") + snowFile + "\")" + cloudsOf(body) + (wish.air && value(body, "air").toString() == "lost" ? " (air 0)" : "") + look);
         text.replace(home, "(camera (at 0 500 900) (target 200 350 -600))"); // as in planet.scene
     }
+    useResources(bareSurface && wish.bareResource ? "bare.inc" : "");
     if (!putSun(text, frame, now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
     const auto sunHigh = [&](const sky::Spot& at) {
         const double is = sky::seen(now.sun, at).height / degree;
