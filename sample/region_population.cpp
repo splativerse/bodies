@@ -113,7 +113,9 @@ void survey(graph::Graph& world, graph::Entry& host, const Region& region,
         auto& plot = field.at(col,row);
         plot.col = col;
         plot.row = row;
-        plot.owner = cellAddress(region.face,region.x*span+col,region.z*span+row);
+        const int stride = 1 << region.surveyLevel;
+        plot.owner = cellAddress(region.face,(region.x*span+col)*stride+stride/2,
+                                  (region.z*span+row)*stride+stride/2);
         if (!plot.owner) continue;
         const auto [x,y,z] = c.up;
         if (!(std::abs(std::hypot(x,y,z)-1.) < 1e-5) || !std::isfinite(c.groundM) ||
@@ -163,6 +165,10 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
     if (host.kind != stars::Planet || world.find(host.id) != &host || !world.there(host) ||
         reality.empty() || revision.empty() || !std::isfinite(seconds))
         throw std::invalid_argument("Expected a present planet, reality, generation revision and finite epoch");
+    if (region.surveyLevel < 0 || region.surveyLevel > 9 ||
+        (region.surveyLevel && (!woodyOnly || region.halo ||
+         region.x >= (faceRegions >> region.surveyLevel) || region.z >= (faceRegions >> region.surveyLevel))))
+        throw std::invalid_argument("Expected a bounded canopy survey without a halo");
     const double scale = region.radiusM/surface::terrainRadiusM;
     if (region.face < 0 || region.face >= 6 || region.x < 0 || region.z < 0 ||
         region.x >= faceRegions || region.z >= faceRegions || !(scale > 0 && scale*width*faceRegions/2 <= 1e9))

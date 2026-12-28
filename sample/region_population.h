@@ -19,6 +19,10 @@ struct Region {
     // Optional outer ring of the 10 x 10 survey, in row order with the
     // centre 8 x 8 skipped. Its corner beyond a cube vertex is unused.
     std::optional<std::array<RegionCell,36>> halo{};
+    // In a canopy survey, x and z index a tile 2^surveyLevel regions
+    // wide. Each observation represents one central planting plot.
+    // Returned offsets remain in the 8 x 8 sample chart, never world IDs.
+    int surveyLevel = 0;
 };
 struct CellAddress {
     int face, x, z; // 524288 cells per face axis

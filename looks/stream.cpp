@@ -140,6 +140,11 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         auto& border = region.halo.emplace();
         for (int i=0;i<36;++i) border[i] = measurement(halo[i].toArray());
     }
+    if (request.contains("surveyLevel")) {
+        region.surveyLevel=request["surveyLevel"].toInt(-1);
+        if (region.surveyLevel < 1 || request["facts"].toBool())
+            throw std::runtime_error("A canopy survey provides estimates only");
+    }
     auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,request["woodyOnly"].toBool());
     QByteArray grid;
     auto encode = [](double v){ return char(std::lround(255*std::clamp(v,0.,1.))); };
@@ -176,6 +181,7 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         } else throw std::runtime_error("Missing surface parent");
     }
     auto reply=records.reply(home,grid,limited);
+    if (region.surveyLevel) reply["surveyLevel"]=region.surveyLevel;
     if (omitted) reply["omitted"]=qint64(omitted);
     return reply;
 }
