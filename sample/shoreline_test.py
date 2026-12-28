@@ -97,6 +97,26 @@ print(json.dumps(result))
         assert area not in result["targets"][0] and "shoreline" not in result
         assert not Path(str(probe) + ".unexpected").exists()
 
+    # The host and site move together. Unknown spin prevents a stellar
+    # transform, and unknown gravity prevents acceleration, independently.
+    for missing in ("day", "gravity"):
+        catalog = list(map(json.loads, kept.splitlines()))
+        row = next(row for row in catalog if row.get("id") == "p12")
+        # Gravity also affects generated ocean coverage. Hold the observed
+        # inventory and phase fixed to isolate the local transform.
+        row.update({missing:"none", "sea":.11, "sea-phase":"liquid"})
+        data = "\n".join(map(json.dumps, [*catalog,frame])).encode()
+        selected = read([sample, "site","0","0","0","43","0","--sources=irradiance","p12","star"],
+                        data, probe)
+        host, star = selected["targets"]
+        assert host[key]["value"] == 1 and abs(host["bodies.height"]["value"]) < 1e-5
+        assert host["bodies.gravity"]["status"] == ("unknown" if missing == "gravity" else "available")
+        flux = star["bodies.irradiance"]
+        assert selected["sources"][0]["bodies.irradiance"] == flux
+        assert flux["status"] == ("unknown" if missing == "day" else "available")
+        unavailable = flux if missing == "day" else host["bodies.gravity"]
+        assert unavailable["value"] is None and missing in unavailable["none"]
+
     schema = read([sample, "--schema"], probe=probe)
     providers = {p["name"]: p for p in schema["providers"]}
     for name in (key, area):

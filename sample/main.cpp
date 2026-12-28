@@ -46,6 +46,14 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     return out;
 }
 
+QJsonObject observe(graph::Sample& sample, const std::string& id, const graph::Provider& provider) {
+    try {
+        return answer(sample.inspect(id,provider.name),provider);
+    } catch (const frames::Unavailable& why) {
+        return answer(graph::Observation::absent(why.status,why.what()),provider);
+    }
+}
+
 // The system module permits a primary and direct stellar companions.
 // Traverse those edges only. Never walk every planet, moon or scene to
 // discover sources, or infer them from the renderer's selected lights.
@@ -56,13 +64,7 @@ QJsonArray sources(graph::Sample& sample, const graph::Providers& providers) {
         QJsonObject row{{"id",text(source.id)}};
         for (const auto* key : {"bodies.offset", "bodies.distance", "bodies.irradiance"}) {
             const auto& rule = providers.registered().at(key);
-            try {
-                row[key] = answer(sample.inspect(source.id,key),rule);
-            } catch (const std::invalid_argument& why) {
-                // A stated orbit outside the frame model does not invalidate
-                // independent surface facts at the selected point.
-                row[key] = answer(graph::Observation::absent(graph::Status::Unsupported,why.what()),rule);
-            }
+            row[key] = observe(sample,source.id,rule);
         }
         rows.append(row);
     };
@@ -124,7 +126,7 @@ int main(int argc, char** argv) try {
         frames::validate(world, argv[i]);
         QJsonObject row{{"id", QString::fromUtf8(argv[i])}};
         for (const auto& [key, provider] : providers.registered())
-            row[text(key)] = answer(sample.inspect(argv[i], key), provider);
+            row[text(key)] = observe(sample,argv[i],provider);
         entries.append(row);
     }
     auto& frame = sample.frame;

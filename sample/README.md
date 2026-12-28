@@ -90,6 +90,14 @@ spacing and p1 reports that the layer is inapplicable on exposed ground.
 
 ## Surface at a point
 
+Within a rigid hierarchy the sampler composes the local transforms up to
+the common ancestor. A missing rotation period can prevent locating a
+star at a nonzero epoch while leaving body-relative height and shoreline
+available. Missing gravity makes acceleration unknown independently of
+light. Inspect each measurement's `status` and `none` reason. Invalid
+scene coordinates, missing targets and failed registrations still reject
+the query.
+
 The sampler projects the point radially onto the target body. The result describes
 that surface even when the point is above it. A query at the centre has no
 direction. The scene time affects the projection through the frame transforms.

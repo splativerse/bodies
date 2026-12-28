@@ -4,6 +4,13 @@
 #include "sample.h"
 
 namespace frames {
+// A missing physical input prevents only observations which depend on it.
+// Frame identity, scene placement and schema validation still fail the query.
+struct Unavailable : std::invalid_argument {
+    graph::Status status;
+    Unavailable(graph::Status status, const std::string& reason)
+        : std::invalid_argument(reason), status(status) {}
+};
 constexpr graph::Kinds Scene = 32;
 // An opt-in extension. The original system module and its saved files are unchanged.
 const graph::Module& world();

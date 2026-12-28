@@ -53,7 +53,8 @@ graph::Module withScenes() {
 
 double number(Graph& g, Entry& e, const char* property) {
     const auto& v = g.get(e, property);
-    if (!v.is() || v.isText || !v.list.empty() || !std::isfinite(v.number))
+    if (!v.is()) throw Unavailable(graph::Status::Unknown, e.id + " needs " + property + ": " + v.none);
+    if (v.isText || !v.list.empty() || !std::isfinite(v.number))
         throw std::invalid_argument(e.id + " needs " + property);
     return v.number;
 }
@@ -88,7 +89,7 @@ Anchor anchor(Graph& g, Entry& e) {
 // mean anomaly, solving E - e sin E = M on a bounded monotone interval.
 Path orbit(Graph& g, Entry& body, double seconds) {
     for (const auto key : {"place","axis","to-nearest","ahead"})
-        if (body.stated.count(key)) throw std::invalid_argument(body.id + " has an unsupported stated frame " + key);
+        if (body.stated.count(key)) throw Unavailable(graph::Status::Unsupported, body.id + " has an unsupported stated frame " + key);
     Path p;
     p.size = number(g, body, "orbit") * au;
     if (body.kind == Star)
@@ -131,6 +132,23 @@ Value offset(Sample& s, Entry& target) {
     while (!from.empty() && !to.empty() && from.back() == to.back()) {
         from.pop_back();
         to.pop_back();
+    }
+    // Rigid attachments share the motion of their common ancestor.
+    // No orbital position or rotation period is needed inside that frame.
+    const auto local = [](const auto& chain) {
+        return std::all_of(chain.begin(),chain.end(),[](auto* e) { return e->kind == Scene; });
+    };
+    if (local(from) && local(to)) {
+        Vec point{};
+        for (auto* e : to) {
+            const auto a = anchor(g,*e);
+            point = a.offset + a.axes.out(point);
+        }
+        for (auto i = from.rbegin(); i != from.rend(); ++i) {
+            const auto a = anchor(g,**i);
+            point = a.axes.in(point - a.offset);
+        }
+        return vector(point - s.point.metres);
     }
     const auto edge = [&](Entry& e) {
         if (e.kind == Scene) return axes(g, *e.parent, t).out(anchor(g,e).offset);
