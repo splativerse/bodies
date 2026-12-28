@@ -55,9 +55,9 @@ looks::Scene looks::debrisView(const QJsonObject& belt, const QJsonObject& star,
     // Multiplicity describes a population and cannot inflate a visible radius.
     constexpr double distance = 1.e7;
     const double metres = first["diameterM"].toDouble() / (.6*distance);
-    const auto sun = unit(origin)*-1.;
-    const auto side = unit(cross(sun,std::abs(sun[1]) < .9 ? Vec{0,1,0} : Vec{1,0,0}));
-    const Vec eye{0,9.e7,0}, center = eye - unit(sun + side)*distance;
+    // The camera survives a clock change. Keep the origin on the same
+    // member with axes parallel to the parent frame as illumination turns.
+    const Vec eye{0,9.e7,0}, center = eye + Vec{.6*distance,0,-.8*distance};
     const auto view = "(at " + xyz(canonicalCamera(eye)) + ") (target " + xyz(canonicalCamera(center)) + ")";
     looks::Scene scene;
     scene.home = false;
