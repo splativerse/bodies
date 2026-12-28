@@ -107,6 +107,25 @@ for a, b in zip(initial, stars):
 # Each finite sphere and its guide must describe the same instant as
 # a reloaded scene, including time reversal. No maps in the quick path.
 moving = sky_forms.replace("track focus", "track focus epoch-spheres")
+
+# A playback tick only needs the active renderer's bindings. Keep the
+# entire system's places and physical light samples at the same epoch.
+scoped = moving.replace("epoch-spheres", "epoch-spheres epoch-focus")
+baseline = registered(scoped, "--quick", "--epoch", "18706.95")
+assert sum("previewSky" in light for row in baseline for light in row.get("illumination", [])) > 1
+for shown in ("p5", "-"):
+    tick = registered(scoped, "--quick", "--epoch", "18706.95", "--preview-only", shown)
+    assert len(tick) == len(baseline)
+    for candidate, expected in zip(tick, baseline):
+        if expected["id"] != shown:
+            expected = {k:v for k,v in expected.items() if k not in ("previewLights", "previewFocus")}
+            if "illumination" in expected:
+                expected["illumination"] = [{k:v for k,v in light.items() if k not in ("previewSky", "previewSun")}
+                                            for light in expected["illumination"]]
+        assert candidate == expected, expected["id"]
+for args in (("--quick",), ("--epoch", "0")):
+    assert "--preview-only" in looks(*args, "--preview-only", "p5", code=1)
+
 def bodies_at(seconds):
     full, = registered(moving, "--epoch", seconds, "p5")
     quick, = registered(moving, "--epoch", seconds, "--quick", "p5")

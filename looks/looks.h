@@ -41,6 +41,7 @@ struct Map {
 };
 struct Wish {
     bool names = false; // quick, and good only to know which places there are
+    bool summary = false; // quick epoch row without renderer preview bindings
     bool pairPreview = false;
     bool skyPreview = false;
     bool motionPreview = false;

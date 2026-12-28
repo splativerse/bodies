@@ -137,7 +137,7 @@ Vec toward(const Seen& s, const Spot& at) {
 
 // All other bodies as somebody sees them from `here`, a place near the body `id`, or in its
 // middle. `along` turns directions of the system, and `grown` is one meter in the picture.
-static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, const std::array<Vec, 3>& to, double grown, bool itself, const Snapshot* snapshot) {
+static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, const std::array<Vec, 3>& to, double grown, bool itself, const Snapshot* snapshot, bool includeNeighbours = true) {
     const auto along = [&](const Vec& v) { return Vec{dot(v, to[0]), dot(v, to[1]), dot(v, to[2])}; };
     const auto body = find(bodies, id);
     Sky out;
@@ -146,6 +146,7 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
     out.axes = {along({1, 0, 0}), along({0, 1, 0}), along({0, 0, 1})};
     out.about = body["parent"].toString();
     out.fixed = body["kind"] == "moon" || !body["sun-day"].toObject()["value"].isDouble();
+    if (!includeNeighbours) return out;
     const double light = value(body, "light");
     for (const auto& b : bodies) {
         const auto o = b.toObject();
@@ -180,20 +181,20 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
     return out;
 }
 
-std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* snapshot, Projection projection) {
+std::optional<Sky> of(const QJsonArray& bodies, const QString& id, const Snapshot* snapshot, Projection projection, bool includeNeighbours) {
     const auto body = find(bodies, id);
     const auto here = placeOf(bodies, body, snapshot);
     const double radius = value(body, "radius") > 0 ? value(body, "radius") : 1;
     if (!here || !(length(*here) > 0)) return {};
     // Only the Earth-sized proxy needs the rest of its system rescaled.
     const double scale = projection == Projection::Physical ? 1 : 1 / radius;
-    if (snapshot) return around(bodies, id, *here, snapshot->axes.value(id), scale, false, snapshot);
+    if (snapshot) return around(bodies, id, *here, snapshot->axes.value(id), scale, false, snapshot, includeNeighbours);
     const auto pole = axisIn(body), sun = unit(*here * -1);
     const auto side = sun - pole * dot(sun, pole);
     if (length(side) < 1e-9) return {}; // it stands above a pole, and no longitude has noon
     // The way to the middle of the sunlit side and a quarter turn east of it, on the equator.
     const auto z = unit(side), x = cross(pole, z);
-    return around(bodies, id, *here, {x, pole, z}, scale, false, nullptr);
+    return around(bodies, id, *here, {x, pole, z}, scale, false, nullptr, includeNeighbours);
 }
 
 bool canFrame(const QJsonArray& bodies, const QString& id, bool family, const Snapshot* snapshot) {

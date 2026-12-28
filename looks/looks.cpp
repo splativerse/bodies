@@ -417,7 +417,7 @@ QJsonArray localLights(const QJsonArray& bodies, const QJsonObject& host, const 
                        const QJsonArray& lights, const looks::Wish& wish, bool plainMapped,
                        const SunBinding& bound, const Light& light, QString& text, QStringList& said) {
     QJsonArray expected;
-    if (lights.size() < 2 || (wish.names && !wish.pairPreview)) return expected;
+    if (lights.size() < 2 || (wish.names && (!wish.pairPreview || wish.summary))) return expected;
     const auto skip = [&](const QString& reason) {
         said << "This scene binds only the primary star. " + reason;
         return expected;
@@ -716,7 +716,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // low sun in the morning, or the night that has most to see.
     constexpr double low = 10.4 * degree;
     const bool dark = wish.sky && wish.place == "night";
-    const auto made = sky::of(bodies, id, wish.snapshot, radius ? sky::Projection::Physical : sky::Projection::EarthSize);
+    const auto made = sky::of(bodies, id, wish.snapshot, radius ? sky::Projection::Physical : sky::Projection::EarthSize,
+                              !wish.summary);
     if (!made) return {{}, {}, {}, {}, {}, "Nothing says where " + id + " stands."};
     // Of any other place the hour follows from the same two heights of the sun.
     constexpr double lowAbove = 31.1 * degree;
@@ -947,7 +948,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     auto illumination = sky::illumination(bodies,id,now,wish.snapshot);
     // The full scene stores starsOf(now,star) in this basis. Quick offers
     // report the same rotation without rebuilding the neighbourhood.
-    if (wish.skyPreview && wish.epoch && wish.snapshot && (wish.names || !lights.isEmpty()) &&
+    if (!wish.summary && wish.skyPreview && wish.epoch && wish.snapshot && (wish.names || !lights.isEmpty()) &&
         !illumination.isEmpty()) {
         QJsonArray axes;
         for (const auto& v : now.axes) axes.append(QJsonArray{v[0],v[1],v[2]});
@@ -958,7 +959,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         primary["previewSky"] = frame;
         illumination[0] = primary;
     }
-    if (wish.snapshot && wish.epoch && wish.toward && illumination.size() == 1 &&
+    if (!wish.summary && wish.snapshot && wish.epoch && wish.toward && illumination.size() == 1 &&
         !binding.preview.isEmpty() && stellarOptics(star)) {
         auto primary = illumination.first().toObject();
         const double irradiance = primary["irradianceWm2"].toDouble();

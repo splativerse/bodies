@@ -19,6 +19,7 @@ It prints one JSON object on a line for each body that was asked about, in that 
 - **`ground`** stays the same as long as only light, air or snow changed, so the camera can stay where it is.
 - **`said`** holds plain sentences about what the picture does not show, and **`refused`** says why there is none.
 - **`--quick`** leaves out scene, files and sentences. More keys may come, and a reader skips those that it does not know.
+- **`--quick --epoch SECONDS --preview-only ID`** keeps all requested rows, places, positions, debris and physical light samples. Only `ID` gets renderer bindings (`previewFocus`, `previewLights`, `previewSun`, `previewSky`). Use `-` for browsing without a renderer. This limits the per-tick sphere lists to a single viewpoint. Omit the option for ordinary discovery or an unscoped snapshot. Older providers lack this option, so check `--help` before sending it.
 
 `--scenes` names the folder `scenes` shipped with the selected Ray. The adapter starts from `planet/continents.scene`. When the scene explicitly sets `(ground off)`, the adapter uses `planet/frame.inc` if available to load the same camera and flight settings without reading terrain meshes. When the adapter emits `(bare …)`, it selects `planet/bare.inc` only if the renderer advertises that include and the file exists. This keeps terrain and ground materials while leaving out plant meshes. Vegetated scenes and older resource sets continue to use `planet/plants.inc`.
 

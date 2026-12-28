@@ -169,6 +169,7 @@ int main(int argc, char** argv) {
     options.addHelpOption();
     options.addPositionalArgument("body", "The bodies to look at, by their id. All of them if none is named.", "[body ...]");
     options.addOptions({{"crossing", "Build a neighborhood passage to the named star.", "seed"}, {"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
+                        {"preview-only", "With --quick --epoch, prepare renderer bindings only for this body (- for none).", "id"},
                         {"ray-forms", "Register the forms advertised by the selected Ray.", "forms"},
                         {"epoch", "Evaluate a paused physical snapshot in seconds from the generated epoch.", "seconds"},
                         {"schema", "Show the system schema and registered rendering adapters, then exit."},
@@ -186,6 +187,9 @@ int main(int argc, char** argv) {
         if (!ok || !std::isfinite(*epoch) || std::abs(*epoch) > 1e12)
             return fail("Use --epoch with finite seconds between -1e12 and 1e12.");
     }
+    const auto preview = options.value("preview-only");
+    if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
+        return fail("Use --preview-only ID with --quick and --epoch.");
     bool beltView = false;
 #ifdef BODIES_HAS_PLACEMENT
     bool scatter = false;
@@ -283,6 +287,7 @@ int main(int argc, char** argv) {
     for (const auto v : bodies) catalogue.insert(v.toObject()["id"].toString(),v.toObject());
     const auto asked = options.positionalArguments();
     for (const auto& id : asked.isEmpty() ? all : asked) {
+        wish.summary = !preview.isEmpty() && preview != id;
         QJsonObject out{{"id", id}};
         const auto body = catalogue.value(id);
         auto made = [&] {
@@ -298,7 +303,7 @@ int main(int argc, char** argv) {
             if (!made.home) places.removeAll("home");
             if (!made.terrain.isEmpty() && !wish.at) places.removeAll("there"); // internal approach view
             if (wish.names && wish.space) {
-                if (wish.focusPreview && wish.snapshot && wish.snapshot->axes.contains(id)) {
+                if (!wish.summary && wish.focusPreview && wish.snapshot && wish.snapshot->axes.contains(id)) {
                     const auto frame = looks::previewFocus(bodies,id,wish);
                     if (!frame.isEmpty()) out["previewFocus"] = frame;
                 }
