@@ -125,10 +125,12 @@ assert "(thermal 0 0)" in scene(uniform, thermal, "p4")["scene"]
 tiny = subprocess.check_output([system, "109", "--set", "p4.surface-temperature=1 K"], timeout=10)
 assert "(thermal 0.0000000567037 0)" in scene(tiny, thermal, "p4")["scene"]
 
-for key, field in (("thermal-base", {"value": 0, "unit": "K"}),
-                   ("thermal-solar", {"value": -1, "unit": "W/m2"}),
-                   ("thermal-solar", {"value": 1e13, "unit": "W/m2"}),
-                   ("thermal-model", {"value": "uniform-temperature"}),
+for key, field in (("thermal-base", {"value": 0, "unit": "K", "origin": "follows"}),
+                   ("thermal-solar", {"value": -1, "unit": "W/m2", "origin": "follows"}),
+                   ("thermal-solar", {"value": 1e13, "unit": "W/m2", "origin": "follows"}),
+                   ("thermal-model", {"value": "uniform-temperature", "origin": "follows"}),
+                   ("thermal-base", {"value": 1234, "unit": "W/m2"}),
+                   ("thermal-solar", {"value": 0, "unit": "W/m2", "origin": "drawn"}),
                    ("pressure", {"value": 1, "unit": "bar"}),
                    ("sea", {"value": None})):
     altered = [dict(r, **{key: field}) if r["id"] == "p4" else r for r in map(json.loads, raw.splitlines())]

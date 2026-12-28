@@ -1,5 +1,6 @@
 #pragma once
 #include "requirements.h"
+#include "../../system/thermal.h"
 #include <QJsonObject>
 #include <QStringList>
 #include <QLocale>
@@ -26,8 +27,12 @@ inline QString thermal(const QJsonObject& body, QStringList& said) {
     const auto base = flux("thermal-base"), direct = flux("thermal-solar");
     const auto model = dimensionless("thermal-model");
     const bool uniform = model == "uniform-temperature";
-    if (!(base >= 0 && base <= 1e12 && direct >= 0 && direct <= 1e12) ||
-        (uniform ? direct != 0 : model != "vacuum-equilibrium")) {
+    for (const auto key : {"thermal-model","thermal-base","thermal-solar"})
+        if (field(key)["origin"] != graph::nameOf(graph::Origin::Follows)) {
+            said << "Thermal emission omitted. The model and both fluxes must follow from physical inputs.";
+            return {};
+        }
+    if (!stars::thermal::validTerms(model.toString().toStdString(),base,direct) || base > 1e12 || direct > 1e12) {
         said << "Thermal emission omitted. Missing or inconsistent model or fluxes in W/m2.";
         return {};
     }

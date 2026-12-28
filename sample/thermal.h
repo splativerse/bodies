@@ -34,9 +34,13 @@ inline Observation localModel(Sample& s, Entry& e, Vec& down) {
             (air.is() && air.text != "lost" && air.text != "unknown");
         return Observation::absent(other ? Status::Inapplicable : Status::Unknown,model.none);
     }
-    if (model.origin != graph::Origin::Follows ||
-        (model.text != "uniform-temperature" && model.text != "vacuum-equilibrium"))
-        return Observation::absent(Status::Unsupported, "requires a resolved dry vacuum thermal model");
+    const auto& base = s.graph.get(e,"thermal-base");
+    const auto& direct = s.graph.get(e,"thermal-solar");
+    if (!stars::thermal::resolved(model,base,direct)) {
+        if (model.origin == graph::Origin::Follows && (!base.is() || !direct.is()))
+            return Observation::absent(Status::Unknown,base.is() ? direct.none : base.none);
+        return Observation::absent(Status::Unsupported, "requires a derived thermal model and fluxes");
+    }
     const auto position = offset(s,e,down);
     if (!position.value.is()) return position;
     if (!std::isfinite(length(down)) || length(down) <= 1e-6)
@@ -66,10 +70,7 @@ inline Observation flux(Sample& s, Entry& e) {
     if (!model.value.is()) return model;
     const auto& base = s.graph.get(e,"thermal-base");
     const auto& direct = s.graph.get(e,"thermal-solar");
-    if (!base.is() || !direct.is()) return Observation::absent(Status::Unknown,base.is() ? direct.none : base.none);
     const bool uniform = model.value.text == "uniform-temperature";
-    if (!stars::thermal::scalar(base) || !stars::thermal::scalar(direct) || (uniform && direct.number != 0))
-        return Observation::absent(Status::Unsupported, "inconsistent thermal flux inputs");
     double power = base.number;
     if (direct.number > 0) {
         const auto& cosine = s.inspect(e.id,"bodies.thermal-incidence");

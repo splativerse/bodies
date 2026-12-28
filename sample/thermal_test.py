@@ -61,9 +61,13 @@ assert night[incidence]["value"] == 0 and night[flux]["value"] == world["thermal
 
 # Use the scene coefficients and primary's actual orientation, never the
 # illustrative strength of the light or a topocentric ray to the star.
-scene = json.loads(run(looks, "--scenes", root / "looks/scenes", "--ray-forms",
-                       "planet bare air ice thermal ground\nsun toward\ndistant light\nfar-lights\nepoch",
-                       "--epoch", "21600", "--at", "17,-55", "p4", data=data))["scene"]
+def view(catalog, seconds=0):
+    return json.loads(run(looks, "--scenes", root / "looks/scenes", "--ray-forms",
+                          "planet bare air ice thermal ground\nsun toward\ndistant light\nfar-lights\nepoch",
+                          "--epoch", str(seconds), "--at", "17,-55", "p4", data=catalog))
+
+
+scene = view(data, 21600)["scene"]
 base, solar = map(float, re.search(r"\(thermal ([^)]*)\)", scene)[1].split())
 sun = list(map(float, re.search(r"\(sun \(toward ([^)]*)\)", scene)[1].split()))
 a, b = map(math.radians, (17,-55))
@@ -93,7 +97,22 @@ missing(at(data, target="p3"), "inapplicable")
 missing(at(data, radius=100), "unsupported")
 missing(at(data, options=("--resolution=2",)), "unsupported")
 missing(at(system109("sea=1")), "inapplicable")
-missing(at(system109("thermal-model=uniform-temperature")), "unsupported")
+# A label or flux supplied directly cannot bypass the reference model,
+# even when the entire tuple would be numerically consistent.
+for edits in (("thermal-model=uniform-temperature",), ("thermal-base=1234",), ("thermal-solar=0",),
+              ("thermal-model=uniform-temperature", "thermal-base=1234", "thermal-solar=0")):
+    catalog = system109(*edits)
+    body = next(row for row in map(json.loads, catalog.splitlines()) if row.get("id") == "p4")
+    assert body["thermal-peak"]["value"] is None and body["thermal-spectrum"]["value"] is None
+    missing(at(catalog,17,-55), "unsupported")
+    refused = view(catalog)
+    assert "(thermal " not in refused["scene"] and any("Thermal emission" in note for note in refused["said"])
+
+for edit, expected in (("surface-temperature=1500 K", 287063), ("surface-temperature=0 K", 0),
+                       ("heat-below=1234", 1234)):
+    catalog = system109(edit)
+    assert at(catalog,lon=180)[flux]["value"] == expected
+    assert f"(thermal {expected} " in view(catalog)["scene"]
 missing(json.loads(run(sample,"p4","0","0","0","0","0","p4",data=data))["targets"][0], "unsupported")
 
 # A companion above the horizon is outside the primary-only heating model.

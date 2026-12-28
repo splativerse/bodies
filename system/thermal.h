@@ -25,6 +25,20 @@ inline bool scalar(const Value& v) {
     return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number) && v.number >= 0;
 }
 
+// These are derived outputs of a single model. Independent inputs such
+// as surface-temperature or heat-below may themselves be stated.
+inline bool validTerms(const std::string& model, double base, double direct) {
+    return std::isfinite(base) && base >= 0 && std::isfinite(direct) && direct >= 0 &&
+           (model == "vacuum-equilibrium" || (model == "uniform-temperature" && direct == 0));
+}
+
+inline bool resolved(const Value& model, const Value& base, const Value& direct) {
+    using graph::Origin;
+    return model.origin == Origin::Follows && base.origin == Origin::Follows && direct.origin == Origin::Follows &&
+           model.is() && model.isText && scalar(base) && scalar(direct) &&
+           validTerms(model.text,base.number,direct.number);
+}
+
 inline Value model(Ask& a) {
     if (a.value("ground").text != "yes") return Value::nothing("requires exposed ground");
     if (a.value("air").text != "lost") return Value::nothing("requires an airless surface");
@@ -89,7 +103,8 @@ inline void install(graph::Module& module) {
                 if (!base.is()) return Value::nothing(base.none);
                 const auto& direct = a.value("thermal-solar");
                 if (!direct.is()) return Value::nothing(direct.none);
-                if (!scalar(base) || !scalar(direct)) return Value::nothing("invalid thermal flux");
+                if (!resolved(a.value("thermal-model"),base,direct))
+                    return Value::nothing("requires a derived thermal model and fluxes");
                 const double peak = temperature(base.number + direct.number);
                 return std::isfinite(peak) ? Value(peak) : Value::nothing("temperature outside numeric range");
             }});

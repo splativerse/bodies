@@ -194,6 +194,11 @@ zero sea coverage. These conditions can hold for planets and moons.
 | `thermal-peak` (K) | 2304.98 | 1500 |
 | `thermal-spectrum` (W/m²/sr/nm) | 64.4614, 27.8768, 4.9839 | 0.343672, 0.0631161, 0.00246148 |
 
+The model and both fluxes must have origin `follows`. Stating any of
+these outputs directly leaves the derived peak and spectrum unavailable.
+The point sampler and scene adapter reject that combination too. To vary
+the inputs, state `surface-temperature`, `heat-below` or `albedo`.
+
 The sphere intercepts sunlight over a disk one quarter of its surface area.
 This gives a normal absorbed flux of `4 σ balance⁴`. At zenith angle θ the
 emitted power per unit area is `thermal-base + thermal-solar × max(0, cos θ)`.
