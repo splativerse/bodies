@@ -41,6 +41,7 @@ struct Map {
 struct Wish {
     bool names = false; // quick, and good only to know which places there are
     bool pairPreview = false;
+    bool focusPreview = false;
     bool sky = false;   // whether Ray can draw other bodies in the sky, and stars
     bool bare = false;  // whether Ray can draw ground of one color where nothing grows, and a frozen sea
     bool bareResource = false; // Ray can load bare ground without plant models
@@ -77,6 +78,7 @@ struct Wish {
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});
 // Where snow lies on a body, as a table for Ray, or nothing if no climate is known. Up to 60 ms.
 QString snow(const QJsonArray& bodies, const QString& id);
+QJsonObject previewFocus(const QJsonArray& bodies, const QString& id, const Wish& wish);
 // The names of the places in a scene file, and "home", where it starts.
 QStringList places(const QString& text);
 constexpr const char *snowFile = "body.snow", *lightsFile = "sky.lights";

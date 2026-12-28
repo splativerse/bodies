@@ -400,6 +400,22 @@ support for live updates separately. Applying this preview changes
 only the primary sun. Use a full snapshot to refresh the other bodies
 and the rest of the scene at the selected epoch.
 
+## Resolve a rotating focus
+
+With an explicit epoch and a renderer advertising `distant ... epoch-focus`,
+the `bodies.ray.focus.preview` adapter offers `previewFocus` on quick
+queries. This uses the same framing and rounding as the full globe's
+`render[id].focusFrame`. No texture or scene file is needed. The centre
+and radius are in render units. Multiply offsets by `metresPerUnit` to
+get physical lengths. The three `axes` vectors describe the radial
+frame's orientation using the pole and `turnDeg` of the rendered sphere.
+
+Only consume this offer when the baseline frame matches the loaded
+focus. A family view can use a different scale to fit moons. Playback
+keeps the centre, radius and scale fixed. Each tick supplies the axis,
+turn, `lightTowardWorld` and `lightStrength` together. A new globe
+orientation can change the world axes of the local light. Pause resolves a new full scene, including surrounding objects.
+
 ## Compare two stars on a local surface
 
 The [companion profile](../system/README.md#optional-wide-companions) can

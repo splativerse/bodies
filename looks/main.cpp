@@ -137,6 +137,22 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.gas = surface::registerGas(graph);
     wish.directionalCheck = surface::registerDirectional(graph);
     wish.pairPreview = wish.directionalCheck && has("directional", "epoch-lights");
+    if (wish.space && wish.guides && wish.epoch && has("distant","epoch-focus")) {
+        using Need = graph::Requirement;
+        std::vector<Need> needs{
+            {Need::Capability,"ray","distant",{},{"light","focus","track","epoch-focus"}},
+            {Need::Capability,"ray","planet",{},{"ground"}},
+            {Need::Capability,"ray","far-lights"}, {Need::Capability,"ray","epoch"},
+            {Need::Edge,"star","planet"}, {Need::Edge,"planet","moon"}
+        };
+        for (auto kind : {"planet","moon"}) {
+            needs.push_back({Need::Property,kind,"radius","earth"});
+            needs.push_back({Need::Property,kind,"day","hour"});
+            needs.push_back({Need::Property,kind,"tilt","degree"});
+        }
+        graph.extend("bodies.ray.focus.preview",needs,[](auto&) {});
+        wish.focusPreview = true;
+    }
     wish.adapters.push_back(graph.supports("ray", "surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
     wish.adapters.push_back(surface::registerSeaWind(graph));
 }
@@ -271,6 +287,10 @@ int main(int argc, char** argv) {
             if (!made.home) places.removeAll("home");
             if (!made.terrain.isEmpty() && !wish.at) places.removeAll("there"); // internal approach view
             if (wish.names && wish.space) {
+                if (wish.focusPreview && wish.snapshot && wish.snapshot->axes.contains(id)) {
+                    const auto frame = looks::previewFocus(bodies,id,wish);
+                    if (!frame.isEmpty()) out["previewFocus"] = frame;
+                }
                 if (made.home && sky::canFrame(bodies, id, false, wish.snapshot)) places << "globe";
                 if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true, wish.snapshot)) places << "moons";
             }

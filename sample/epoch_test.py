@@ -112,6 +112,16 @@ for seconds in (0, host["day"]["value"] * 900, -12345.125):
     records = result["render"]
     assert [name for name in records if "focusFrame" in records[name]] == ["p3"]
     frame = records["p3"]["focusFrame"]
+    capability = (forms + "\nepoch").replace("focus track", "focus track epoch-focus")
+    offer = view(seconds, "--quick", source=giant, body="p3", capabilities=capability)
+    live = focus(seconds, capabilities=capability)
+    preview = offer["previewFocus"]
+    assert preview == live["render"]["p3"]["focusFrame"] and "scene" not in offer
+    assert all(preview[key] == value for key, value in frame.items())
+    line = live["scene"].split('(distant "p3" ', 1)[1].split('(light ', 1)[1].splitlines()[0]
+    assert preview["lightTowardWorld"] == vector(line, "toward")
+    assert preview["lightStrength"] == vector(line, "strength")[0]
+    assert "previewFocus" not in view(seconds, "--quick", source=giant, body="p3")
     assert frame["id"] == "p3" and frame["epochSeconds"] == seconds
     sphere = next(line for line in result["scene"].splitlines() if line.startswith('(distant "p3" '))
     assert frame["center"] == vector(sphere, "at")

@@ -171,27 +171,36 @@ struct Render {
 // The camera reports its world position even if the scene file specifies a
 // tangent-frame starting view. Use the quantized distant sphere in that same
 // world, never the orbit in AU or the camera's temporary tangent frame.
-QJsonObject focusFrame(const looks::Wish& wish, const sky::Other& sphere,
-                       double radius, double scale, double turn) {
+QJsonObject focusFrame(const looks::Wish& wish, const sky::Other& sphere, double metres) {
     using namespace places;
+    const double radius = plain(sphere.radius,0).toDouble(), scale = plain(metres,12).toDouble();
+    const double turn = plain(turnOf(sphere.axis,sphere.front),4).toDouble();
     if (!wish.space || !wish.epoch || !wish.snapshot || !wish.snapshot->axes.contains(sphere.id) ||
         !std::isfinite(wish.snapshot->seconds) || !(radius >= 1 && radius <= 1e13) ||
         !(scale >= 1e-12 && scale <= 1e12) || !std::isfinite(turn) ||
         !(std::abs(length(sphere.axis)-1) < 1e-8 && std::abs(length(sphere.front)-1) < 1e-8 &&
           std::abs(dot(sphere.axis,sphere.front)) < 1e-8)) return {};
     Vec axis;
-    QJsonArray center;
+    QJsonArray center, light;
     for (int i=0; i<3; ++i) {
         if (!(std::abs(sphere.at[i]) <= 1e16)) return {};
         center.append(plain(sphere.at[i],0).toDouble());
         axis[i] = plain(sphere.axis[i],9).toDouble();
+        light.append(plain(sphere.sun[i],9).toDouble());
     }
     const auto vector = [](const Vec& v) { return QJsonArray{v[0],v[1],v[2]}; };
     QJsonArray basis;
     for (const auto& v : globeAxes(axis,turn)) basis.append(vector(v));
-    return {{"id",sphere.id}, {"epochSeconds",wish.snapshot->seconds}, {"center",center},
+    QJsonObject result{{"id",sphere.id}, {"epochSeconds",wish.snapshot->seconds}, {"center",center},
             {"axes",basis}, {"metresPerUnit",scale}, {"axis",vector(axis)},
             {"turnDeg",turn}, {"radius",radius}};
+    // A fresh globe view can use different world axes. Its direct light
+    // has to travel in the same coordinates as its pole and meridian.
+    if (wish.focusPreview) {
+        result["lightTowardWorld"] = light;
+        result["lightStrength"] = plain(sphere.light,9).toDouble();
+    }
+    return result;
 }
 
 // What stands in the sky, in the words of Ray. `eye` is where one looks from.
@@ -218,7 +227,7 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, doub
             record["turnDeg"] = turn.toDouble();
             record["radius"] = radius.toDouble();
             record["metresPerUnit"] = scale.toDouble();
-            const auto frame = focusFrame(wish,o,radius.toDouble(),scale.toDouble(),turn.toDouble());
+            const auto frame = turn.isEmpty() ? QJsonObject{} : focusFrame(wish,o,metres);
             if (!frame.isEmpty()) record["focusFrame"] = frame;
             if (render.records.contains(o.id)) render.records[o.id] = record;
         }
@@ -438,6 +447,17 @@ looks::Sun looks::sun(double kelvin, double light) {
     };
     const double r = against(612), g = against(549), b = against(465), most = std::max({r, g, b});
     return {r / most, g / most, b / most, light * most};
+}
+
+// Use the globe framing calculation without drawing a map or writing a
+// scene. A family can have a different scale. The session compares the
+// entire initial binding before applying a preview to the loaded sphere.
+QJsonObject looks::previewFocus(const QJsonArray& bodies, const QString& id, const Wish& wish) {
+    if (const auto out = space(bodies,id,false,wish.snapshot))
+        for (const auto& sphere : out->now.others)
+            if (sphere.id == id && places::length(sphere.front) > 0)
+                return focusFrame(wish,sphere,out->farther);
+    return {};
 }
 
 // Distant centres use world axes, while camera and viewpoint use the
