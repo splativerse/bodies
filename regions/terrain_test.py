@@ -37,6 +37,19 @@ assert math.isclose(meta["limitM"], 150e6 / (3300 * 10))
 automatic = run()
 assert automatic["terrain"] == meta and automatic == run("--terrain")
 assert "there is no air" in " ".join(automatic["says"])
+assert [c["letters"] for c in automatic["classes"]] == ["land"]
+relief = automatic["relief"]
+assert relief["layer"] == "relief" and relief["terrain"] == meta and relief["unit"] == "m"
+assert "there is no air" in " ".join(relief["says"])
+bands = relief["classes"]
+assert len(bands) == len({b["color"] for b in bands}) == 5
+assert all("warmth" not in b and b["words"].endswith(" m") for b in bands)
+assert all(a["maxM"] == b["minM"] for a, b in zip(bands, bands[1:]))
+for detail in ("coarse", "fine"):
+    assert relief["outlines"][detail] and not relief["coasts"][detail] and not relief["snow"][detail]
+    ids = {b["letters"] for b in bands}
+    assert set(relief["poles"][detail].values()) <= ids
+    assert all({edge["left"], edge["right"]} <= ids for edge in relief["outlines"][detail])
 unknown = run(data=lines(star, dict(body, air={"value": "can stay"})))
 assert "no positive air pressure" in " ".join(unknown["says"])
 fallback = run(data=lines(star, {k: v for k, v in body.items() if k != "gravity"}))
@@ -63,7 +76,17 @@ header, raw = run("--terrain-map").split(b"\ndata\n", 1)
 assert header.splitlines() == [b"ray-map 1", b"size 720 360", b"from -180 -90", b"step 0.5",
                                b"fields height", b"note terrain " + meta["id"].encode()]
 grid = struct.unpack("<259200f", raw)
-assert automatic["heightRangeM"] == [min(grid), max(grid)]
+assert automatic["heightRangeM"] == [min(grid), max(grid)] == [bands[0]["minM"], bands[-1]["maxM"]]
+# Sum spherical cell areas from the independent binary grid, before outline simplification.
+area = [0.] * len(bands)
+for j in range(360):
+    weight = (math.cos(math.radians(j / 2)) - math.cos(math.radians((j + 1) / 2))) / 1440
+    for elevation in grid[j*720:(j+1)*720]:
+        i = 0
+        while i + 1 < len(bands) and elevation >= bands[i]["maxM"]:
+            i += 1
+        area[i] += weight
+assert all(abs(value - band["share"]) <= .000005 for value, band in zip(area, bands))
 assert -meta["limitM"] <= min(grid) < 0 < max(grid) <= meta["limitM"]
 for i, j in [(0, 0), (719, 359), (158, 186), (719, 143), (0, 143)]:
     assert grid[720 * j + i] == sample(j / 2 - 89.75, i / 2 - 179.75)["heightM"]

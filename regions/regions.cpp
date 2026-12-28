@@ -97,6 +97,68 @@ double snowFrom(const climate::Climate& c, double latitude) {
 
 double rounded(double x) { return std::round(x * 100) / 100; }
 
+template<class Code>
+void boundaries(QJsonObject& out, const regions::Labels& places, const regions::Labels* snow, Code letters) {
+    QJsonObject lines[3], poles;
+    const auto put = [](QJsonArray& to, const regions::Line& l, const QString& left, const QString& right) {
+        QJsonArray points;
+        for (const auto& p : l.points) points << QJsonArray{rounded(p[0]), rounded(p[1])};
+        to << QJsonObject{{"left", left}, {"right", right}, {"closed", l.closed}, {"points", points}};
+    };
+    for (const auto& [name, least, near] : sets) {
+        QJsonArray outlines, coasts, edges;
+        const auto clean = regions::cleaned(places, least);
+        for (const auto& l : regions::linesOf(clean, near)) put(l.left == Sea || l.right == Sea ? coasts : outlines, l, letters(l.left), letters(l.right));
+        if (snow)
+            for (const auto& l : regions::linesOf(regions::cleaned(*snow, least), near))
+                if (l.left != Sea && l.right != Sea) put(edges, l, l.left == White ? "snow" : "bare", l.right == White ? "snow" : "bare");
+        lines[0][name] = outlines, lines[1][name] = coasts, lines[2][name] = edges;
+        poles[name] = QJsonObject{{"south", letters(clean.at(0, 0))}, {"north", letters(clean.at(0, high - 1))}};
+    }
+    out["outlines"] = lines[0], out["coasts"] = lines[1], out["snow"] = lines[2], out["poles"] = poles;
+}
+
+// Fit the palette to the body's relief. Weight by cell area so a polar
+// plateau has the same influence as an equatorial plateau of equal size.
+QJsonObject reliefLayer(const QJsonObject& metadata, const std::vector<float>& heights,
+                        double low, double peak, const QString& climate) {
+    regions::Labels bands{wide, high, std::vector<int>(heights.size())};
+    double mean = 0, square = 0;
+    for (int j = 0; j < high; ++j) {
+        const double area = bands.area(j);
+        for (int i = 0; i < wide; ++i) {
+            const double h = heights[size_t(j) * wide + i];
+            mean += h * area;
+            square += h * h * area;
+        }
+    }
+    const double sigma = std::sqrt(std::max(0., square - mean * mean));
+    if (sigma < 1.) return {}; // a one-metre legend would be misleading
+    const double step = std::max(1., std::pow(10., std::floor(std::log10(sigma)) - 1));
+    std::array<double, 4> cut;
+    for (size_t i = 0; i < cut.size(); ++i)
+        cut[i] = step * std::round((mean + (2. * i / 3. - 1.) * sigma) / step);
+    for (size_t k = 0; k < heights.size(); ++k)
+        bands.cell[k] = 1 + int(std::upper_bound(cut.begin(), cut.end(), heights[k]) - cut.begin());
+
+    constexpr const char* ice[] = {"#283e59", "#415f7a", "#62899e", "#96b5c6", "#d5e6e9"};
+    constexpr const char* rock[] = {"#422f37", "#6a443e", "#96634c", "#c88f65", "#edc79b"};
+    const auto palette = metadata["material"] == "ice" ? ice : rock;
+    const auto name = [](int band) { return "H" + QString::number(band); };
+    QJsonArray classes;
+    for (const auto& [band, share] : bands.shares()) {
+        const double from = band == 1 ? low : cut[band - 2], to = band == 5 ? peak : cut[band - 1];
+        const auto words = QString("%1…%2 m").arg(qRound64(from)).arg(qRound64(to));
+        classes << QJsonObject{{"letters", name(band)}, {"words", words}, {"share", std::round(share * 1e5) / 1e5},
+                               {"color", palette[band - 1]}, {"minM", from}, {"maxM", to}};
+    }
+    if (classes.size() < 2) return {};
+    QJsonObject layer{{"layer", "relief"}, {"body", metadata["body"]}, {"terrain", metadata}, {"unit", "m"},
+                      {"classes", classes}, {"says", QJsonArray{"Estimated elevation relative to the reference sphere.", climate}}};
+    boundaries(layer, bands, nullptr, name);
+    return layer;
+}
+
 int run(int count, char** argument) {
     QString id;
     QString file;
@@ -198,6 +260,7 @@ int run(int count, char** argument) {
     std::vector<int16_t> height;
     if (!generated) height = groundFrom(file.isEmpty() ? fileFor(drawn, shown) : file);
     regions::Labels places{wide, high, std::vector<int>(size_t(wide) * high)}, snow = places;
+    std::vector<float> elevations(generated ? places.cell.size() : 0);
     double low = 0, peak = 0;
     for (int j = 0; j < high; ++j) {
         const double latitude = latitudeOf(j), from = known ? snowFrom(c, latitude) : 0;
@@ -206,6 +269,7 @@ int run(int count, char** argument) {
             if (!generated && height[k] == wet) { places.cell[k] = snow.cell[k] = Sea; continue; }
             const double elevation = generated ? generated->cell(i, j) : height[k];
             if (generated) {
+                elevations[k] = float(elevation);
                 if (!k || elevation < low) low = elevation;
                 if (!k || elevation > peak) peak = elevation;
             }
@@ -214,23 +278,7 @@ int run(int count, char** argument) {
         }
     }
 
-    QJsonObject lines[3], poles;
-    const auto put = [](QJsonArray& to, const regions::Line& l, const QString& left, const QString& right) {
-        QJsonArray points;
-        for (const auto& p : l.points) points << QJsonArray{rounded(p[0]), rounded(p[1])};
-        to << QJsonObject{{"left", left}, {"right", right}, {"closed", l.closed}, {"points", points}};
-    };
-    for (const auto& [name, least, near] : sets) {
-        QJsonArray outlines, coasts, edges;
-        const auto clean = regions::cleaned(places, least);
-        for (const auto& l : regions::linesOf(clean, near)) put(l.left == Sea || l.right == Sea ? coasts : outlines, l, words[l.left].letters, words[l.right].letters);
-        if (known)
-            for (const auto& l : regions::linesOf(regions::cleaned(snow, least), near))
-                if (l.left != Sea && l.right != Sea) put(edges, l, l.left == White ? "snow" : "bare", l.right == White ? "snow" : "bare");
-        lines[0][name] = outlines, lines[1][name] = coasts, lines[2][name] = edges;
-        poles[name] = QJsonObject{{"south", words[clean.at(0, 0)].letters}, {"north", words[clean.at(0, high - 1)].letters}};
-    }
-    out["outlines"] = lines[0], out["coasts"] = lines[1], out["snow"] = lines[2], out["poles"] = poles;
+    boundaries(out, places, known ? &snow : nullptr, [](int k) { return words[k].letters; });
     QJsonArray classes;
     auto shares = places.shares();
     for (const auto& [kind, share] : shares) { // the sea first, then from cold to warm, as they stand above
@@ -241,6 +289,13 @@ int run(int count, char** argument) {
     // The coasts are those of the nearest share of sea for which there is a file, so they can differ a little from Ray's.
     if (generated) {
         out["heightRangeM"] = QJsonArray{low, peak};
+        if (classes.size() <= 1) {
+            const QString climate = known && !classes.isEmpty()
+                ? "Climate across the body is " + classes.at(0).toObject()["words"].toString() + "."
+                : "No climate is known: " + QString::fromStdString(c.outside) + ".";
+            const auto layer = reliefLayer(generated->metadata, elevations, low, peak, climate);
+            if (!layer.isEmpty()) out["relief"] = layer;
+        }
         const QString range = QString("Estimated relief spans %1 to %2 m relative to the reference sphere.").arg(qRound64(low)).arg(qRound64(peak));
         says << range;
         reasons << range;

@@ -84,6 +84,33 @@ Only one of these modes or `--heights` can be used at once. Compare
 before combining views. The reported range excludes Ray's relief scaling
 and added local detail.
 
+### Optional elevation bands
+
+The top-level map always retains the climate result. If that result
+has at most one class and the body has measurable dry relief, the
+response also contains a `relief` object. A viewer can opt in by passing
+that object to its usual map reader. Use the top-level result to report
+climate, even when showing an elevation map.
+
+* `relief.layer` is `"relief"`. The layer repeats `body` and `terrain`,
+  including the field ID. `unit` is `"m"` relative to the reference sphere.
+* Each class has `letters` from H1 (low) to H5 (high), a compact range in
+  `words`, hexadecimal RGB `color`, surface `share`, `minM` and `maxM`.
+  Intervals include the lower edge. Only the highest band includes its
+  upper edge. The palette runs from dark to light in cool grays for ice
+  and russet for rock. There is no `warmth` in this layer.
+* `outlines` and `poles` follow the climate map format. `coasts` and
+  `snow` are empty. `says` identifies the displayed quantity and explains
+  the climate result.
+
+The bands adapt to the body's elevation distribution. The outer cuts
+lie one standard deviation above and below the mean. The inner cuts
+lie a third of a standard deviation from the mean. Each threshold is
+rounded to a readable metre interval. Each grid cell contributes according to its spherical area.
+The same band label can span different elevations on different bodies.
+Use `--terrain-at` for measurements near a simplified contour. A field
+with less than one metre of standard deviation has no relief layer.
+
 ## Wet worlds, fallback terrain and climate
 
 - **Heights and coasts** come from saved samples of Ray's seed 1 terrain. The current landscape adapter and the map choose the ground and sea fraction with [ground.h](../looks/ground.h). The map uses the nearest available percentage from 0, 5, 10, 20, 30, 40, 50, 60, 71, 80, 90 and 95. When the fractions differ, `says` gives both and the mapped coast may differ from the rendered one. A body without a sea uses terrain without plates. Each grid, such as [ground-71.heights](ground-71.heights), records the source Ray revision and stores heights in whole metres at half-degree intervals. Use `--heights FILE` to supply another grid.
