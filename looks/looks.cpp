@@ -378,8 +378,18 @@ places::Vec looks::canonicalCamera(const places::Vec& world) {
 }
 
 QString looks::orbitSun(const QJsonObject& star, const places::Vec& relativeM) {
+    // Orbital sampling only requires mass. Check optical data when binding the lamp.
+    const auto valid = [&](const char* key, const char* unit) {
+        const auto row = star[key].toObject();
+        const double x = row["value"].toDouble();
+        return row["unit"] == unit && std::isfinite(x) && x > 0;
+    };
+    if (!valid("temperature","K") || !valid("radius","earth") || !valid("luminosity","sun")) return {};
     const double distance = places::length(relativeM) / stars::physics::au;
-    const auto light = lightOf(star,distance,value(star,"luminosity").toDouble()/(distance*distance),true);
+    if (!(distance > 0 && std::isfinite(distance))) return {};
+    const double flux = value(star,"luminosity").toDouble()/(distance*distance);
+    if (!std::isfinite(flux)) return {};
+    const auto light = lightOf(star,distance,flux,true);
     if (!light.known) return {};
     const auto& s = light.seen;
     return "(sun (toward " + three(places::operator*(places::unit(relativeM),-1.),9) + ") (color "

@@ -1,5 +1,6 @@
 // What looks makes of a few bodies. Without a card, and without Ray.
 #include "looks.h"
+#include "debris.h"
 #include "sky.h"
 #include "air.h"
 #include "ground.h"
@@ -66,6 +67,20 @@ static bool alike(const std::array<double, 3>& a, const std::array<double, 3>& b
 }
 
 int main(int, char** argv) {
+    const QJsonObject lamp{{"temperature", QJsonObject{{"value",5772},{"unit","K"}}},
+                           {"radius", QJsonObject{{"value",109.1},{"unit","earth"}}},
+                           {"luminosity", QJsonObject{{"value",1},{"unit","sun"}}}};
+    const places::Vec away{1.5e11,0,0};
+    check(!looks::orbitSun(lamp,away).isEmpty(), "resolved orbital illumination");
+    for (const auto& k : lamp.keys()) {
+        for (const auto& field : {"value","unit"}) {
+            auto modified = lamp;
+            auto row = lamp[k].toObject();
+            row[field] = QString(field) == "value" ? QJsonValue(0) : QJsonValue("bogus");
+            modified[k] = row;
+            check(looks::orbitSun(modified,away).isEmpty(), "reject malformed orbital illumination");
+        }
+    }
     const QString scenes = argv[1];
     const auto earth = looks::scene(system(5772, 109.1, 1, 1), "p1", scenes);
     const auto e = read(earth.text);
