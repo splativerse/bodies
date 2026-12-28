@@ -9,7 +9,7 @@ using graph::Entry, graph::Observation, graph::Sample, graph::Status, graph::Val
 using surface::relief::Shape, surface::relief::Odds;
 constexpr auto hosts = stars::Planet | stars::Moon;
 constexpr auto materialKey = "bodies.substrate-material", phaseKey = "bodies.substrate-phase",
-               slopeKey = "bodies.substrate-slope";
+               slopeKey = "bodies.substrate-slope", coverKey = "bodies.substrate-cover";
 
 bool scalar(const Value& v) {
     return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number);
@@ -46,8 +46,28 @@ Observation material(Sample& s, Entry& e, Project project) {
     const bool icy = surface::relief::icySurface(kind,ice.number,kelvin.number);
     if ((icy ? ice : rock).number <= 0)
         return Observation::absent(Status::Unknown,"dry terrain estimate conflicts with constituent inventory");
+    // The relief model also paints hot, ice-rich bodies. Restrict dry cover
+    // to temperatures supported by the first two reference materials. These
+    // are model bounds, not melting points or proof of volatile retention.
+    const auto& air = s.graph.get(e,"air").text;
+    if (air != "lost" && air != "can stay" && air != "frozen")
+        return Observation::absent(Status::Unknown,"requires known air retention");
+    const auto& temperature = s.graph.get(e,air == "lost" ? "thermal-peak" : "surface-temperature");
+    if (!scalar(temperature) || temperature.number < 0 ||
+        (air == "lost" && temperature.origin != graph::Origin::Follows))
+        return Observation::absent(Status::Unknown,"requires a derived vacuum peak or a supplied uniform surface temperature");
+    const double upperK = icy ? 170. : 1000.;
+    if (std::max(kelvin.number,temperature.number) >= upperK)
+        return Observation::absent(Status::Unknown,"temperature outside the dry solid reference range");
+    if (icy) {
+        const auto& water = s.graph.get(e,"water");
+        if ((water.is() || air == "can stay") && water.text != "frozen")
+            return Observation::absent(Status::Unknown,"water state does not support exposed ice");
+    }
     Observation out = icy ? "ice" : "mineral";
-    out.validity = "Dry relief material estimate from bulk inventory and balance temperature. Local composition unresolved.";
+    out.validity = air == "lost"
+        ? "Dry relief material estimate screened by vacuum peak temperature. Local composition unresolved."
+        : "Dry relief material estimate screened by uniform surface temperature. Local composition unresolved.";
     return out;
 }
 
@@ -120,6 +140,8 @@ Observation estimate(Sample& s, Entry& e, Project project, bool slopeOnly) {
 
 void registerProviders(graph::Module& m, graph::Providers& p, Project project) {
     if (!project) throw std::invalid_argument("substrate needs a surface projection");
+    for (const auto key : {materialKey, phaseKey, slopeKey, coverKey})
+        if (p.find(key)) throw std::invalid_argument(std::string("Duplicate provider ") + key);
     using R = graph::Requirement;
     std::vector<R> needs{{R::Edge,"star","planet"}, {R::Edge,"planet","moon"}, {R::Edge,"scene","scene"},
                          {R::Property,"star","age","Gyr"}, {R::Property,"scene","latitude","degree"},
@@ -129,8 +151,8 @@ void registerProviders(graph::Module& m, graph::Providers& p, Project project) {
         needs.push_back({R::Edge,kind,"scene"});
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"gravity","m/s2"});
-        needs.push_back({R::Property,kind,"balance","K"});
-        for (auto key : {"ground","sea","sea-of","sea-phase","class","ice","rock","air"})
+        for (auto key : {"balance","surface-temperature","thermal-peak"}) needs.push_back({R::Property,kind,key,"K"});
+        for (auto key : {"ground","sea","sea-of","sea-phase","class","ice","rock","air","water"})
             needs.push_back({R::Property,kind,key});
     }
     m.extend("bodies.sample.substrate",needs,[](auto&){});
@@ -139,7 +161,7 @@ void registerProviders(graph::Module& m, graph::Providers& p, Project project) {
     p.add({phaseKey,"",hosts,phase,true,true,"1","Reference sea phase or assumed dry support"});
     p.add({slopeKey,"",hosts,[project](Sample& s, Entry& e){return estimate(s,e,project,true);},true,true,"1",
            "Centre rise over run from the dry relief model at fixed half-degree resolution"});
-    p.add({"bodies.substrate-cover","",hosts,[project](Sample& s, Entry& e){return estimate(s,e,project,false);},true,true,"1",
+    p.add({coverKey,"",hosts,[project](Sample& s, Entry& e){return estimate(s,e,project,false);},true,true,"1",
            "Estimated area shares [exposed, outcrops, blocks, chips, fines] at a point or over a 32-sample disk"});
 }
 } // namespace substrate

@@ -160,8 +160,16 @@ validity before comparing values.
 | `bodies.substrate-cover` | Dimensionless estimated area fractions in the order **exposed base, outcrops, blocks, chips, fines**. They sum to one |
 
 The dry estimate uses [the terrain source](../modules/surface/relief.h)
-and the host's composition and balance temperature. The ice label leaves
-its chemistry unresolved. The continuous frozen sea instead has a known
+and the host's composition. In vacuum it requires a derived `thermal-peak`.
+Other dry hosts require a supplied uniform `surface-temperature`. Both
+that temperature estimate and the equilibrium `balance` must be below
+170 K for the dry ice estimate or 1,000 K for the dry mineral estimate.
+These conservative cutoffs bound the two reference models. They cannot
+predict melting, sublimation or the retention of volatiles. A conflicting
+water estimate rules out dry ice, and bodies able to retain an atmosphere
+also need a frozen water estimate. If these checks fail, the dry material,
+phase, grade and area shares remain unknown. The dry ice label leaves
+its chemistry unresolved. The continuous frozen sea has a known
 constituent. Its grade remains unknown and its cover estimate explicitly
 assumes level support. Liquid water and gas envelopes have no applicable
 solid cover. Partial sea coverage leaves the local substrate unknown, even
@@ -177,6 +185,12 @@ coordinates. A wider filter attenuates the local variation. A disk averages
 or viewing distance leaves a body-fixed site unchanged. The default filter
 is 1 m. The model supports filter widths through 128 m, disk radii through
 the smaller of 128 m and 1% of body radius, and body radii through 10¹⁰ m.
+
+Each dry query constructs the relief shape once and evaluates four heights
+for grade. The current shape can hold up to 520 craters, each checked at
+all four heights. Cover and grade share the result within one graph sample.
+Before sampling a whole map, reuse the immutable shape across a batch
+keyed by body identity, generator revision and resolved terrain inputs.
 
 Use the estimates for comparison. They provide no measured rock sizes,
 individual placements, collision surface, sublimation, or wind transport.

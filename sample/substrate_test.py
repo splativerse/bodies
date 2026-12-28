@@ -23,7 +23,8 @@ needs = {(r["kind"], r["name"], r["unit"]) for r in module["requires"]}
 assert ("star", "age", "Gyr") in needs
 for host in ("planet", "moon"):
     for key, unit in (("balance", "K"), ("radius", "earth"), ("gravity", "m/s2"),
-                      ("sea-phase", ""), ("rock", ""), ("ice", "")):
+                      ("sea-phase", ""), ("rock", ""), ("ice", ""), ("water",""),
+                      ("thermal-peak", "K"), ("surface-temperature", "K")):
         assert (host, key, unit) in needs
 for key in fields:
     rule, = [r for r in schema["providers"] if r["name"] == key]
@@ -103,5 +104,14 @@ absent(liquid, "inapplicable", [cover,slope])
 absent(generated("water=none"), "unknown", [phase,slope,cover])
 absent(generated("sea=none"), "unknown")
 absent(generated("sea=0","ice=none"), "unknown")
-absent(generated("sea=0","gravity=none"), "unknown", [slope,cover])
+# Hold the bulk inventory fixed. An icy portrait alone cannot establish solid support.
+dry = ("sea=0","surface-temperature=150")
+solid(generated(*dry), "ice")
+absent(generated("sea=0","balance=3000","water=boils away"), "unknown")
+absent(generated("sea=0"), "unknown")  # no thermal evidence for this dry atmosphere
+absent(generated(*dry,"water=boils away"), "unknown")
+absent(generated("sea=0","surface-temperature=3000"), "unknown")
+absent(generated(*dry,"gravity=none"), "unknown", [slope,cover])
+hot = run(system,"109","--set","p4.surface-temperature=3000")
+absent(at("p4",hot), "unknown")
 absent(generated("sea=0","air=invalid"), "unknown", [slope,cover])
