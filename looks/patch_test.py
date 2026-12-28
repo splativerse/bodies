@@ -91,6 +91,25 @@ print(json.dumps(data))
     assert all(.01 <= p["scale"] <= 2 for p in new.values())
     for item in extra:
         assert all(new[item["id"]][k] == item[k] for k in ("latitudeDeg", "longitudeDeg", "turnDeg", "variant"))
+    provider = layered.replace("scatter-layered", "scatter-layered scatter-prototypes")
+    shoot = dense["lifePopulation"]["firstShootId"]
+    custom = generate(capabilities=provider, resources=folder, options=("--life-entity", shoot))
+    member = custom["lifePopulation"]["entity"]
+    assert member["id"] == shoot and member["heightM"] > 0
+    root = generate(capabilities=forms, options=("--life-entity", member["parentId"]))["lifePopulation"]["entity"]
+    assert root["lineageId"] == member["lineageId"] and root["parentId"] == ""
+    assert dense["lifePopulation"] == result["lifePopulation"]
+    assert dense["lifePopulation"]["count"] >= len(expanded)
+    assert custom["scatter"]["surfaceMixId"] == dense["scatter"]["surfaceMixId"]
+    shapes = json.loads(custom["files"][resource])
+    assert 0 < len(shapes["prototypes"]) == custom["scatter"]["prototypeCount"] < len(expanded)
+    assert [p["id"] for p in shapes["instances"]] == [p["id"] for p in expanded]
+    for spec in shapes["prototypes"]:
+        name = spec["model"] + str(spec["variant"])
+        assert f'(obj-mesh {name} "{name}.obj")' in custom["scene"]
+        assert f'mtllib {name}.mtl' in custom["files"][name+".obj"]
+        assert "newmtl " in custom["files"][name+".mtl"]
+    assert generate(capabilities=provider, resources=folder, options=("--life-entity", "absent"))["lifePopulation"]["missingId"] == "absent"
     # Neither drawing policy nor absence of a scatter reader is evidence
     # about the ground. Compare actual resources, including their frames.
     reference = None

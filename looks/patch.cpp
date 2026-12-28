@@ -1,4 +1,5 @@
 #include "patch.h"
+#include "prototypes.h"
 #include "shares.h"
 #include "../sample/land_site.h"
 #include "../sample/ground_cover.h"
@@ -36,12 +37,11 @@ struct Coast {
 // Existing meshes stand in for the selected growth stage. Scale is relative
 // to each mesh's measured top above its root in metres. The simulator keeps
 // the actual plant properties separately from this approximation.
-struct Model { const char* name; int variant; double height, radius; };
 Model proxy(const life::GrowthShape& shape) {
     const double h = shape.heightM;
     switch (shape.form) {
     case life::Form::Tuft: {
-        constexpr Model grass[] = {{"grass",0,.6656,.728},{"grass",1,.6680,.632},{"grass",2,.6517,.649}};
+        static const Model grass[] = {{"grass",0,.6656,.728},{"grass",1,.6680,.632},{"grass",2,.6517,.649}};
         return grass[graph::keyed(0,shape.lineageId)%3];
     }
     case life::Form::Compact: return h < 18 ? Model{"maple",0,14.1296,3.426} : Model{"maple",2,25.6006,6.619};
@@ -55,7 +55,7 @@ QByteArray digest(const QByteArray& data) {
     return QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex();
 }
 
-QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int percent, double seconds, Scatter mode, QJsonObject& report, QJsonObject& mix) {
+QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int percent, double seconds, Scatter mode, QJsonObject& report, QJsonObject& mix, Prototypes& shapes, QJsonObject& summary, const QString& entityId) {
     // Rebuild once from the same statements as the site command. The
     // neighbourhood annotation is a viewer transform, outside this graph.
     QByteArray source;
@@ -109,7 +109,8 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     static_assert(reach == soil::FinePatch::reach && pitch == soil::FinePatch::pitchM);
     soil::FinePatch survey;
     std::vector<land::Plot> plots;
-    const bool meadow = mode == Scatter::Meadow;
+    const bool custom = mode == Scatter::Provider;
+    const bool meadow = mode == Scatter::Meadow || custom;
     const bool layered = mode == Scatter::Layered || meadow;
     QJsonObject counts;
     std::array<int,2> centreCounts{};
@@ -150,13 +151,37 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     report["secondaryRejected"] = population.secondaryRejected;
     report["establishedShoots"] = int(population.shoots.size());
 
+    const graph::Point origin{key,positions[positions.size()/2],seconds,soil::FinePatch::halfWidthM,
+                              filter,std::to_string(input.seed),revision};
+    graph::Sample poolSample(world,providers,origin);
+    const auto pool = poolSample.get(key,"life.pool").text;
+    const auto patchId = pool + "/plate-coast/1/" + std::to_string(plates.percent);
+    life::registerPopulation(providers,stars::Planet,land::resolvePopulation(population,origin,pool,patchId));
+    graph::Sample census(world,providers,origin);
+    const auto& reading = census.get(key,"life.population");
+    if (!reading.whole) throw std::runtime_error(reading.none);
+    const auto members = std::static_pointer_cast<const life::Population>(reading.whole);
+    summary = {{"count",reading.number},{"host",QString::fromStdString(key)},{"pool",QString::fromStdString(pool)},
+               {"seconds",seconds},{"revision",QString::fromStdString(revision)},{"reality",QString::fromStdString(origin.reality)},
+               {"centre",QJsonArray{coast.origin.latitude,coast.origin.longitude}},{"widthM",2*soil::FinePatch::halfWidthM}};
+    if (!population.roots.empty()) summary["firstId"] = QString::fromStdString(population.roots.front().id);
+    if (!population.shoots.empty()) summary["firstShootId"] = QString::fromStdString(population.shoots.front().id);
+    if (!entityId.isEmpty()) {
+        if (const auto* e = members->find(entityId.toStdString())) {
+            summary["entity"] = QJsonObject{{"id",entityId},{"parentId",QString::fromStdString(e->parentId)},
+                {"lineageId",QString::fromStdString(e->lineageId)},{"form",life::nameOf(e->form)},
+                {"stratum",life::nameOf(e->stratum)},{"eastM",e->eastM},{"northM",e->northM},
+                {"turnDeg",e->turnDeg},{"heightM",e->heightM},{"dense",e->dense}};
+        } else summary["missingId"] = entityId;
+    }
     if (mode == Scatter::Unsupported) return {};
 
     // Only the display resource is limited by the available drawing policy.
     std::map<std::pair<int,int>,int> low;
     for (const auto& root : population.roots) {
         const auto& shape = root.shape;
-        const auto model = proxy(shape);
+        const auto supplied = custom ? shapes.select(*members->find(root.id)) : std::nullopt;
+        const auto model = supplied ? *supplied : proxy(shape);
         if (mode == Scatter::Strict && shape.form == life::Form::Tuft && ++low[{root.x,root.north}] > 13) continue;
         const double scale = std::min({2.,52./model.height,root.heightM/model.height});
         if (scale < .01) { ++limited; continue; }
@@ -175,22 +200,24 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     }
     if (layered) {
         const auto primary = instances.size();
-        const auto patchId = report["pool"].toString().toStdString() + "/plate-coast/1/" + std::to_string(plates.percent);
         int dense = 0, tall = 0;
         double totalHeight = 0;
         for (const auto& shoot : population.shoots) {
             if (instances.size() >= 32768) break;
-            constexpr Model sward[] = {{"sward",0,.2977,.790},{"sward",1,.2888,.893},{"sward",2,.2878,.881}};
-            constexpr Model thick[] = {{"meadow",0,.3339,1.247},{"meadow",1,.3253,1.320},{"meadow",2,.3306,1.109}};
-            constexpr Model high[] = {{"tall-grass",0,.7311,1.327},{"tall-grass",1,.7390,1.251},{"tall-grass",2,.7339,1.613}};
+            static const Model sward[] = {{"sward",0,.2977,.790},{"sward",1,.2888,.893},{"sward",2,.2878,.881}};
+            static const Model thick[] = {{"meadow",0,.3339,1.247},{"meadow",1,.3253,1.320},{"meadow",2,.3306,1.109}};
+            static const Model high[] = {{"tall-grass",0,.7311,1.327},{"tall-grass",1,.7390,1.251},{"tall-grass",2,.7339,1.613}};
             const auto& sourceRoot = population.roots.at(shoot.parent);
             const auto parent = proxy(sourceRoot.shape);
             const auto lineage = QString::fromStdString(sourceRoot.shape.lineageId);
-            const auto stand = meadow ? life::stand(shoot,patchId,sourceRoot.shape.heightM,sourceRoot.tuftCover) : life::Stand{shoot.heightM,false};
+            const auto& entity = *members->find(shoot.id);
+            const auto stand = meadow ? life::Stand{entity.heightM,entity.dense} : life::Stand{shoot.heightM,false};
             const auto v = parent.variant;
             const bool longBlades = meadow && stand.heightM > .46;
             const bool full = stand.dense || stand.heightM > 2*parent.height;
-            const auto& model = longBlades ? (full ? high[v] : parent) : (full ? thick[v] : sward[v]);
+            const auto& fallback = longBlades ? (full ? high[v] : parent) : (full ? thick[v] : sward[v]);
+            const auto supplied = custom ? shapes.select(entity) : std::nullopt;
+            const auto& model = supplied ? *supplied : fallback;
             // Keep the identical prefix when an older asset is shorter.
             const double scale = std::clamp(stand.heightM/model.height,.01,2.);
             if (scale != stand.heightM/model.height) ++limited;
@@ -215,8 +242,14 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
             if (extra) report["meanShootHeightM"] = totalHeight / extra;
         }
     }
-    const auto hash = digest(QJsonDocument(instances).toJson(QJsonDocument::Compact));
-    const auto id = "coast-v2-" + QString::fromLatin1(hash);
+    auto content = QJsonDocument(instances).toJson(QJsonDocument::Compact);
+    if (!shapes.declarations.isEmpty()) {
+        content += QJsonDocument(shapes.declarations).toJson(QJsonDocument::Compact);
+        content += QJsonDocument(shapes.files).toJson(QJsonDocument::Compact);
+        report["prototypeCount"] = shapes.declarations.size();
+        report["morphologyRevision"] = life::morphologyRevision;
+    }
+    const auto id = (shapes.declarations.isEmpty() ? "coast-v2-" : "coast-v3-") + QString::fromLatin1(digest(content));
     report["id"] = id;
     report["dryCells"] = dry;
     report["inundatedCells"] = flooded;
@@ -231,22 +264,25 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     QJsonObject resource{{"id",id},{"version",1},{"instances",instances}};
     if (mode == Scatter::Sample) resource["smallPolicy"] = "sample";
     if (layered) resource["smallPolicy"] = "layered";
+    if (!shapes.declarations.isEmpty()) resource["prototypes"] = shapes.declarations;
     return resource;
 }
 } // namespace
 
 void attachPatch(const QJsonArray& catalogue, const QJsonObject& body, double seconds,
-                 Scatter mode, bool material, Scene& scene, QJsonObject& files, QJsonObject& report) {
+                 Scatter mode, bool material, Scene& scene, QJsonObject& files, QJsonObject& report, const QString& entityId) {
     if (!scene.populationSeaPercent || qEnvironmentVariable("SPLATIVERSE_SURFACE_PATCH") != "1") return;
     if (mode == Scatter::Unsupported) {
         scene.said << "This renderer lacks scatter-v1. Showing preview plants.";
         if (!material) return;
     }
     try {
-        QJsonObject evidence, mix;
+        QJsonObject evidence, mix, summary;
+        Prototypes shapes;
         if (scene.text.count("(landforms plates)") != 1)
             throw std::runtime_error("Unsupported plate template");
-        const auto patch = build(catalogue,body,scene.populationSeaPercent,seconds,mode,evidence,mix);
+        const auto patch = build(catalogue,body,scene.populationSeaPercent,seconds,mode,evidence,mix,shapes,summary,entityId);
+        report["lifePopulation"] = summary;
         if (material) {
             report["surfaceMix"] = QJsonObject{{"id",mix["id"]},{"widthM",mix["widthM"]},{"side",mix["side"]},
                 {"source","bodies.soil-rooting"},{"surveySpacingM",pitch},{"nodeSpacingM",soil::FinePatch::spacingM},
@@ -255,12 +291,14 @@ void attachPatch(const QJsonArray& catalogue, const QJsonObject& body, double se
             scene.text.replace("(landforms plates)", "(landforms plates) (surface-mix \"coast.mix.json\")");
         } else scene.said << "This renderer lacks surface-mix. The sampled ground uses the distant palette.";
         if (mode == Scatter::Unsupported) return;
+        for (auto f=shapes.files.begin(); f!=shapes.files.end(); ++f) files.insert(f.key(),f.value());
+        scene.text.prepend(shapes.bindings);
         if (mode == Scatter::Meadow) scene.text.replace("/planet/plants.inc", "/planet/meadow.inc");
-        else if (mode == Scatter::Layered) scene.text.replace("/planet/plants.inc", "/planet/layered.inc");
+        else if (mode == Scatter::Layered || (mode == Scatter::Provider && shapes.declarations.isEmpty())) scene.text.replace("/planet/plants.inc", "/planet/layered.inc");
         files[fileName] = QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact));
         scene.text.replace("(landforms plates)", "(landforms plates) (scatter \"coast.scatter.json\")");
         report["scatter"] = evidence;
-        scene.said << QString("The surveyed coast uses %1 proxy plants across 176 m. No plants beyond this patch. %2 hit mesh limits.")
+        scene.said << QString("The surveyed coast uses %1 plant instances across 176 m. No plants beyond this patch. %2 hit mesh limits.")
             .arg(evidence["supplied"].toInt()).arg(evidence["limited"].toInt());
     } catch (const std::exception& e) {
         scene.said << "Coastal patch unavailable. Showing preview plants. " + QString::fromUtf8(e.what());

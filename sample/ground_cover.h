@@ -1,6 +1,7 @@
 #pragma once
 #include <fines.h>
 #include <life/placement.h>
+#include <life/entity.h>
 
 namespace land {
 
@@ -25,4 +26,6 @@ struct Plot {
 };
 Cover resolveCover(const soil::FinePatch&, std::uint64_t seed, const std::vector<Plot>&);
 
+std::shared_ptr<const life::Population> resolvePopulation(const Cover&, const graph::Point&,
+                                                         const std::string& pool, const std::string& patchId);
 } // namespace land

@@ -6,7 +6,7 @@ add_executable(looks main.cpp debris.cpp fragments.cpp)
 target_link_libraries(looks PRIVATE looks_of_bodies substrate_sites surface_adapter)
 
 if(TARGET land_sites)
-    target_sources(looks PRIVATE patch.cpp)
+    target_sources(looks PRIVATE patch.cpp prototypes.cpp)
     target_compile_definitions(looks PRIVATE BODIES_HAS_PLACEMENT)
     target_link_libraries(looks PRIVATE land_sites)
 endif()

@@ -75,4 +75,19 @@ Cover resolveCover(const Grid& survey, std::uint64_t seed, const std::vector<Plo
         out.mat.push_back(std::uint8_t(255*(1.-std::exp(-1.4*layer[i]))*std::min(1.,out.fine[i]/104.)));
     return out;
 }
+std::shared_ptr<const life::Population> resolvePopulation(const Cover& cover, const graph::Point& origin,
+                                                         const std::string& pool, const std::string& patchId) {
+    std::vector<life::Entity> members;
+    members.reserve(cover.roots.size()+cover.shoots.size());
+    for (const auto& r : cover.roots)
+        members.push_back({r.id,r.shape.lineageId,{},r.shape.form,r.shape.stratum,
+                           r.eastM,r.northM,r.turnDeg,r.heightM,r.shape.form == life::Form::Tuft});
+    for (const auto& s : cover.shoots) {
+        const auto& r = cover.roots.at(s.parent);
+        const auto stand = life::stand(s,patchId,r.shape.heightM,r.tuftCover);
+        members.push_back({s.id,r.shape.lineageId,r.id,r.shape.form,r.shape.stratum,
+                           s.eastM,s.northM,s.turnDeg,stand.heightM,stand.dense});
+    }
+    return std::make_shared<const life::Population>(origin,pool,std::move(members));
+}
 } // namespace land

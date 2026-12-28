@@ -173,6 +173,7 @@ int main(int argc, char** argv) {
     options.addOptions({{"crossing", "Build a neighborhood passage to the named star.", "seed"}, {"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
                         {"preview-only", "With --quick --epoch, prepare renderer bindings only for this body (- for none).", "id"},
                         {"ray-forms", "Register the forms advertised by the selected Ray.", "forms"},
+                        {"life-entity", "Inspect an established plant by ID in the surveyed patch.", "id"},
                         {"epoch", "Evaluate a paused physical snapshot in seconds from the generated epoch.", "seconds"},
                         {"schema", "Show the system schema and registered rendering adapters, then exit."},
                         {"can", "What this Ray can draw, as a list with commas: sky (other bodies and stars), bare (ground of one color, and a frozen sea), air (a planet without air), toward (a sun along the axes of the planet).", "words"},
@@ -215,10 +216,13 @@ int main(int argc, char** argv) {
                 && QFileInfo::exists(options.value("scenes") + "/planet/layered.inc")
                 && module.supports("ray","planet",{"scatter-v1","scatter-layered"}))
                 scatter = looks::Scatter::Layered;
-            if (scatter == looks::Scatter::Layered && qEnvironmentVariable("SPLATIVERSE_UNDERGROWTH") != "open"
-                && QFileInfo::exists(options.value("scenes") + "/planet/meadow.inc")
-                && module.supports("ray","planet",{"scatter-v1","scatter-meadow"}))
-                scatter = looks::Scatter::Meadow;
+            if (scatter == looks::Scatter::Layered && qEnvironmentVariable("SPLATIVERSE_UNDERGROWTH") != "open") {
+                if (module.supports("ray","planet",{"scatter-v1","scatter-prototypes"}))
+                    scatter = looks::Scatter::Provider;
+                else if (QFileInfo::exists(options.value("scenes") + "/planet/meadow.inc")
+                         && module.supports("ray","planet",{"scatter-v1","scatter-meadow"}))
+                    scatter = looks::Scatter::Meadow;
+            }
 #endif
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));
@@ -347,7 +351,7 @@ int main(int argc, char** argv) {
                 QJsonObject files;
                 looks::attachFragments(bodies,body,epoch.value_or(0),fragments,made,files,out);
 #ifdef BODIES_HAS_PLACEMENT
-                looks::attachPatch(bodies,body,epoch.value_or(0),scatter,material,made,files,out);
+                looks::attachPatch(bodies,body,epoch.value_or(0),scatter,material,made,files,out,options.value("life-entity"));
 #endif
                 if (made.populationSeaPercent && !out.contains("scatter"))
                     made.said << "Life is established. Vegetation uses Ray's legacy preview until local placement is available.";

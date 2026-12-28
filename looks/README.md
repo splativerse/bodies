@@ -247,6 +247,21 @@ can overlap. These counts and `meanShootHeightM` describe the supplied
 secondary groups before support and tile limits. Set
 `SPLATIVERSE_UNDERGROWTH=open` to compare the previous spread.
 
+With `scatter-prototypes` the adapter requests a prototype for each
+established entity and writes reusable OBJ and MTL files alongside
+the scatter resource. The current provider supplies tufts with bent
+blades and seed heads. Woody forms use the stock models. The scatter
+ID includes the generated files. A change in shape can change this
+digest while the root IDs and soil grid stay fixed.
+
+`lifePopulation` summarizes the full patch before display limits.
+Use the same query with `--life-entity ID` to retrieve a single member.
+Start with `firstShootId`, then inspect the returned `entity.parentId`.
+An absent ID gives `missingId`. See [the population tests](patch_test.py)
+for an example of looking up a parent under a different drawing budget.
+The temporary graph provider is scoped to this resolved patch. Routine
+single-point queries do not build the population.
+
 The `scatter` receipt gives the resource ID, cells, lineages and proposed
 count. Compare `cover` with `centreCounts` and `centreCrownAreaM2` in
 ground and canopy order. The latter sums disks at the supplied model
