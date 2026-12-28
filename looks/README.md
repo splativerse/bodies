@@ -159,7 +159,23 @@ Read `air` and `water` separately. At generator revision 4, `p2` in system 84729
 
 When `air` is `lost` or `frozen`, a renderer advertising `planet air` gets `(air 0)` for a black sky without clouds. Otherwise the adapter reports a substitute sky. A null pressure alone cannot establish a vacuum.
 
-For retained gas, the registered `bodies.surface.air-column` adapter estimates the mass of air above a unit area from surface pressure divided by gravity. Relative to Earth's reference column this is `(pressureBar / 1.01325) × (9.80665 / gravityMps2)`. The adapter only accepts positive values in bar and m/s². Ray keeps an Earth-like vertical profile and scattering coefficients and caps the density at one Earth column. The session reports clipping and missing inputs. This approximation does not model gas-specific colors, aerosols or clouds.
+With `planet gas`, `planet cover-zero` and `sun toward`, the registered
+`bodies.ray.gas` adapter passes [molecular optical depths](../system/atmosphere.md)
+to the terrain scene. For 16 p3 the scene receives the following fields.
+
+```
+(gas (height 5684.93) (scatter 0.219955 0.408884 1.02774) (absorb 0 0 0)) (cover 0)
+```
+
+The depths integrate a vertical exponential profile to infinity. Ray
+truncates it at 100 km. Zenith transmission in each band is
+`exp(−(scatter + absorb) × (1 − exp(−100000 / height)))` with height in
+metres. With no absorption data this clear preview reports a zero
+absorption assumption. An incomplete spectrum, positive cloud cover,
+height outside 1000–20000 m or total optical depth above 8 in any band
+selects the legacy sky and reports why. The graph retains the full values.
+
+For the legacy sky, the registered `bodies.surface.air-column` adapter estimates the mass of air above a unit area from surface pressure divided by gravity. Relative to Earth's reference column this is `(pressureBar / 1.01325) × (9.80665 / gravityMps2)`. The adapter only accepts positive values in bar and m/s². Ray keeps an Earth-like vertical profile and scattering coefficients and caps the density at one Earth column. The session reports clipping and missing inputs. This approximation does not model gas-specific colors, aerosols or clouds.
 
 The cloud model separately supplies `cloud`. With `cover-zero` support Ray can skip clouds while keeping the sky. An explicit zero means clear sky. If the model has no coverage value, the adapter omits clouds and reports the unknown value as such. Positive coverage is limited to 0.05–0.95. Older renderers retain the terrain template's fallback when coverage is unknown.
 

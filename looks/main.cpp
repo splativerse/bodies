@@ -7,6 +7,7 @@
 #include "../system/stars.h"
 #include "../modules/surface/surface.h"
 #include "../modules/surface/thermal.h"
+#include "../modules/surface/gas.h"
 #include "scene/scene.h"
 #include <algorithm>
 #include <iostream>
@@ -115,6 +116,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     if (wish.bare && wish.air && has("planet", "thermal")) wish.thermal = surface::registerThermal(graph);
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
+    if (wish.zeroCover && wish.toward && has("planet", "gas")) wish.gas = surface::registerGas(graph);
     if (ray.count("surface-gravity")) wish.adapters.push_back(surface::registerGravity(graph));
     if (has("planet", "sea") && has("sea-wind", "at") && has("sea-wind", "offset") &&
         has("sea-wind", "toward") && has("sea-wind", "speed"))

@@ -108,3 +108,59 @@ for key, field in (("thermal-base", {"value": 0, "unit": "K"}),
     altered = [dict(r, **{key: field}) if r["id"] == "p4" else r for r in map(json.loads, raw.splitlines())]
     rejected = scene("\n".join(map(json.dumps, altered)).encode(), thermal, "p4")
     assert "(thermal " not in rejected["scene"] and any("Thermal emission" in note for note in rejected["said"])
+
+# A clear column can vary independently of light and cloud cover.
+gas_forms = clear_forms.replace(" air", " air gas")
+schema = json.loads(subprocess.check_output([system, "--schema"], timeout=10))
+assert any(e["name"] == "bodies.atmosphere.molecular" for e in schema["extensions"])
+
+
+def column(*edits, seed=16, host="p3"):
+    cmd = [system, str(seed), "--with", "climate"]
+    for edit in edits:
+        cmd.extend(["--set", f"{host}.{edit}"])
+    catalog = subprocess.check_output(cmd, timeout=10)
+    item = next(r for r in map(json.loads, catalog.splitlines()) if r["id"] == host)
+    return catalog, item, scene(catalog, gas_forms, host)
+
+
+catalog, item, view = column()
+depths = item["gas-scatter"]["value"]
+assert item["gas-column"]["unit"] == "molecule/m2"
+assert item["gas-height"]["unit"] == "m"
+assert item["gas-absorb"]["value"] is None and any("assumes zero absorption" in s for s in view["said"])
+assert "(gas (height 5684.93) (scatter 0.219955 0.408884 1.02774) (absorb 0 0 0)) (cover 0)" in view["scene"]
+assert "(air " not in view["scene"]
+assert "(gas " not in scene(catalog, clear_forms, "p3")["scene"]
+assert "(gas " not in scene(catalog, gas_forms.replace(" cover-zero", ""), "p3")["scene"]
+assert "(gas " not in scene(catalog, gas_forms.replace(" toward", ""), "p3")["scene"]
+assert "(air 0)" in scene(first, gas_forms)["scene"] and cold["gas-scatter"]["value"] is None
+
+_, half, _ = column("pressure=1.34291 bar")
+assert all(math.isclose(a / 2, b, rel_tol=1e-5) for a, b in zip(depths, half["gas-scatter"]["value"], strict=True))
+_, nitrogen, _ = column("carbon-dioxide=0", "methane=0")
+assert math.isclose(nitrogen["gas-scatter"]["value"][1], nitrogen["gas-column"]["value"] * 4.63457e-31, rel_tol=1e-5)
+assert nitrogen["gas-scatter"]["value"][1] < depths[1]
+_, broken, rejected = column("carbon-dioxide=0", "nitrogen=0.5")
+assert broken["gas-scatter"]["value"] is None and "(gas " not in rejected["scene"]
+_, stated, altered = column("gas-absorb-640=0.75", "gas-absorb-550=0", "gas-absorb-440=0.00000001")
+assert stated["gas-absorb"]["value"] == [0.75, 0, 1e-8] and stated["gas-scatter"]["value"] == depths
+assert altered["scene"].replace("(absorb 0.75 0 0.00000001)", "(absorb 0 0 0)") == view["scene"]
+assert not any("assumes zero absorption" in s for s in altered["said"])
+_, partial, rejected = column("gas-absorb-640=0.75")
+assert partial["gas-absorb"]["value"] is None and "(gas " not in rejected["scene"]
+_, _, cloudy = column("cloud=0.35")
+assert "(gas " not in cloudy["scene"] and "(cover 0.35)" in cloudy["scene"]
+assert any("cannot display" in s for s in cloudy["said"])
+_, dense, rejected = column(seed=5, host="p11")
+assert dense["gas-scatter"]["value"][2] > 8 and "(gas " not in rejected["scene"]
+assert any("at most 8" in s for s in rejected["said"])
+for key, row in (("gas-height", {"value": 5, "unit": "km"}),
+                 ("gas-height", {"value": 20001, "unit": "m"}),
+                 ("gas-scatter", {"value": [1, -1, 0]}),
+                 ("gas-absorb", {"value": [1, 0, 7]}),
+                 ("gas-absorb", {"value": [0, 0]}),
+                 ("pressure", {"value": 0, "unit": "bar"})):
+    amended = [dict(r, **{key: row}) if r["id"] == "p3" else r for r in map(json.loads, catalog.splitlines())]
+    rejected = scene(b"\n".join(json.dumps(r).encode() for r in amended), gas_forms, "p3")
+    assert "(gas " not in rejected["scene"] and any("legacy sky" in s for s in rejected["said"])

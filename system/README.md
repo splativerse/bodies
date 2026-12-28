@@ -71,6 +71,12 @@ seasonal phase changes. The graph reports the approximation in `note` and
 the derivation in `--inspect`. Query a [point](../sample/README.md#surface-at-a-point)
 separately to determine whether the sea covers a location.
 
+## Molecular atmosphere
+
+The [clear gas provider](atmosphere.md) resolves molecular columns,
+scale heights and three-band optical depths. The guide shows how to
+vary pressure and absorption independently for the same world.
+
 ## Thermal emission from dry ground
 
 Find a candidate, inspect the physical inputs and replace the estimate

@@ -61,6 +61,7 @@ struct Wish {
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
     QString (*thermal)(const QJsonObject&, QStringList&) = nullptr;
+    QString (*gas)(const QJsonObject&, QStringList&) = nullptr;
     const sky::Snapshot* snapshot = nullptr; // absent for legacy composed lighting
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});

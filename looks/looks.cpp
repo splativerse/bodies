@@ -368,13 +368,15 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // An unavailable pressure alone cannot establish a vacuum.
     const auto atmosphere = value(body, "air").toString();
     const bool airless = atmosphere == "lost" || atmosphere == "frozen";
-    const auto column = atmosphere == "can stay" && wish.airColumn ? wish.airColumn(body) : std::nullopt;
+    QStringList gasNotes;
+    const auto gas = atmosphere == "can stay" && wish.gas ? wish.gas(body, gasNotes) : QString{};
+    const auto column = gas.isEmpty() && atmosphere == "can stay" && wish.airColumn ? wish.airColumn(body) : std::nullopt;
     const auto cloud = value(body, "cloud");
     const bool clear = wish.zeroCover && (!cloud.isDouble() || cloud.toDouble() == 0.);
-    QString medium;
+    QString medium = gas;
     if (airless && wish.air) medium = " (air 0)";
     else if (column && *column < 1.) medium = " (air " + QString::number(*column, 'g', 8) + ")";
-    const QString weather = airless && wish.air ? medium :
+    const QString weather = !gas.isEmpty() || (airless && wish.air) ? medium :
         medium + (clear ? QString(" (cover 0)") : cloudsOf(body));
     const bool wet = ground == Ground::Sea || ground == Ground::Frozen, open = ground == Ground::Sea || !wish.bare; // open: water, for all that this Ray can do
     surface::HeightMap map;
@@ -532,6 +534,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         said[0] = "The sea covers all of " + id + ". Ray uses an Earth-radius sphere with an estimated seabed.";
         if (!wish.at && wish.place != "orbit")
             said[1] = "The surface view starts at the equator and prime meridian. " + sunHigh(here);
+    } else if (wet && !gas.isEmpty()) {
+        said[0] = "Ray uses its own coastlines on an Earth-radius sphere for " + id + ".";
     }
     if (mapped) {
         said[0] = "Generated dry relief for " + id + ". Ray uses an Earth-radius sphere and adds local detail.";
@@ -555,10 +559,13 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         const auto why = atmosphere == "frozen" ? "The atmosphere of " + id + " has frozen out." : id + " has no air.";
         said << why + (wish.air ? " The sky is black by day." : " The sky and the clouds are a stand-in.");
     } else {
+        if (atmosphere == "can stay" && !wish.gas && body.contains("gas-scatter"))
+            said << "The renderer lacks gas, zero cloud cover or directed sunlight. Using the legacy sky.";
+        said << gasNotes;
         if (column) {
             said << "Pressure and gravity imply " + number(*column) + " Earth air columns. Ray uses Earth-like scattering.";
             if (*column > 1.) said << "Ray caps the atmosphere at one Earth column.";
-        } else if (atmosphere == "can stay") {
+        } else if (gas.isEmpty() && atmosphere == "can stay") {
             said << "Ray uses Earth-like air. The sky does not model this body's pressure or gas mixture.";
         }
         if (clear) said << (cloud.isDouble() ? "The climate predicts clear skies." :

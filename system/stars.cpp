@@ -6,6 +6,7 @@
 #include "sea_material.h"
 #include "wind.h"
 #include "thermal.h"
+#include "molecular.h"
 #include "../climate/rows.h"
 #include <cmath>
 
@@ -108,6 +109,7 @@ Module make() {
     addClimate(m, Planet | Moon);
     geology::install(m);
     thermal::install(m);
+    molecular::install(m);
     material::install(m);
     wind::install(m);
     installStandpoint(m);
