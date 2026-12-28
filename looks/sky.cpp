@@ -229,7 +229,11 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
     // Three quarters of the disc have light where the star stands 60 degrees beside the
     // eye. Of all these places it is one a little above the plane of the rings, on the
     // side that has light, and rather one that has moons in the picture.
-    const double above = (dot(sun, pole) < 0 ? -12 : 12) * degree;
+    // At zero tilt the Sun can land a few ulps either side of the
+    // equator. Keep one hemisphere and the first tied composition across
+    // clock samples. Leave the authored, untimed framing unchanged.
+    const double above = (dot(sun, pole) < (snapshot ? -1e-12 : 0.) ? -12 : 12) * degree;
+    const double tie = snapshot ? 1e-10 : 0.;
     const auto one = unit(std::abs(dot(sun, pole)) > .99 ? cross(sun, {1, 0, 0}) : cross(sun, pole)), two = cross(sun, one);
     std::vector<std::pair<Vec, double>> moons;
     for (const auto& b : bodies)
@@ -243,7 +247,7 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
         // phase angle and choose the clearest view of the paths.
         if (family) {
             const double cost = -std::abs(way[1]);
-            if (cost < least && std::abs(dot(way,pole)) < .9999) least = cost, best = way;
+            if (cost < least - tie && std::abs(dot(way,pole)) < .9999) least = cost, best = way;
             continue;
         }
         double cost = std::abs(std::asin(std::clamp(dot(way, pole), -1., 1.)) - above) / degree;
@@ -253,7 +257,7 @@ std::optional<Before> before(const QJsonArray& bodies, const QString& id, double
             if (wide > .3 * half && off < half + wide + 30 * degree) cost += 100; // it would hide what one came for
             else if (off > half + 2 * degree && off < 28 * degree) cost -= 5;
         }
-        if (cost < least) least = cost, best = way;
+        if (cost < least - tie) least = cost, best = way;
     }
     // Along the picture: to the right, up, and back to the eye. The north pole is up.
     const auto right = unit(cross(pole, best)), top = cross(best, right);

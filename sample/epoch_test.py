@@ -108,6 +108,17 @@ def cross(a, b):
 
 
 capability = (forms + "\nepoch").replace("focus track", "focus track epoch-focus")
+# With zero obliquity the Sun is on the equator. Tiny signed roundoff
+# must not flip the chosen hemisphere or swap symmetric camera angles.
+assert host["tilt"]["value"] == 0
+previous = None
+for t in (0, -30.021738, -60.02661, -120.051534, -150.12115848):
+    current = view(t, "--quick", source=giant, body="p3", capabilities=capability)["previewFocus"]
+    if previous:
+        for a, b in ((previous, current), (previous["reference"], current["reference"])):
+            assert max(math.dist(x, y) for x, y in zip(a["axes"], b["axes"], strict=True)) < .01, t
+    previous = current
+
 for seconds in (0, host["day"]["value"] * 900, -12345.125):
     result = focus(seconds)
     records = result["render"]

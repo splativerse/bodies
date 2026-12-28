@@ -21,6 +21,14 @@ It prints one JSON object on a line for each body that was asked about, in that 
 - **`--quick`** leaves out scene, files and sentences. More keys may come, and a reader skips those that it does not know.
 - **`--quick --epoch SECONDS --preview-only ID`** keeps all requested rows, places, positions, debris and physical light samples. Only `ID` gets renderer bindings (`previewFocus`, `previewLights`, `previewSun`, `previewSky`). Use `-` for browsing without a renderer. This limits the per-tick sphere lists to a single viewpoint. Omit the option for ordinary discovery or an unscoped snapshot. Older providers lack this option, so check `--help` before sending it.
 
+A timed globe uses the same framing calculation for a scene and a preview.
+When several compositions score equally, keep the first. A star on the
+equator uses the northern view. That makes a zero-tilt planet stable
+under small clock steps. A different moon alignment can still change
+the best view. Use the supplied `focusFrame.reference.axes` to compare
+directions across scenes. The displayed meridian alone includes the
+viewpoint's rotation.
+
 `--scenes` names the folder `scenes` shipped with the selected Ray. The adapter starts from `planet/continents.scene`. When the scene explicitly sets `(ground off)`, the adapter uses `planet/frame.inc` if available to load the same camera and flight settings without reading terrain meshes. When the adapter emits `(bare …)`, it selects `planet/bare.inc` only if the renderer advertises that include and the file exists. This keeps terrain and ground materials while leaving out plant meshes. Vegetated scenes and older resource sets continue to use `planet/plants.inc`.
 
 - **`--ray-forms FORMS`** takes the output of `ray --forms`. Use it with `--schema` to inspect the [registered adapters](../modules/README.md) without loading a system. For a local surface, `said` reports when Ray uses default gravity or cannot apply a stated wind observation. A speed of zero requests calm conditions. An absent observation requests no wind change.
