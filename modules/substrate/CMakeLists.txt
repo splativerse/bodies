@@ -1,0 +1,10 @@
+add_library(bodies_substrate STATIC EXCLUDE_FROM_ALL placement.cpp)
+target_include_directories(bodies_substrate PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(bodies_substrate PUBLIC graph)
+target_compile_features(bodies_substrate PUBLIC cxx_std_17)
+
+if(BODIES_TESTS)
+    add_executable(fragment_test test.cpp providers.cpp ../../sample/frames.cpp)
+    target_link_libraries(fragment_test PRIVATE bodies_substrate stars scene_graph)
+    add_test(NAME substrate-fragments COMMAND fragment_test ${CMAKE_CURRENT_SOURCE_DIR}/../../system/kept-190.jsonl)
+endif()

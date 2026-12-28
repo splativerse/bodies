@@ -1,0 +1,47 @@
+#pragma once
+
+#include "distribution.h"
+#include <sample.h>
+#include <optional>
+
+namespace substrate {
+
+struct Cell {
+    std::string id; // stable grid revision, face and indices within the host
+    double widthM; // square side, twice the radius of the queried disk
+};
+struct SurfaceEstimate {
+    graph::Point point;
+    std::string host;
+    uint64_t bodySeed;
+    graph::Observation material, phase, slope, cover;
+};
+SurfaceEstimate estimate(graph::Sample&, const std::string& host);
+
+enum class Support { None, Ground, FrozenSea };
+enum class Layer { Block, Chip, Grain };
+struct FragmentScenario {
+    std::string revision;
+    // Circular-equivalent plan diameters, from blocks down to grains.
+    std::array<double,3> diameterM;
+    double minAspect, minThicknessRatio, maxThicknessRatio, burialFraction;
+};
+FragmentScenario exampleScenario();
+struct Limits { int blocks, chips, grains; };
+struct Fragment {
+    std::string id;
+    Layer layer;
+    double eastM, northM; // local axes from cell centre
+    std::array<double,3> axesM; // full extents along both axes and up before rotation
+    double burialM, turnDeg; // bottom below local support and spin around up
+};
+struct Placement {
+    graph::Observation count; // explicit instances only, independent of unresolved area
+    Support support = Support::None;
+    std::vector<Fragment> fragments;
+    std::optional<Shares> residualCover;
+};
+
+Placement place(const Cell&, const SurfaceEstimate&, const FragmentScenario&, Limits);
+
+} // namespace substrate

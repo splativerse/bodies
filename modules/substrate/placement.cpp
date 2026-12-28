@@ -1,0 +1,110 @@
+#include "placement.h"
+#include <numeric>
+
+namespace substrate {
+namespace {
+using graph::Status, graph::Observation;
+
+constexpr int maxTrials = 128; // per layer, independent of display limits
+double unit(uint64_t key) { return double(graph::mixed(key) >> 11) * 0x1p-53; }
+
+bool valid(const FragmentScenario& scenario) {
+    const auto& d = scenario.diameterM;
+    return !scenario.revision.empty() && std::isfinite(d[0]) && d[0] > d[1] && d[1] > d[2] && d[2] > 0
+        && scenario.minAspect > 0 && scenario.minAspect <= 1
+        && scenario.minThicknessRatio > 0 && scenario.minThicknessRatio <= scenario.maxThicknessRatio
+        && scenario.maxThicknessRatio <= 1 && scenario.burialFraction >= 0 && scenario.burialFraction < 1;
+}
+} // namespace
+
+SurfaceEstimate estimate(graph::Sample& sample, const std::string& host) {
+    return {sample.point,host,surface::relief::bodySeed(sample.graph.seed,host),
+            sample.inspect(host,"bodies.substrate-material"),sample.inspect(host,"bodies.substrate-phase"),
+            sample.inspect(host,"bodies.substrate-slope"),sample.inspect(host,"bodies.substrate-cover")};
+}
+
+FragmentScenario exampleScenario() {
+    // Illustrative metric classes, no inference of grain size from colour.
+    return {"example-1",{1.2,.08,.0015},.6,.35,.75,.25};
+}
+
+Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario, Limits limits) {
+    if (cell.id.empty() || site.host.empty() || !std::isfinite(cell.widthM) || cell.widthM <= 0 ||
+        cell.widthM != 2 * site.point.radius || !valid(scenario) ||
+        limits.blocks < 0 || limits.chips < 0 || limits.grains < 0)
+        throw std::invalid_argument("Expected a named square at the sampled diameter, a fragment scenario and nonnegative limits");
+    const auto unavailable = [](Status status, const char* reason) {
+        return Placement{Observation::absent(status,reason),Support::None,{},{}};
+    };
+    for (auto field : {&site.material,&site.phase})
+        if (field->status != Status::Available) return {*field,Support::None,{},{}};
+    if (site.phase.value.text == "liquid")
+        return unavailable(Status::Inapplicable,"No solid support on liquid");
+    if (site.phase.value.text != "solid")
+        return unavailable(Status::Unknown,"Unresolved solid phase");
+    const auto& material = site.material.value.text;
+    const bool sea = material == "water";
+    if (!sea && material != "mineral" && material != "ice")
+        return unavailable(Status::Unsupported,"No fragment model for this constituent");
+    if (!sea) {
+        if (site.slope.status != Status::Available) return {site.slope,Support::None,{},{}};
+        const auto& grade = site.slope.value;
+        if (!grade.is() || grade.isText || !grade.list.empty() || !std::isfinite(grade.number) || grade.number < 0)
+            return unavailable(Status::Unknown,"Invalid dry grade");
+    }
+    if (site.cover.status != Status::Available) return {site.cover,Support::None,{},{}};
+    const auto& shares = site.cover.value.list;
+    if (shares.size()!=5 || std::any_of(shares.begin(),shares.end(),[](double x){ return !(x >= 0 && x <= 1); }) ||
+        std::abs(std::accumulate(shares.begin(),shares.end(),0.)-1.) > 1e-9)
+        return unavailable(Status::Unknown,"Invalid substrate area shares");
+
+    Placement out{0.,sea ? Support::FrozenSea : Support::Ground,{},Shares{}};
+    auto& residual = *out.residualCover;
+    std::copy(shares.begin(),shares.end(),residual.begin());
+    out.count.resolutionM = site.cover.resolutionM;
+    out.count.validity = sea ? "Illustrative sizes on a level frozen water interface. Grade unresolved."
+                             : "Illustrative sizes on dry relief. Local support height unresolved.";
+
+    auto seed = graph::keyed(site.bodySeed,"substrate.fragments/1");
+    for (auto part : {&site.point.reality,&site.point.revision,&site.host,&cell.id,&scenario.revision,&material})
+        seed = graph::keyed(seed,*part);
+
+    const std::array<int,3> cap{limits.blocks,limits.chips,limits.grains};
+    // Reject overlapping major-axis disks. Larger layers reserve their
+    // accepted locations even if their lower display budget hides them.
+    struct Disk { double x, y, radius; };
+    std::vector<Disk> occupied;
+    size_t layers = cap.size();
+    while (layers && !cap[layers-1]) --layers;
+    for (size_t i=0; i<layers; ++i) {
+        const double diameter = scenario.diameterM[i];
+        const double ratio = diameter / cell.widthM;
+        const double areaShare = M_PI / 4 * ratio * ratio;
+        if (!(areaShare > 0)) throw std::invalid_argument("Invalid fragment scale");
+        int emitted = 0;
+        // An incomplete final disk stays in the unresolved field. Bound
+        // the loop even when the expected grain count is in the millions.
+        for (int slot=0; slot<maxTrials && (slot+1)*areaShare <= shares[i+2]; ++slot) {
+            const auto key = graph::mixed(graph::mixed(seed+i)+slot);
+            const double x = cell.widthM*(unit(key)-.5), y = cell.widthM*(unit(key+1)-.5);
+            const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
+            const double major = diameter/std::sqrt(aspect), minor = major*aspect;
+            const double radius = .5*major;
+            if (std::any_of(occupied.begin(),occupied.end(),[&](const Disk& other) {
+                const double dx = x-other.x, dy = y-other.y, gap = radius+other.radius;
+                return dx*dx+dy*dy < gap*gap;
+            })) continue;
+            occupied.push_back({x,y,radius});
+            if (emitted >= cap[i]) continue;
+            const double thickness = minor*(scenario.minThicknessRatio +
+                (scenario.maxThicknessRatio-scenario.minThicknessRatio)*unit(key+3));
+            out.fragments.push_back({"fragment-1-"+std::to_string(key),static_cast<Layer>(i),x,y,{major,minor,thickness},
+                                     thickness*scenario.burialFraction,360*unit(key+4)});
+            if (++emitted == cap[i] && i+1 == layers) break;
+        }
+        residual[i+2] -= emitted * areaShare;
+    }
+    out.count.value = double(out.fragments.size());
+    return out;
+}
+} // namespace substrate

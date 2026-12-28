@@ -1,0 +1,75 @@
+# Place fragments on a solid surface
+
+The [sample providers](../../sample/README.md#sample-the-surface-material-and-cover)
+resolve the constituent, phase, broad grade and projected area shares.
+The optional [placement library](placement.h) consumes these observations
+without a renderer, terrain probe or Life. Link `bodies_substrate` and
+use the same registered sample as the survey.
+
+```cpp
+#include <substrate/placement.h>
+
+// A body-fixed disk of radius 8 m and filter width 1 m at a cell centre.
+const auto site = substrate::estimate(sample, hostId);
+const auto patch = substrate::place({"grid-16/face-z/0/0", 16.}, site,
+                                    substrate::exampleScenario(), {6,13,0});
+```
+
+Check `patch.count.status` before using the result. A known count of zero
+can mean zero loose cover, a budget of zero, or no whole fragments that fit.
+An unavailable result has no residual estimate or instances. The host
+retains the original `site` for provenance and uncertainty.
+
+| Reference at body-fixed +Z | Support | Limits |
+| --- | --- | --- |
+| Kept 190, p5 | Mineral ground | Broad dry relief grade |
+| Kept 190, p4.m1 | Icy ground | Ice chemistry unresolved |
+| Generated 10, p13 | Frozen water interface | Level assumed for area estimates, grade unknown |
+| Kept 190, p12 | Unknown | Partial sea requires a local contact |
+| Kept 190, p4 | Inapplicable | Gas envelope |
+
+Liquid water has no solid support. A missing dry slope leaves placement
+unresolved. The frozen sea estimate assumes level support. It leaves the
+height and the local slope to the surface implementation. Ice grain sizes
+and mineral fragment sizes are illustrative in both cases.
+
+## Identity and area
+
+Use a stable reality and generation revision in the sample. Give each
+square its own ID including grid revision, frame and indices. The square
+takes the mean cover of its inscribed disk as a local approximation.
+Each candidate uses the body seed, host, reality, revision, cell,
+scenario revision, material, layer and slot. The static distribution
+excludes the observer, epoch, evaluation order and display limits.
+Change the scenario revision whenever the size assumptions change.
+
+The example uses circular-equivalent plan diameters of 1.2 m for blocks,
+80 mm for chips and 1.5 mm for grains. Each trial draws an ellipse with
+the same projected area, a minor-to-major ratio from 0.6 to 1 and a
+thickness from 35% to 75% of the minor axis. A quarter of this thickness
+sits below the local support. These are uncalibrated assumptions. The
+provider's material and grade influence cover. No model of weathering,
+sublimation or aerodynamic transport is implied.
+
+For each layer, the trial count is its covered area divided by the
+ellipse area, rounded down and limited to 128. Larger fragments reserve
+their enclosing disks first. Reducing the emitted count preserves a
+prefix in each layer, including when another layer becomes hidden.
+The check is local to a cell. Adjacent cells may overlap.
+`residualCover` holds the original five fractions less the projected
+area of emitted fragments in each layer. Base and outcrop shares are
+untouched. Use the remaining area for filtered detail, including all
+grains when their limit is zero. If a downstream contact check rejects
+an instance, that area belongs back in the residual.
+
+Offsets are in metres from the cell centre along its two tangent axes.
+`axesM` gives full dimensions along those axes and up before rotation.
+`turnDeg` is the spin about local up. Anchor the bottom `burialM` below
+the actual contact, using the solid interface on frozen water. Surface
+height, material reflectance, geometry and visibility remain separate
+inputs.
+
+Build `fragment_test` and run `ctest --test-dir build -R substrate-fragments
+--output-on-failure`. The [test](test.cpp) queries the registered
+providers on the reference bodies, checks area conservation and collision
+spacing, and compares time reversal and reduced budgets.
