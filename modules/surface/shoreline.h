@@ -1,11 +1,10 @@
 #pragma once
 #include "sample.h"
+#include "plates.h"
 #include <QJsonObject>
 #include <QString>
 
 namespace surface {
-// The frame resolver supplies latitude and longitude in degrees only for
-// the host of this request. Only this target can contribute terrain evidence.
 // Typed evidence behind the wet-share scalar. Reuse the validated centre
 // and baselines for other providers without round-tripping serialized rows.
 struct Footprint {
@@ -13,6 +12,14 @@ struct Footprint {
     double groundM, seaLevelM, grade;
     bool inundated;
 };
+using Location = std::array<double,2>; // latitude and longitude in degrees
+// One terrain construction for a bounded set of observations. All must
+// confirm their coordinates, order and filter before any can be consumed.
+std::vector<graph::Observation> footprints(const QString& probe, const PlateSea& plates,
+    const std::vector<Location>& locations, double radius, double cell);
+
+// The frame resolver supplies latitude and longitude in degrees only for
+// the host of this request. Only this target can contribute terrain evidence.
 using Project = graph::Observation (*)(graph::Sample&, graph::Entry&);
 void registerShoreline(graph::Module&, graph::Providers&, Project, const QString& probe, QJsonObject& evidence);
 } // namespace surface

@@ -35,21 +35,25 @@ std::array<Site,5> sites(double latitude, double longitude, double radiusM) {
     return {Site{"center",up}, at("east",east,1), at("west",east,-1), at("north",north,1), at("south",north,-1)};
 }
 
-// Discovery and sampling use the same executable and output limit. In
-// particular, a probe cannot consume the world supplied on standard input.
+// A probe only sees the coordinates of its own request. Never forward
+// the world supplied on standard input.
 std::optional<Observation> runProbe(const QString& probe, const QStringList& arguments,
-                                    int timeoutMs, QJsonObject& data) {
+                                    int timeoutMs, QJsonObject& data, const QByteArray& input = {}, QJsonArray* rows = nullptr) {
     const QFileInfo file(probe);
     if (!file.isAbsolute() || !file.isFile() || !file.isExecutable())
         return Observation::absent(Status::Missing, "terrain probe requires an absolute executable path");
     QProcess process;
-    process.setStandardInputFile(QProcess::nullDevice());
+    if (input.isEmpty()) process.setStandardInputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
     QDeadlineTimer deadline(timeoutMs);
     process.start(probe, arguments);
     if (!process.waitForStarted(int(deadline.remainingTime())))
         return Observation::absent(Status::Missing, "terrain probe unavailable");
-    constexpr int limit = 16384;
+    if (!input.isEmpty()) {
+        process.write(input);
+        process.closeWriteChannel();
+    }
+    const int limit = rows ? 4 * 1024 * 1024 : 16384;
     for (int reads = 0; reads <= limit && process.state() != QProcess::NotRunning; ++reads) {
         if (deadline.hasExpired() || process.bytesAvailable() > limit) break;
         process.waitForReadyRead(int(deadline.remainingTime()));
@@ -63,18 +67,14 @@ std::optional<Observation> runProbe(const QString& probe, const QStringList& arg
         return Observation::absent(Status::Unknown, "terrain probe terminated unexpectedly");
     if (process.exitCode())
         return Observation::absent(Status::Unsupported, "terrain probe did not accept " + arguments.first().toStdString());
-    data = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+    const auto result = QJsonDocument::fromJson(process.readAllStandardOutput());
+    if (rows) *rows = result.array();
+    else data = result.object();
     return {};
 }
 
-Observation measure(const QString& probe, const PlateSea& plates, double latitude, double longitude,
-                    double radius, double cell, QJsonObject& evidence) {
-    const auto decimal = [](double x) { return QString::number(x,'g',17); };
-    QStringList arguments{radius ? "--footprint" : "--point", plates.terrain(), decimal(latitude), decimal(longitude)};
-    if (radius) arguments << decimal(radius);
-    arguments << decimal(cell);
-    QJsonObject data;
-    if (const auto failure = runProbe(probe, arguments, 2000, data)) return *failure;
+Observation validate(const QJsonObject& data, const PlateSea& plates, double latitude, double longitude,
+                     double radius, double cell, QJsonObject& evidence) {
     const auto matches = [&](const QJsonObject& row, double expectedRadius) {
         return row["provider"] == "ray.terrain" && row["revision"] == 1 && row["terrain"] == plates.terrain() &&
                row["radiusM"] == expectedRadius && row["cellM"] == cell && row["referenceRadiusM"] == terrainRadiusM &&
@@ -133,6 +133,17 @@ Observation measure(const QString& probe, const PlateSea& plates, double latitud
     return out;
 }
 
+Observation measure(const QString& probe, const PlateSea& plates, double latitude, double longitude,
+                    double radius, double cell, QJsonObject& evidence) {
+    const auto decimal = [](double x) { return QString::number(x,'g',17); };
+    QStringList arguments{radius ? "--footprint" : "--point", plates.terrain(), decimal(latitude), decimal(longitude)};
+    if (radius) arguments << decimal(radius);
+    arguments << decimal(cell);
+    QJsonObject data;
+    if (const auto failure = runProbe(probe, arguments, 2000, data)) return *failure;
+    return validate(data,plates,latitude,longitude,radius,cell,evidence);
+}
+
 Observation survey(graph::Sample& sample, graph::Entry& target, Project project,
                    const QString& probe, QJsonObject& evidence) {
     const auto site = project(sample, target);
@@ -161,6 +172,30 @@ Observation survey(graph::Sample& sample, graph::Entry& target, Project project,
     }
     return out;
 }
+}
+
+std::vector<Observation> footprints(const QString& probe, const PlateSea& plates,
+        const std::vector<Location>& locations, double radius, double cell) {
+    if (locations.empty() || locations.size() > 1024 || !(radius > 0 && radius <= terrainRadiusM*places::pi/2)
+        || !(cell >= .01 && cell <= 100000))
+        throw std::invalid_argument("Invalid terrain batch size or footprint");
+    QJsonArray input, rows;
+    for (auto [lat,lon] : locations) {
+        if (!(std::abs(lat) <= 90 && std::abs(lon) <= 180)) throw std::invalid_argument("Invalid terrain location");
+        input.append(QJsonArray{lat,lon});
+    }
+    const QStringList args{"--footprints",plates.terrain(),QString::number(radius,'g',17),QString::number(cell,'g',17)};
+    QJsonObject scratch;
+    if (auto failure = runProbe(probe,args,4000,scratch,QJsonDocument(input).toJson(QJsonDocument::Compact),&rows))
+        throw std::runtime_error(failure->value.none);
+    if (rows.size() != input.size()) throw std::runtime_error("Incomplete terrain batch");
+    std::vector<Observation> answers;
+    for (const auto& [lat,lon] : locations) {
+        auto result = validate(rows[answers.size()].toObject(),plates,lat,lon,radius,cell,scratch);
+        if (!result.value.is()) throw std::runtime_error(result.value.none);
+        answers.push_back(std::move(result));
+    }
+    return answers;
 }
 
 void registerShoreline(graph::Module& module, graph::Providers& providers, Project project,

@@ -915,9 +915,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (states >= 0 && states * 100 < leastSea - .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 3 %, the least there is.";
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
     }
-    if (profiled) {
-        if (coastalPlants) said << "Life is established. Vegetation uses Ray's legacy preview until local placement is available.";
-        else if (occupancy == "sterile") said << "The biosphere profile marks this world sterile. Vegetation is disabled.";
+    if (profiled && !coastalPlants) {
+        if (occupancy == "sterile") said << "The biosphere profile marks this world sterile. Vegetation is disabled.";
         else if (excludePlants) said << "Biosphere occupancy is unknown. Vegetation is disabled.";
         else said << "Life is established. This surface has no vegetation preview.";
     }
@@ -978,5 +977,6 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         preview = {{"primary",primary},{"directional",directional.last()}};
     }
     const QString groundName = mapped || radius ? terrain : continuous ? "continuous sea" : wet ? "coasts " + share : "mountains";
-    return {text, table, lights, groundName, said, {}, stand, true, illumination, render.records, terrainInfo, directional, preview};
+    return {text, table, lights, groundName, said, {}, stand, true, illumination, render.records, terrainInfo, directional, preview,
+            profiled && coastalPlants && !radius && !bareSurface ? percent : 0};
 }

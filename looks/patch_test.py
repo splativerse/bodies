@@ -1,0 +1,65 @@
+"""Verify patch composition with surveyed terrain independent of Ray or a display."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+system, looks, scenes = sys.argv[1:]
+forms = "planet bare ice air scatter-v1\nsun toward"
+
+
+def generate(seed="17305", body="p2", *, options=(), edit=(), capabilities=forms, mode="dry"):
+    data = subprocess.check_output([system, seed, "--with", "climate", "--with", "biosphere", *edit])
+    return json.loads(subprocess.check_output(
+        [looks, body, "--scenes", scenes, "--ray-forms", capabilities, *options],
+        env=dict(os.environ, SPLATIVERSE_SURFACE_PATCH="1", SPLATIVERSE_TERRAIN_PROBE=str(probe), MODE=mode),
+        input=data, timeout=10))
+
+
+with TemporaryDirectory() as folder:
+    probe = Path(folder)/"terrain"
+    probe.write_text("""#!/usr/bin/env python3
+import json, math, os, sys
+_, mode, terrain, radius, cell = sys.argv
+assert mode == "--footprints"
+centres = json.load(sys.stdin)
+assert len(centres) == 121
+def row(latitude, longitude):
+    a, b = map(math.radians,(latitude,longitude))
+    base = dict(provider="ray.terrain", revision=1, terrain=terrain, radiusM=float(radius),
+                cellM=float(cell), seaFraction=float(terrain.split("-sea")[1]),
+                latitudeDeg=latitude, longitudeDeg=longitude, referenceRadiusM=6371000)
+    rows = []
+    for name, bearing in zip(("center","east","west","north","south"),(None,90,-90,0,180)):
+        step = float(radius)/6371000 if bearing is not None else 0
+        h = math.radians(bearing or 0)
+        lat = math.asin(math.sin(a)*math.cos(step)+math.cos(a)*math.sin(step)*math.cos(h))
+        lon = b+math.atan2(math.sin(h)*math.sin(step)*math.cos(a),math.cos(step)-math.sin(a)*math.sin(lat))
+        rows.append(dict(base, name=name, latitudeDeg=math.degrees(lat), longitudeDeg=math.degrees(lon),
+                         radiusM=0, groundM=6, seaLevelM=0, depthM=0, seaCovered=False))
+    return dict(base, points=rows)
+data = [row(*centre) for centre in centres]
+if os.environ["MODE"] == "invalid": data[-1]["points"][1]["groundM"] = -1
+print(json.dumps(data))
+""")
+    probe.chmod(0o700)
+    result = generate(options=("--place","coast"))
+    assert "scatter" in result, result.get("said")
+    patch = result["scatter"]
+    assert patch["supplied"] > 0 and patch["dryCells"] == 121
+    assert patch["supplied"] == sum(patch["lineages"].values())
+    assert "terrain" not in result, "An implicit datum must not gain null radius fields"
+    resource = "coast.scatter.json"
+    assert '(scatter "' + resource + '")' in result["scene"]
+    payload = json.loads(result["files"][resource])
+    assert payload["id"] == patch["id"]
+    assert len({p["id"] for p in payload["instances"]}) == patch["supplied"]
+    assert generate(options=("--place","orbit"))["files"][resource] == result["files"][resource]
+    assert generate("5158","p3")["scatter"]["pool"] != patch["pool"]
+    for case in [dict(edit=("--set","p2.biosphere-fraction=0")), dict(mode="invalid"),
+                 dict(capabilities=forms.replace(" scatter-v1","")),dict(options=("--quick",))]:
+        absent = generate(**case)
+        assert "scatter" not in absent and resource not in absent.get("files",{})
+        if case.get("mode"): assert "unavailable" in " ".join(absent["said"])

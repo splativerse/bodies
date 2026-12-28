@@ -22,11 +22,13 @@ different responsibilities. Keep each usable with its declared dependencies.
 - Configure and build as in README.md. Pick the affected CTest area such
   as atlas, system, scene-anchors, looks, neighborhood or regions. Use
   ./build/bin/system --schema to inspect the assembled system vocabulary.
-- Keep the optional Life profile in the system and sample adapters. Compare ordinary
+- Keep the optional Life profile in the system, sample and looks adapters. Compare ordinary
   output with and without `-DLIFE=...`. Run `ctest --test-dir build -R
   'system-biosphere|sampled-land'` in each build and inspect `system --with biosphere --schema`
   in the enabled build. Preserve missing climate evidence and stable generator
   keys. A scenario draw supplies occupancy independently of local site cover.
+  For coastal placement run `coastal-placement` in the enabled build and
+  compare the resource ID with Ray's accepted roots after a restart.
 
 For a change to the neighborhood, compare the signpost host and system
 seed with `looks --crossing 190 s16-1`. Changing route output affects

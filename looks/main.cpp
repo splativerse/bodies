@@ -2,6 +2,9 @@
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
 #include "debris.h"
+#ifdef BODIES_HAS_PLACEMENT
+#include "patch.h"
+#endif
 #include "../modules/debris/sample.h"
 #include "crossing.h"
 #include "../modules/surface/wind.h"
@@ -184,6 +187,9 @@ int main(int argc, char** argv) {
             return fail("Use --epoch with finite seconds between -1e12 and 1e12.");
     }
     bool beltView = false;
+#ifdef BODIES_HAS_PLACEMENT
+    bool scatter = false;
+#endif
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
     {
@@ -191,6 +197,9 @@ int main(int argc, char** argv) {
         try {
             configure(module, options.value("ray-forms"), wish);
             beltView = looks::registerDebris(module);
+#ifdef BODIES_HAS_PLACEMENT
+            scatter = module.supports("ray","planet",{"scatter-v1"});
+#endif
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));
         }
@@ -276,7 +285,7 @@ int main(int argc, char** argv) {
     for (const auto& id : asked.isEmpty() ? all : asked) {
         QJsonObject out{{"id", id}};
         const auto body = catalogue.value(id);
-        const auto made = [&] {
+        auto made = [&] {
             if (body["kind"] != "belt") return looks::scene(bodies, id, options.value("scenes"), wish);
             const auto star = catalogue.value(body["parent"].toString());
             auto distribution = debris::sample(body,star,epoch.value_or(0));
@@ -300,8 +309,8 @@ int main(int argc, char** argv) {
             if (made.home) {
                 QJsonObject notes;
                 const auto note = made.ground == "continuous sea" ? "complete sea on Earth-size sphere" :
-                    made.terrain["continuousSea"].toBool() ? "complete sea at the body's radius" :
-                    made.terrain["radiusExplicit"].toBool() ? "generated relief at the body's radius" :
+                    made.terrain.value("continuousSea").toBool() ? "complete sea at the body's radius" :
+                    made.terrain.value("radiusExplicit").toBool() ? "generated relief at the body's radius" :
                     !made.terrain.isEmpty() ? "generated relief on Earth-size sphere" :
                     wish.names && wish.heightMap && made.ground == "mountains" ? "terrain resolved on visit" : "substitute terrain";
                 for (const auto& place : places)
@@ -314,8 +323,13 @@ int main(int argc, char** argv) {
                 if (!made.terrain.isEmpty()) out["terrain"] = made.terrain;
                 if (!made.directionalLights.isEmpty()) out["directionalLights"] = made.directionalLights;
                 if (!made.render.isEmpty()) out["render"] = made.render;
-                out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 QJsonObject files;
+#ifdef BODIES_HAS_PLACEMENT
+                looks::attachPatch(bodies,body,epoch.value_or(0),scatter,made,files,out);
+#endif
+                if (made.populationSeaPercent && !out.contains("scatter"))
+                    made.said << "Life is established. Vegetation uses Ray's legacy preview until local placement is available.";
+                out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 if (!made.snow.isEmpty()) files[looks::snowFile] = made.snow;
                 if (!made.lights.isEmpty()) files[looks::lightsFile] = made.lights;
                 out["files"] = files;

@@ -32,6 +32,7 @@ struct Scene {
     QJsonObject terrain = {}; // local metric source actually installed in this scene
     QJsonArray directionalLights = {}; // expected scene inputs, distinct from physical illumination
     QJsonObject previewLights = {}; // a candidate on quick queries, confirmed by the full scene
+    int populationSeaPercent = 0; // established profile on the standard partial water plates only
 };
 struct Map {
     QString file, reason;
