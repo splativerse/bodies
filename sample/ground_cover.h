@@ -5,6 +5,12 @@
 
 namespace land {
 
+// Clearance includes the mature tuft's spreading margin. Stage height
+// always comes from a passing trial in the original growth report.
+life::GrowthReport forPlacement(const life::GrowthReport& growth, double& tuftCover);
+double stageHeight(const life::GrowthReport&, const life::GrowthShape&, const std::string& id);
+double matRadiusM(double heightM);
+
 // Revision 2 of the bounded coast population. The fine soil survey and
 // accepted roots precede viewer budgets, mesh choices and visibility tests.
 struct Root {

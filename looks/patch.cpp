@@ -34,21 +34,8 @@ struct Coast {
     }
 };
 
-// Existing meshes stand in for the selected growth stage. Scale is relative
-// to each mesh's measured top above its root in metres. The simulator keeps
-// the actual plant properties separately from this approximation.
 Model proxy(const life::GrowthShape& shape) {
-    const double h = shape.heightM;
-    switch (shape.form) {
-    case life::Form::Tuft: {
-        static const Model grass[] = {{"grass",0,.6656,.728},{"grass",1,.6680,.632},{"grass",2,.6517,.649}};
-        return grass[graph::keyed(0,shape.lineageId)%3];
-    }
-    case life::Form::Compact: return h < 18 ? Model{"maple",0,14.1296,3.426} : Model{"maple",2,25.6006,6.619};
-    case life::Form::Pole: return h < 16 ? Model{"subalpine-fir",0,10.2385,1.265} : Model{"subalpine-fir",2,23.0965,2.633};
-    case life::Form::Branching: return h < 16 ? Model{"aspen",0,11.1530,1.260} : Model{"aspen",2,21.2829,3.290};
-    }
-    throw std::runtime_error("Unknown growth form");
+    return stock(shape.form,shape.heightM,shape.lineageId);
 }
 
 QByteArray digest(const QByteArray& data) {

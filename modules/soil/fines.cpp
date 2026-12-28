@@ -24,6 +24,15 @@ double band(std::uint64_t seed, double x, double y) {
 }
 } // namespace
 
+double fineWeight(std::uint64_t seed, double x, double z) {
+    if (!(std::abs(x)<=1e9 && std::abs(z)<=1e9))
+        throw std::invalid_argument("Fine material requires local metric coordinates");
+    // Illustrative clusters. Rotate the short band to break up alignment.
+    const double broad = band(seed,x/4,z/4);
+    const double fine = band(graph::mixed(seed),(.8*x+.6*z)/.75,(.8*z-.6*x)/.75);
+    return .73*broad + .27*fine;
+}
+
 void FinePatch::observe(int x, int north, const graph::Observation& rooting) {
     if (x < -reach || x > reach || north < -reach || north > reach)
         throw std::invalid_argument("Soil centre outside the survey");
@@ -66,11 +75,7 @@ std::vector<std::uint8_t> FinePatch::resolve(std::uint64_t hostSeed) const {
     std::vector<std::uint8_t> field(side*side);
     for (int j=0; j<side; ++j) for (int i=0; i<side; ++i) {
         const double x = i*spacingM-halfWidthM, z = j*spacingM-halfWidthM;
-        // Illustrative clusters of fines on the exposed, rootable area.
-        // Rotate the short band to break up alignment with the long one.
-        const double broad = band(seed,x/4,z/4);
-        const double fine = band(graph::mixed(seed),(.8*x+.6*z)/.75,(.8*z-.6*x)/.75);
-        const double share = envelope(x,z)*(.73*broad + .27*fine);
+        const double share = envelope(x,z)*fineWeight(seed,x,z);
         field[j*side+i] = std::uint8_t(255*share);
     }
     return field;

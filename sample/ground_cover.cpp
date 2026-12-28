@@ -3,8 +3,20 @@
 #include <cmath>
 
 namespace land {
-namespace {
-using Grid = soil::FinePatch;
+
+life::GrowthReport forPlacement(const life::GrowthReport& growth, double& tuftCover) {
+    tuftCover = 0;
+    life::GrowthReport population{growth.viable,growth.shapes,{},growth.site};
+    for (auto& shape : population.shapes)
+        if (shape.form == life::Form::Tuft) {
+            tuftCover += shape.fraction;
+            // Mature clump plus its spreading margin. The dimensions
+            // are ecological assumptions independent of mesh bounds.
+            shape.crownRadiusM = std::max(shape.crownRadiusM,1.1*shape.heightM);
+        }
+    return population;
+}
+
 // Prefer mature forms but vary size only between passing stages of the
 // same lineage. A stage may be absent even below the tallest one.
 double stageHeight(const life::GrowthReport& growth, const life::GrowthShape& shape, const std::string& id) {
@@ -18,11 +30,15 @@ double stageHeight(const life::GrowthReport& growth, const life::GrowthShape& sh
     return chosen;
 }
 
+double matRadiusM(double heightM) { return std::clamp(.24+.45*heightM,.28,.60); }
+
+namespace {
+using Grid = soil::FinePatch;
 // Estimate organic ground cover from the establishments, before any
 // rendering limits. A short falloff around each root includes fallen
 // material. Overlap saturates instead of adding coverage beyond one.
 void deposit(std::vector<double>& layer, double east, double north, double height) {
-    const double radius = std::clamp(.24+.45*height,.28,.60);
+    const double radius = matRadiusM(height);
     const double x = (east+Grid::halfWidthM)/Grid::spacingM;
     const double z = (north+Grid::halfWidthM)/Grid::spacingM;
     const double width = radius/Grid::spacingM;
@@ -46,14 +62,7 @@ Cover resolveCover(const Grid& survey, std::uint64_t seed, const std::vector<Plo
     for (const auto& plot : plots) {
         const auto& growth = *plot.growth;
         double cover = 0;
-        auto population = life::GrowthReport{growth.viable,growth.shapes,{},growth.site};
-        for (auto& shape : population.shapes)
-            if (shape.form == life::Form::Tuft) {
-                cover += shape.fraction;
-                // Mature clump plus its spreading margin. The dimensions
-                // are ecological assumptions independent of mesh bounds.
-                shape.crownRadiusM = std::max(shape.crownRadiusM,1.1*shape.heightM);
-            }
+        const auto population = forPlacement(growth,cover);
         for (const auto& plant : life::place(population,plot.id,Grid::pitchM,6,128)) {
             const auto& shape = growth.shapes.at(plant.shape);
             const bool tuft = shape.form == life::Form::Tuft;

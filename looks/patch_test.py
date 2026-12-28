@@ -6,16 +6,18 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from region_facts_test import inspect
 
 system, looks, scenes = sys.argv[1:]
 forms = "planet bare ice air scatter-v1 scatter-sample\nsun toward"
 
 
-def generate(seed="17305", body="p2", *, options=(), edit=(), capabilities=forms, mode="dry", resources=scenes, undergrowth="1"):
+def generate(seed="17305", body="p2", *, options=(), edit=(), capabilities=forms, mode="dry", resources=scenes, undergrowth="1", worker=""):
     data = subprocess.check_output([system, seed, "--with", "climate", "--with", "biosphere", *edit])
     return json.loads(subprocess.check_output(
         [looks, body, "--scenes", resources, "--ray-forms", capabilities, *options],
-        env=dict(os.environ, SPLATIVERSE_UNDERGROWTH=undergrowth, SPLATIVERSE_SURFACE_PATCH="1", SPLATIVERSE_TERRAIN_PROBE=str(probe), MODE=mode),
+        env=dict(os.environ, SPLATIVERSE_UNDERGROWTH=undergrowth, SPLATIVERSE_SURFACE_PATCH="1", SPLATIVERSE_TERRAIN_PROBE=str(probe), MODE=mode,
+                 SPLATIVERSE_REGION_WORKER=worker),
         input=data, timeout=10))
 
 
@@ -92,6 +94,17 @@ print(json.dumps(data))
     for item in extra:
         assert all(new[item["id"]][k] == item[k] for k in ("latitudeDeg", "longitudeDeg", "turnDeg", "variant"))
     provider = layered.replace("scatter-layered", "scatter-layered scatter-prototypes")
+    stream = generate(capabilities=provider.replace("scatter-prototypes", "scatter-prototypes scatter-stream"), worker=looks)
+    plants = inspect(looks, folder, stream, 6371000, "land.population/1", ["heightM"])
+    links = set()
+    for label, owner, secondary, (height,) in plants.values():
+        assert label["lineageId"] and height > 0 and bool(secondary) == bool(owner)
+        assert label["stratum"] == ("ground" if label["form"] == "tuft" else "canopy")
+        if owner:
+            links.add("local" if owner in plants else "external")
+            if owner in plants:
+                assert plants[owner][:2] == (label, None)
+    assert links == {"local", "external"}
     shoot = dense["lifePopulation"]["firstShootId"]
     custom = generate(capabilities=provider, resources=folder, options=("--life-entity", shoot))
     member = custom["lifePopulation"]["entity"]

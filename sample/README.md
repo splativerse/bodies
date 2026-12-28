@@ -376,3 +376,64 @@ flowchart LR
 - `life.pool` uses the planet's generator key, local identifier and pool revision. `life.cover` gives separate ground and canopy fractions. These layers can overlap. Its members are ordered by projected fraction within their layer. `patchWidthM` describes filtering of the population field independently of environmental certainty.
 - On compatible dry land, a sterile world gives two zeros. Incomplete climate, absent terrain and inundated centres retain distinct statuses. Removing the profile omits the providers.
 - `life.growth` uses local gravity and gas density with declared hydraulic, wind and anchorage assumptions. Inspect the assumptions alongside the passing stages before interpreting a height. A failed load check limits the forms available to the [surveyed coast](../looks/README.md). Missing inputs leave the growth estimate unresolved.
+
+## Resolve a region of established plants
+
+The optional [region sampler](region_population.h) works on a graph built
+with `stars::withBiosphere()`. Supply the planet, stable reality and
+generation revision, simulation seconds and 64 measured cells. The sampler
+binds land providers for the request. Each dry cell follows the same soil,
+climate, community and growth rules as a seasonal site. A wet centre or
+a site with no liquid season cannot host the rooted terrestrial forms.
+Unresolved soil or growth evidence raises an error.
+
+- A level-zero region occupies 128 nominal metres on one tangent cube
+  face. Faces run +X, −X, +Y, −Y, +Z, −Z. Region x and z indices each
+  range from 0 to 65535. Rows run along +z, with +x increasing within
+  each row. Each cell covers 16 × 16 nominal metres. Supply its centre's
+  body-fixed unit direction, ground and sea level above the same radius
+  in metres, rise/run and wet area fraction.
+- The returned east and north offsets start at the northwest corner and
+  run along +x and −z respectively. East lies in [0, 128) and north in
+  (−128, 0]. Heights are physical metres. Spacing and footprint scale
+  with the supplied radius relative to 6,371 km. This approximation
+  omits the local distortion of the tangent projection.
+- Each primary root belongs to one cell. Its key includes the host seed
+  and ID, reality, generation revision, face, region and cell index.
+  Pass a generation revision stable across changes in camera, time and
+  unrelated catalogue entries. The epoch belongs to the graph sample.
+  Seasonal inputs currently describe a repeating year.
+- Tuft establishment samples fine material at each candidate. A shoot
+  crossing a cell boundary needs a viable growth stage for its lineage
+  at the destination and observes that cell's height limit. The
+  returned fine fractions average 16 samples per cell. Organic cover
+  integrates deposits from established tufts across cell edges before
+  estimating saturation. The worker has only centre measurements, so
+  individual contacts on a mixed shoreline need a final terrain check.
+- Supply the optional `halo` with 36 measured neighbours for edge
+  continuity. Use the same cell format in row order from −1 through 8
+  on both axes, skipping the inner 8 × 8. At a cube edge use the actual
+  adjacent face's sample. The diagonal beyond a cube vertex is ignored.
+  Without a border, interpolation holds the outermost centres and
+  spread stops at the region edge.
+- A receiving region uses the neighbouring cell's canonical ID and
+  rotates root offsets and dispersal into its own axes. The 4 m border
+  used for competition includes the 1.65 m spread and 1.5 m organic
+  deposit reach on an Earth-size chart. Only the destination emits the
+  shoot. Look up a parent outside this region in `externalParents` by
+  ID to get its owning face, x and z. Resolve those links before
+  constructing a standalone Life population that requires all parents.
+  Soil blends across faces. Stand variation uses the destination face.
+- The single ring bounds the calculation. Unusually small bodies can
+  have a cell narrower than the influence distance. Crowding chains
+  outside that ring, primary spacing across cell boundaries and spread
+  diagonally beyond a cube vertex are unresolved.
+- Set `woodyOnly` to request canopy entities alone. Ground candidates
+  still participate in primary placement competition. This mode skips
+  fine material, ground entities, spread and organic deposits. Ignore
+  the zero-initialized grids in this mode.
+
+Run `ctest --test-dir build -R 'region-(population|seams)' -V` with Life
+enabled. These tests check the two detail modes, earlier epochs,
+neighbouring regions and the parent links and spacing of shoots across
+both a flat seam and a rotated cube edge.

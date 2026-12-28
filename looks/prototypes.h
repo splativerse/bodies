@@ -7,6 +7,8 @@
 namespace looks {
 struct Model { QString name; int variant; double height, radius; };
 
+Model stock(life::Form form,double heightM,const std::string& lineage);
+
 // Serialize each distinct provider geometry once per scene.
 struct Prototypes {
     QJsonArray declarations;

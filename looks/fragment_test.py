@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from region_facts_test import inspect
 
 system, looks, scenes = sys.argv[1:]
 forms = ("planet fragment-v1 ground bare height-map radius air cover-zero thermal ice sea sea-full solid-facets\n"
@@ -20,10 +21,11 @@ def generate(seed, *changes):
     return subprocess.check_output([system, seed, "--with", "climate", *changes], input=kept, timeout=10)
 
 
-def scene(data, body, *args, site=operator, caps=forms):
+def scene(data, body, *args, site=operator, caps=forms, worker=""):
     return json.loads(subprocess.check_output(
         [looks, "--scenes", scenes, "--maps", cache, "--plate", "unused", "--ray-forms", caps, body, *args],
-        input=data, env=dict(os.environ, SPLATIVERSE_FRAGMENT_SITE=site, SPLATIVERSE_RESOURCES=""), timeout=10))
+        input=data, env=dict(os.environ, SPLATIVERSE_FRAGMENT_SITE=site, SPLATIVERSE_RESOURCES="",
+                             SPLATIVERSE_REGION_WORKER=worker), timeout=10))
 
 
 def tile(lat, lon):
@@ -106,6 +108,14 @@ with tempfile.TemporaryDirectory() as cache:
     assert ice["instances"] == legacy_ice["instances"]
     assert ice["fines"]["share"] != mineral["fines"]["share"]
     assert water["fragments"]["referenceRadiusM"] == 6371000 != water["fragments"]["physicalRadiusM"]
+    caps = forms.replace("fragment-v1", "scatter-v1 scatter-prototypes scatter-stream scatter-solid-stream")
+    for catalogue, host, material, radius in [(rock, "p5", "mineral", 2095517), (frozen, "p13", "water", 6371000)]:
+        streamed = scene(catalogue, host, caps=caps, worker=looks)
+        items = inspect(looks, cache, streamed, radius, "substrate.fragments/1/visible-2",
+                        ["majorM", "minorM", "thicknessM", "burialM"])
+        for label, parent, chip, (major, minor, thick, burial) in items.values():
+            assert parent is None and major >= minor >= thick > burial >= 0
+            assert label == dict(material=material, phase="solid", layer="chip" if chip else "block")
     # A 40 m survey on this moon used to exceed fragment-v1's 64 L0 tiles.
     small = generate("6")
     for mark in ("0,0", "0,45", "35.264389682754654,45"):  # cube face, seam, corner

@@ -3,6 +3,7 @@
 #include "looks.h"
 #include "debris.h"
 #include "fragments.h"
+#include "stream.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "patch.h"
 #include <QFileInfo>
@@ -166,6 +167,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
+    if (argc == 3 && app.arguments().at(1) == "--surface-worker")
+        return looks::surfaceWorker(app.arguments().at(2));
     QCommandLineParser options;
     options.setApplicationDescription("Reads the bodies of a system, one JSON object on a line, and prints for each body what Ray needs to show it.");
     options.addHelpOption();
@@ -195,6 +198,7 @@ int main(int argc, char** argv) {
         return fail("Use --preview-only ID with --quick and --epoch.");
     bool beltView = false;
     auto fragments = looks::Fragments::Unsupported;
+    bool stream = false, solidStream = false;
 #ifdef BODIES_HAS_PLACEMENT
     auto scatter = looks::Scatter::Unsupported;
     bool material = false;
@@ -207,6 +211,9 @@ int main(int argc, char** argv) {
             configure(module, options.value("ray-forms"), wish);
             beltView = looks::registerDebris(module);
             fragments = looks::registerFragments(module);
+            stream = module.supports("ray","planet",{"scatter-v1","scatter-prototypes","scatter-stream"})
+                && !qEnvironmentVariableIsEmpty("SPLATIVERSE_REGION_WORKER");
+            solidStream = stream && module.supports("ray","planet",{"scatter-solid-stream"});
 #ifdef BODIES_HAS_PLACEMENT
             material = module.supports("ray","planet",{"surface-mix"});
             if (module.supports("ray","planet",{"scatter-v1"}))
@@ -349,11 +356,21 @@ int main(int argc, char** argv) {
                 if (!made.directionalLights.isEmpty()) out["directionalLights"] = made.directionalLights;
                 if (!made.render.isEmpty()) out["render"] = made.render;
                 QJsonObject files;
-                looks::attachFragments(bodies,body,epoch.value_or(0),fragments,made,files,out);
+                if (stream) {
+                    try { looks::attachStream(bodies,body,epoch.value_or(0),solidStream,made,files,out); }
+                    catch (const std::exception& error) {
+                        // An unsupported substrate should leave ordinary terrain usable.
+                        out["surfaceStream"] = QJsonObject{{"status","unavailable"},
+                                                          {"reason",QString::fromUtf8(error.what())}};
+                        std::cerr << "Surface provider unavailable: " << error.what() << '\n';
+                    }
+                } else {
+                    looks::attachFragments(bodies,body,epoch.value_or(0),fragments,made,files,out);
 #ifdef BODIES_HAS_PLACEMENT
-                looks::attachPatch(bodies,body,epoch.value_or(0),scatter,material,made,files,out,options.value("life-entity"));
+                    looks::attachPatch(bodies,body,epoch.value_or(0),scatter,material,made,files,out,options.value("life-entity"));
 #endif
-                if (made.populationSeaPercent && !out.contains("scatter"))
+                }
+                if (made.populationSeaPercent && !out.contains("scatter") && !out.contains("surfaceStream"))
                     made.said << "Life is established. Vegetation uses Ray's legacy preview until local placement is available.";
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 if (!made.snow.isEmpty()) files[looks::snowFile] = made.snow;

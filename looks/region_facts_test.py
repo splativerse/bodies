@@ -1,0 +1,64 @@
+"""Check the optional inspection stream against the matching placement bytes."""
+import base64
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+
+
+def inspect(looks, folder, scene, radius, revision, measurements):
+    resource = Path(folder) / "surface.json"
+    resource.write_text(scene["files"]["surface.json"])
+    cells, halo = [], []
+    for z in range(-1, 9):
+        for x in range(-1, 9):
+            u = math.tan((54613-32768+(x+.5)/8)*math.pi/131072)
+            v = math.tan((z+.5)/8*math.pi/131072)
+            norm = math.hypot(u, v, 1)
+            survey = cells if 0 <= x < 8 and 0 <= z < 8 else halo
+            survey.append([u/norm, -v/norm, 1/norm, 5, 0, .1, 0])
+    request = dict(home=[4, 54613, 32768], radiusM=radius, cells=cells, halo=halo)
+    queries = [request, dict(request, facts=True)]
+    if measurements == ["heightM"]:
+        queries.append(dict(request, facts=True, cells=[p[:3]+[-1, 0, .1, 1] for p in cells]))
+    lines = "\n".join(map(json.dumps, queries))+"\n"
+    replies = subprocess.check_output([looks, "--surface-worker", resource], input=lines, text=True, timeout=10)
+    plain, detailed, *wet = map(json.loads, replies.splitlines())
+    assert len(wet) == len(queries)-2
+    if wet:
+        assert base64.b64decode(wet[0]["records"]) == bytes(4) and wet[0]["facts"]["rows"] == ""
+    assert "error" not in detailed, detailed
+    facts = detailed.pop("facts")
+    assert detailed == plain and "facts" not in plain
+    assert facts["version"] == 1 and facts["revision"] == revision and facts["measurements"] == measurements
+    records = base64.b64decode(plain["records"], validate=True)
+    rows = base64.b64decode(facts["rows"], validate=True)
+    count, = struct.unpack_from("<I", records)
+    assert 0 < count <= 32768
+    dims = struct.Struct("<"+"f"*len(measurements))
+    items = {}
+    ids = []
+    r, f = 4, 0
+    for _ in range(count):
+        size = records[r]
+        key = records[r+1:r+1+size].decode()
+        r += 1+size
+        model, secondary, x, z, scale, turn = struct.unpack_from("<BBffff", records, r)
+        assert model < len(plain["models"]) and 0 <= x < 128 and 0 <= z < 128
+        r += 18
+        label, parent = struct.unpack_from("<BH", rows, f)
+        f += 3
+        if parent == 65534:
+            size = rows[f]
+            assert 0 < size <= 128
+            owner = rows[f+1:f+1+size].decode()
+            f += 1+size
+        else:
+            owner = None if parent == 65535 else ids[parent]
+        assert key and key not in items
+        items[key] = (facts["labels"][label], owner, secondary, dims.unpack_from(rows, f))
+        ids.append(key)
+        f += dims.size
+    assert r == len(records) and f == len(rows)
+    return items

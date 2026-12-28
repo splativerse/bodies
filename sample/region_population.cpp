@@ -1,0 +1,258 @@
+#include "region_population.h"
+#include "ground_cover.h"
+#include "land_site.h"
+#include "../modules/surface/shoreline.h"
+#include "../system/stars.h"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+
+namespace land {
+namespace {
+constexpr int span = 8, pitch = 16, width = span*pitch, faceRegions = 65536;
+constexpr double degree = 180./std::numbers::pi;
+using Growth = std::shared_ptr<const life::GrowthReport>;
+
+constexpr int faceCells = span*faceRegions, side = span+2;
+bool inside(int col,int row) { return col>=0 && row>=0 && col<span && row<span; }
+
+// Exact quarter turns transport a local offset across folded chart axes.
+std::array<double,2> rotate(double x, double z, unsigned turns) {
+    switch (turns%4) {
+        case 1: return {-z,x};
+        case 2: return {-x,-z};
+        case 3: return {z,-x};
+        default: return {x,z};
+    }
+}
+} // namespace
+
+std::optional<CellAddress> cellAddress(int face, int x, int z) {
+    if (face<0 || face>=6 || x< -1 || z< -1 || x>faceCells || z>faceCells)
+        throw std::invalid_argument("Invalid cell in one-cell cube border");
+    const bool offX = x<0 || x==faceCells, offZ = z<0 || z==faceCells;
+    if (offX && offZ) return {}; // three faces meet. There is no diagonal cell.
+    if (!offX && !offZ) return CellAddress{face,x,z,0};
+    // Positive and negative basis directions in body axes (X=1,Y=2,Z=3).
+    struct Frame { int up, east, south; };
+    constexpr Frame frames[] = {{1,-3,-2},{-1,3,-2},{2,1,3},{-2,1,-3},{3,1,-2},{-3,-1,-2}};
+    const auto here = frames[face];
+    const int outward = offX ? (x<0 ? -here.east : here.east) : (z<0 ? -here.south : here.south);
+    const int neighbor = 2*(std::abs(outward)-1)+(outward<0);
+    const auto there = frames[neighbor];
+    const auto coordinate = [&](int axis) {
+        if (axis==here.up) return faceCells-1;
+        if (axis==-here.up) return 0;
+        if (axis==here.east) return x;
+        if (axis==-here.east) return faceCells-1-x;
+        return axis==here.south ? z : faceCells-1-z;
+    };
+    const int east = there.east==here.up ? -outward : there.east==-here.up ? outward : there.east;
+    const unsigned turns = east==here.east ? 0 : east==here.south ? 1 : east==-here.east ? 2 : 3;
+    return CellAddress{neighbor,coordinate(there.east),coordinate(there.south),turns};
+}
+
+namespace {
+struct RegionPlot {
+    int col, row;
+    std::optional<CellAddress> owner;
+    Growth growth;
+    double rooting = 0, tuftCover = 0;
+};
+
+struct Field {
+    std::array<RegionPlot,side*side> plots{};
+    double pitchM;
+    bool border;
+    std::array<std::string,6> faces;
+    std::array<std::uint64_t,6> soilSeeds;
+
+    RegionPlot& at(int x,int z) { return plots[(z+1)*side+x+1]; }
+
+    // Project the same point into this cell's own chart, including
+    // neighbouring cells whose axes run in a different direction.
+    std::array<double,2> position(const RegionPlot& p,double x,double z) const {
+        const auto& cell = *p.owner;
+        const auto [dx,dz] = rotate(x-(p.col+.5)*pitchM,z-(p.row+.5)*pitchM,4-cell.turns);
+        return {(cell.x+.5-faceCells/2)*pitchM+dx,(faceCells/2-cell.z-.5)*pitchM-dz};
+    }
+
+    double fine(double x, double z) {
+        const int pad = border ? 1 : 0;
+        auto axis = [pad](double a) { return std::clamp(a-.5,double(-pad),double(span-1+pad)); };
+        const double u = axis(x/pitchM), v = axis(z/pitchM);
+        const int i = std::min(int(std::floor(u)),span-2+pad), j = std::min(int(std::floor(v)),span-2+pad);
+        auto weight = [&](const RegionPlot& p) {
+            const auto [east,north] = position(p,x,z);
+            return soil::fineWeight(soilSeeds[p.owner->face],east,north);
+        };
+        // Blend each face's field over the same interval as soil
+        // support. Within a face only one evaluation is necessary.
+        const auto &a = at(i,j), &b = at(i+1,j), &c = at(i,j+1), &d = at(i+1,j+1);
+        const bool same = a.owner && b.owner && c.owner && d.owner &&
+            a.owner->face==b.owner->face && a.owner->face==c.owner->face && a.owner->face==d.owner->face;
+        auto share = [&](const RegionPlot& p) { return same ? p.rooting : p.owner ? p.rooting*weight(p) : 0.; };
+        const double blend = std::lerp(std::lerp(share(a),share(b),u-i),std::lerp(share(c),share(d),u-i),v-j);
+        return same ? blend*weight(a) : blend;
+    }
+};
+
+// Use a query-local observation so equal directions or repeated surveys
+// cannot pick up the previous cell's height, water fraction or slope.
+void survey(graph::Graph& world, graph::Entry& host, const Region& region,
+            const std::string& reality, const std::string& revision, double seconds, Field& field) {
+    auto module = world.module;
+    graph::Providers land;
+    registerProviders(module,land);
+    unsigned edge = 0;
+    for (int row=-1; row<=span; ++row) for (int col=-1; col<=span; ++col) {
+        const bool local = inside(col,row);
+        if (!local && !field.border) continue;
+        const auto& c = local ? region.cells[row*span+col] : region.halo->at(edge++);
+        auto& plot = field.at(col,row);
+        plot.col = col;
+        plot.row = row;
+        plot.owner = cellAddress(region.face,region.x*span+col,region.z*span+row);
+        if (!plot.owner) continue;
+        const auto [x,y,z] = c.up;
+        if (!(std::abs(std::hypot(x,y,z)-1.) < 1e-5) || !std::isfinite(c.groundM) ||
+            !std::isfinite(c.seaLevelM) || !(region.radiusM+c.groundM > 0) ||
+            !(c.grade >= 0 && std::isfinite(c.grade)) || !(c.wetShare >= 0 && c.wetShare <= 1))
+            throw std::invalid_argument("Invalid terrain measurement in cell " + std::to_string(row*span+col));
+        if (c.groundM <= c.seaLevelM || c.wetShare == 1.) continue;
+        graph::Observation wet(c.wetShare);
+        wet.resolutionM = field.pitchM;
+        wet.value.whole = std::make_shared<const surface::Footprint>(surface::Footprint{
+            degree*std::atan2(y,std::hypot(x,z)),degree*std::atan2(x,z),region.radiusM,
+            c.groundM,c.seaLevelM,c.grade,false});
+        auto rules = land;
+        rules.add({"ray.terrain.wet-share","1",stars::Planet,
+            [wet](auto&,auto&){ return wet; },true,true,"1","Measured regional wet fraction"});
+        const auto r = region.radiusM+c.groundM;
+        graph::Sample query(world,rules,{host.id,{r*x,r*y,r*z},seconds,.5*field.pitchM,field.pitchM,reality,revision});
+        const auto& soil = query.inspect(host.id,"bodies.soil-rooting");
+        if (!soil.value.is()) throw std::runtime_error("Unresolved regional soil: "+soil.value.none);
+        plot.rooting = soil.value.number;
+        const auto& growth = query.inspect(host.id,"life.growth");
+        if (growth.status == graph::Status::Inapplicable) continue; // no liquid season
+        if (!growth.value.whole) throw std::runtime_error("Unresolved regional growth: "+growth.value.none);
+        plot.growth = std::static_pointer_cast<const life::GrowthReport>(growth.value.whole);
+    }
+}
+
+// Integrate each tuft's Gaussian deposit over the cells it overlaps.
+// Do this before reducing the layer to a saturated area fraction.
+void deposit(std::array<double,64>& layer, double x, double z, double height, double pitchM) {
+    const double sigma = matRadiusM(height);
+    const double h = sigma/pitchM, reach = 2.5*h;
+    const auto cdf = [h](double t) { return .5*std::erf(t/(std::numbers::sqrt2*h)); };
+    const int firstX = std::max(0,int(x-reach)), lastX = std::min(span-1,int(x+reach));
+    const int firstZ = std::max(0,int(z-reach)), lastZ = std::min(span-1,int(z+reach));
+    const double area = 2*std::numbers::pi*h*h;
+    for (int j=firstZ; j<=lastZ; ++j) {
+        const double row = area*(cdf(j+1-z)-cdf(j-z));
+        for (int i=firstX; i<=lastX; ++i) layer[j*span+i] += row*(cdf(i+1-x)-cdf(i-x));
+    }
+}
+} // namespace
+
+RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Region& region,
+                               const std::string& reality, const std::string& revision, double seconds,
+                               bool woodyOnly) {
+    if (host.kind != stars::Planet || world.find(host.id) != &host || !world.there(host) ||
+        reality.empty() || revision.empty() || !std::isfinite(seconds))
+        throw std::invalid_argument("Expected a present planet, reality, generation revision and finite epoch");
+    const double scale = region.radiusM/surface::terrainRadiusM;
+    if (region.face < 0 || region.face >= 6 || region.x < 0 || region.z < 0 ||
+        region.x >= faceRegions || region.z >= faceRegions || !(scale > 0 && scale*width*faceRegions/2 <= 1e9))
+        throw std::invalid_argument("Invalid level-zero region or unsupported body radius");
+
+    const auto key = graph::keyed(graph::keyed(graph::keyed(host.seed,reality),revision),host.id);
+    Field field;
+    field.pitchM = pitch*scale;
+    field.border = region.halo.has_value() && !woodyOnly;
+    for (int face=0; face<6; ++face) {
+        field.faces[face] = "land/1/"+std::to_string(key)+"/"+std::to_string(face);
+        field.soilSeeds[face] = graph::keyed(key,field.faces[face]);
+    }
+    survey(world,host,region,reality,revision,seconds,field);
+
+    RegionPopulation out;
+    std::vector<life::Stem> stems;
+    struct Source { const life::GrowthShape& shape; const RegionPlot& plot; };
+    std::vector<Source> sources;
+    const double half = .5*width*scale;
+    for (auto& plot : field.plots) {
+        if (!plot.owner) continue;
+        const int col = plot.col, row = plot.row;
+        const bool local = inside(col,row);
+        if (local && !woodyOnly && plot.rooting>0) {
+            // Stratified area estimate. Establishment samples the same field
+            // at the actual candidate, independent of this reduction.
+            for (int b=0; b<4; ++b) for (int a=0; a<4; ++a)
+                out.fines[row*span+col] += field.fine((col+(a+.5)/4)*field.pitchM,(row+(b+.5)/4)*field.pitchM)/16;
+        }
+        if (!plot.growth) continue;
+        const auto& cell = *plot.owner;
+        const auto id = field.faces[cell.face]+"/"+std::to_string(cell.x/span)+"/"+
+            std::to_string(cell.z/span)+"/"+std::to_string(cell.z%span*span+cell.x%span);
+        const auto& growth = *plot.growth;
+        const auto population = forPlacement(growth,plot.tuftCover);
+        // Life preserves ground competition in the placement order even
+        // when the caller only wants the canopy.
+        for (const auto& p : life::place(population,id,field.pitchM,6,woodyOnly ? 0 : 128)) {
+            const auto& shape = growth.shapes[p.shape];
+            const auto [dx,dz] = rotate(p.eastM,p.northM,cell.turns);
+            const double x = (col+.5)*field.pitchM+dx, z = (row+.5)*field.pitchM+dz;
+            // At most 1.65 m of spread, 1.5 m of organic deposition and
+            // extra room for the 18 cm crowding test. Never emit a ghost.
+            if (!local && std::max(std::abs(x-half),std::abs(z-half))>half+4.) continue;
+            const bool tuft = shape.form == life::Form::Tuft;
+            if (tuft && !life::establishTuft(field.fine(x,z),p.id)) continue;
+            const double height = stageHeight(growth,shape,p.id);
+            if (tuft) deposit(out.mat,x/field.pitchM,z/field.pitchM,height,field.pitchM);
+            if (!woodyOnly) {
+                stems.push_back({p.id,x-half,z-half,tuft ? height : 0.,tuft ? shape.fraction : 0.,cell.turns});
+                sources.push_back({shape,plot});
+            }
+            if (local) out.entities.push_back({p.id,shape.lineageId,{},shape.form,shape.stratum,
+                                              x/scale,-z/scale,p.turnDeg,height,tuft});
+        }
+    }
+    if (woodyOnly) return out;
+    const double pad = field.border ? field.pitchM : 0.;
+    for (auto shoot : life::spread(stems,2*(half+pad),8*stems.size())) {
+        const double x = shoot.eastM+half, z = shoot.northM+half;
+        const int col = int(std::floor(x/field.pitchM)), row = int(std::floor(z/field.pitchM));
+        if (col < -1 || col>span || row < -1 || row>span) continue;
+        auto& plot = field.at(col,row);
+        if (!plot.growth || !life::establishTuft(field.fine(x,z),shoot.id)) continue;
+        const auto& source = sources[shoot.parent];
+        const auto& owner = *source.plot.owner;
+        const auto& cell = *plot.owner;
+        // The parent supplies identity. The destination cell supplies
+        // the growth ceiling and cover, even across a region boundary.
+        const auto& shapes = plot.growth->shapes;
+        const auto target = std::find_if(shapes.begin(),shapes.end(),[&](const auto& shape) {
+            return shape.lineageId == source.shape.lineageId;
+        });
+        if (target == shapes.end()) continue;
+        shoot.heightM = std::min(shoot.heightM,target->heightM);
+        const auto [east,north] = field.position(plot,x,z);
+        shoot.eastM = east;
+        shoot.northM = north;
+        const auto stand = life::stand(shoot,field.faces[cell.face],target->heightM,std::min(1.,plot.tuftCover));
+        deposit(out.mat,x/field.pitchM,z/field.pitchM,stand.heightM,field.pitchM);
+        if (!inside(col,row)) continue;
+        const auto& parentId = stems[shoot.parent].id;
+        if (!inside(source.plot.col,source.plot.row))
+            out.externalParents[parentId] = {owner.face,owner.x/span,owner.z/span};
+        out.entities.push_back({shoot.id,target->lineageId,parentId,target->form,target->stratum,
+                                x/scale,-z/scale,shoot.turnDeg,stand.heightM,stand.dense});
+    }
+    for (int i=0; i<64; ++i)
+        out.mat[i] = (1.-std::exp(-1.4*out.mat[i]))*std::min(1.,out.fines[i]*255./104.);
+    return out;
+}
+} // namespace land

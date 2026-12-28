@@ -7,6 +7,10 @@
 
 namespace soil {
 
+// Multiplier in [0,1] for the locally rootable fraction. Use one seed
+// and continuous metre coordinates across neighbouring surveys.
+double fineWeight(std::uint64_t seed, double eastM, double northM);
+
 // Revision 1. One fixed coastal survey on the host. Coordinates are
 // local tangent metres, with north increasing from the first row.
 class FinePatch {

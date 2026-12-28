@@ -205,118 +205,68 @@ If the renderer cannot exclude vegetation, the adapter refuses the view.
 A space view with ground disabled is still available on capable renderers.
 Catalogues without either property retain their original preview.
 
-**Surveyed coast** is an opt-in landscape for the enabled Life build. Set
-`SPLATIVERSE_SURFACE_PATCH=1` with the biosphere profile, a terrain probe
-supporting `--footprints` and a renderer advertising `scatter-v1` or `surface-mix`. On
-established plate coasts the adapter batches 121 disk surveys, each 8 m
-in radius with a 2 m filter. It resolves the [sampled growth forms](../sample/README.md)
-before placing up to six woody and 128 ground proxies per 16 m cell.
-The larger ground budget requires `scatter-sample`. The adapter then
-normally requests `smallPolicy` set to `sample`. Older renderers receive at most
-13 ground proxies per cell. The same roots retain their IDs and poses.
-The site report retains the ecological estimate.
+**Continuous placement** starts when the launcher supplies a region worker
+and the renderer advertises `scatter-stream`. For an established community
+run `./splat 17305 --with biosphere --no-session` and enter `go p2 coast`.
+The location selects the observer. Other sites on this terrain use the
+same population rules. A sterile or unresolved site supplies no plants.
 
-[Coast population revision 2](../sample/ground_cover.cpp) uses
-[the soil survey](../modules/soil/README.md) to screen primary tufts
-and spreading shoots independently. The population uses the mature
-clump radius or 1.1 times its height, whichever is larger, for ground
-spacing. It uses growth dimensions for woody plants. The scene adapter
-selects meshes after the population has been resolved.
+For dry relief and frozen seas the additional capability is
+`scatter-solid-stream`. Try `go p5 -7.3377269 -28.3366886` in system 190 or
+`go p13 0 0` in system 10. The [substrate sampler](../modules/substrate/README.md)
+supplies blocks, chips and area coverage for smaller particles. Each cell
+has a budget of six blocks and eighteen chips. Twenty-four reusable shapes
+approximate the sampled aspect ratio and thickness while preserving nominal
+plan area. The illustrative grain diameter is 1.5 mm. Area estimates do
+not locate individual grains. Unsupported materials retain bare terrain
+and a reason in the scene receipt. Life is optional.
 
-A client with `surface-mix` gets `coast.mix.json` independently of
-`scatter-v1`. It stores the fine soil fraction and an estimate of organic
-mat around established tufts and shoots. The material grid stays identical
-when the client changes its plant budget. Compare `surfaceMix.id` across
-policies. An older client gets a diagnostic and the distant palette.
-A missing soil observation leaves the survey unavailable.
-
-If Ray also offers `scatter-layered` and supplies `planet/layered.inc`,
-the adapter requests `layered`. Life spreads grass from the selected tufts
-over the whole square in one pass. The adapter assigns an open `sward`
-mesh matching each parent's color variant. All original proxies keep their
-poses. Additional roots count towards the 32,768-instance file budget.
-Set `SPLATIVERSE_UNDERGROWTH=0` to compare against the original tufts.
-Compare `secondarySupplied` with Ray's `secondaryAccepted` after terrain
-and tile limits. Both are included in the overall counts.
-
-With `scatter-meadow` and `planet/meadow.inc`, the adapter uses Life's
-stand pattern. It chooses between open and dense groups and switches to
-taller meshes above 0.46 m. The taller palette avoids dropping shoots
-that exceed twice the short mesh height. `denseGroups` and `tallGroups`
-can overlap. These counts and `meanShootHeightM` describe the supplied
-secondary groups before support and tile limits. Set
-`SPLATIVERSE_UNDERGROWTH=open` to compare the previous spread.
-
-With `scatter-prototypes` the adapter requests a prototype for each
-established entity and writes reusable OBJ and MTL files alongside
-the scatter resource. The current provider supplies tufts with bent
-blades and seed heads. Woody forms use the stock models. The scatter
-ID includes the generated files. A change in shape can change this
-digest while the root IDs and soil grid stay fixed.
-
-`lifePopulation` summarizes the full patch before display limits.
-Use the same query with `--life-entity ID` to retrieve a single member.
-Start with `firstShootId`, then inspect the returned `entity.parentId`.
-An absent ID gives `missingId`. See [the population tests](patch_test.py)
-for an example of looking up a parent under a different drawing budget.
-The temporary graph provider is scoped to this resolved patch. Routine
-single-point queries do not build the population.
-
-The `scatter` receipt gives the resource ID, cells, lineages and proposed
-count. Compare `cover` with `centreCounts` and `centreCrownAreaM2` in
-ground and canopy order. The latter sums disks at the supplied model
-scale for roots in the centre cell. Overlap, cell edges, gaps between
-blades and rejected roots prevent interpreting this sum as actual cover.
-Ray reports accepted roots after water and clearing tests, then
-submitted instances for the current terrain tiles. The 176 m square is
-the entire planted region in this mode. An unsupported renderer or failed
-batch leaves a labelled preview. The ordinary launch keeps its original
-vegetation.
-
-**Surface fragments** use the [solid substrate sampler](../modules/substrate/README.md)
-and work with Life disabled. A renderer advertising `planet fragment-v1`
-can load `site.fragments.json` on a bare dry height map at physical radius
-or a continuous frozen sea. Set `SPLATIVERSE_FRAGMENT_SITE` to the fixed
-survey centre in degrees of latitude and longitude. The same coordinates
-apply to every eligible body in that session. For example, start the
-application from its own checkout.
-
-| Launch | Visit |
-| --- | --- |
-| `SPLATIVERSE_FRAGMENT_SITE=-7.3377269,-28.3366886 ./splat 190` | `go p5 -7.3377269 -28.3366886` |
-| `SPLATIVERSE_FRAGMENT_SITE=0,0 ./splat 10` | `go p13 0 0` |
-
-The full 40 m patch uses 25 cells of 8 m. On smaller bodies the patch
-shrinks to nine cells or one, reducing the final cell width down to 3 m
-if needed. This keeps even a cube corner within the 64-tile limit of
-`fragment-v1`. The survey radius is half the cell width, with a 1 m filter.
-Each cell emits at most six blocks and eighteen chips. The illustrated
-block footprints vary uniformly in area by ±70% around that of a 1.2 m
-disk, giving equivalent diameters of about 0.66 to 1.56 m. Chips use a
-12 cm disk. A fixed 1 m circle around the centre stays clear. The
-`fragments` receipt reports width, counts, both radii and mean
-area shares left after placing the explicit instances. Ray receives
-linear reflectance from `ground-color` on dry ground. The frozen case
-shares the assumed surface ice reflectance and displays local metre
-offsets on the Earth-size substitute. The physical survey uses the body
-radius. A failed survey leaves the entire patch out and reports the reason.
-Quick queries skip the patch. The ordinary terrain address stays unchanged.
-
-When the renderer also advertises `planet fragment-fines`, the file
-and receipt include a `fines` object. Its `latitudeDeg`, `longitudeDeg`
-and `widthM` describe the same tangent square as the fragment patch.
-`diameterM` comes from the substrate scenario, currently an illustrative
-1.5 mm. `share` is the mean residual grain area fraction across equal
-cells, already included in `residualCover[4]`. The estimate describes the
-whole patch. It gives neither cell-by-cell variation nor the positions
-of individual grains. Including it changes the resource ID while keeping
-the same blocks and chips. Older consumers get the original file and ID.
+The [worker protocol](#inspecting-a-streamed-surface) carries a host
+catalogue, terrain revision or species pool, simulation epoch and reusable
+models. Each request uses the same spatial cells whichever direction the
+observer approaches from. The [surface sampler](../sample/README.md) owns
+ground influence and cross-boundary placement. Static resources remain
+readable for historical scenes and compatibility tests.
 
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.
 
 Bare ground uses `ground-color` when available, otherwise the color of the distant body. Partial seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
+
+### Inspecting a streamed surface
+
+For a scene with a `surfaceStream` receipt, pass its `surface.json` to
+`looks --surface-worker surface.json`. The worker accepts one JSON
+request per line. A request identifies a cube region in `home` as
+`[face,x,z]` and supplies the displayed `radiusM` and 64 `cells`.
+Each cell holds a unit direction in three components, ground and sea
+heights in metres, grade and wet fraction. See the [region
+sampler](../sample/README.md) for neighboring measurements.
+
+Add `"facts":true` to inspect accepted placements. The reply gains a
+`facts` object while the original records and material grid stay identical.
+The consumer joins by **input record index** before dropping unsupported
+placements. It can report the nearest accepted item in this region with
+its stable ID, local coordinates and provider measurements. Position
+comes from the placement record. Dimensions describe the sampled item
+before mesh approximation or display limits.
+
+| Provider revision | Shared labels | Measurements in row order |
+| --- | --- | --- |
+| `land.population/1` | `lineageId`, `form`, `stratum` | `heightM` |
+| `substrate.fragments/1/visible-2` | `material`, `phase`, `layer` | `majorM`, `minorM`, `thicknessM`, `burialM` |
+
+In version 1, `facts.revision` identifies the provider rules.
+`facts.rows` contains base64 little-endian data with one row per
+placement, up to 32,768, without a second count. Each row starts with
+a byte indexing `facts.labels` and an unsigned 16-bit parent index
+into the placement records. A value of 65535 means no parent. A value
+of 65534 introduces a parent from a neighboring region, encoded as a
+one-byte length followed by 1–128 ID bytes. The row ends with one
+32-bit float per key in `facts.measurements`, up to four.
+A chip can be secondary without a parent. The [worker
+test](region_facts_test.py) decodes both streams together.
 
 ### Thermal emission
 

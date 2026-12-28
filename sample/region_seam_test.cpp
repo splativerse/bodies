@@ -1,0 +1,131 @@
+#include "region_population.h"
+#include "../system/biosphere.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <numbers>
+#include <stdexcept>
+#include <unordered_map>
+
+#define CHECK(cond) do { if (!(cond)) throw std::runtime_error(#cond); } while (false)
+
+namespace {
+constexpr int n = 65536*8;
+using Home = std::array<int,3>;
+void addresses() {
+    for (int face=0; face<6; ++face) {
+        CHECK(!land::cellAddress(face,-1,-1) && !land::cellAddress(face,n,n));
+        for (int edge=0; edge<4; ++edge) for (int u : {1,1723,n-2}) {
+            const int beyond = edge%2 ? n : -1;
+            const int x = edge<2 ? beyond : u, z = edge<2 ? u : beyond;
+            const auto to = land::cellAddress(face,x,z).value();
+            const auto across = [](int a) { return a==0 ? -1 : a==n-1 ? n : a; };
+            const auto back = land::cellAddress(to.face,across(to.x),across(to.z)).value();
+            CHECK(to.face!=face && back.face==face && (to.turns+back.turns)%4==0);
+            CHECK(back.x==std::clamp(x,0,n-1) && back.z==std::clamp(z,0,n-1));
+        }
+    }
+}
+
+// Two neighbouring regions of dry land, wet outside. Directions are
+// computed in the owner chart, independent of which region requested them.
+land::Region survey(Home home, Home peer) {
+    land::Region out{home[0],home[1],home[2],6371000.,{}};
+    auto& ring = out.halo.emplace();
+    int edge = 0;
+    for (int z=-1; z<=8; ++z) for (int x=-1; x<=8; ++x) {
+        const auto p = land::cellAddress(home[0],home[1]*8+x,home[2]*8+z).value();
+        const auto slope = [](int a){ return std::tan(((a+.5)/n-.5)*std::numbers::pi/2); };
+        const double u = slope(p.x), v = slope(p.z), r = std::hypot(u,v,1.);
+        const std::array<double,3> direction = p.face==0 ? std::array{1./r,-v/r,-u/r} :
+            p.face==2 ? std::array{u/r,1./r,v/r} : std::array{u/r,-v/r,1./r};
+        const Home address{p.face,p.x/8,p.z/8};
+        const bool water = address!=home && address!=peer;
+        auto& cell = x>=0 && x<8 && z>=0 && z<8 ? out.cells[z*8+x] : ring.at(edge++);
+        cell = {direction,water ? -1.:5.,0.,.1,water ? 1.:0.};
+    }
+    CHECK(edge==36);
+    return out;
+}
+
+void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated) {
+    const auto first = survey(a,b), next = survey(b,a);
+    const auto run = [&](const land::Region& r, double seconds=0.) {
+        return land::resolveRegion(world,host,r,"17305","1",seconds);
+    };
+    const auto left = run(first);
+    const auto start = std::chrono::steady_clock::now();
+    const auto right = run(next);
+    const auto replay = run(first,-600);
+    const auto elapsed = std::chrono::steady_clock::now()-start;
+    CHECK(left.mat==replay.mat && left.fines==replay.fines && left.externalParents==replay.externalParents);
+    CHECK(left.entities.size()==replay.entities.size());
+    CHECK(left.entities.size()<=32768 && right.entities.size()<=32768);
+    for (size_t i=0; i<left.entities.size(); ++i) {
+        const auto &p=left.entities[i], &q=replay.entities[i];
+        CHECK(p.id==q.id && p.parentId==q.parentId && p.eastM==q.eastM && p.northM==q.northM && p.heightM==q.heightM);
+    }
+
+    // Unfold both owners onto a single chart. Every cross-border shoot
+    // must name exactly one established parent within its dispersal reach.
+    using XY = std::array<double,2>;
+    std::unordered_map<std::string,XY> points;
+    auto add = [&](const life::Entity& e, bool neighbor) {
+        const double x=e.eastM, z=-e.northM;
+        CHECK(x>=0 && x<128 && z>=0 && z<128);
+        CHECK(points.emplace(e.id,!neighbor ? XY{x,z} : rotated ? XY{128-z,x-128} : XY{128+x,z}).second);
+    };
+    for (const auto& e : left.entities) add(e,false);
+    for (const auto& e : right.entities) add(e,true);
+    auto dist = [&](XY pos) { return rotated ? pos[1] : pos[0]-128; };
+    for (const auto& p : left.entities) {
+        const auto& x = points.at(p.id);
+        if (std::abs(dist(x))>.18) continue;
+        for (const auto& q : right.entities) {
+            const auto& y = points.at(q.id);
+            if (p.parentId.empty() && q.parentId.empty()) continue;
+            CHECK(std::hypot(x[0]-y[0],x[1]-y[1])>=.18);
+        }
+    }
+    auto verify = [&](const land::RegionPopulation& tile, Home peer) {
+        size_t borrowed = 0;
+        for (const auto& e : tile.entities) if (!e.parentId.empty()) {
+            const auto& p = points.at(e.parentId);
+            const auto& q = points.at(e.id);
+            CHECK(std::hypot(p[0]-q[0],p[1]-q[1])<=1.65);
+            if (auto found = tile.externalParents.find(e.parentId); found!=tile.externalParents.end()) {
+                CHECK(found->second==peer);
+                ++borrowed;
+            }
+        }
+        return borrowed;
+    };
+    const auto crossings = verify(left,b)+verify(right,a);
+    std::cout << (rotated ? "rotated" : "same-face") << " seam, " << points.size() << " unique entities, "
+              << crossings << " shoots across boundary, mean " << std::chrono::duration<double,std::milli>(elapsed).count()/2
+              << " ms per region\n";
+    CHECK(crossings>0);
+    const auto coarse = land::resolveRegion(world,host,first,"17305","1",0.,true);
+    std::size_t canopy = 0;
+    for (const auto& e : left.entities) if (e.stratum==life::Stratum::Canopy)
+        CHECK(coarse.entities.at(canopy++).id==e.id);
+    CHECK(canopy==coarse.entities.size());
+    const auto wetEdge = run(survey(a,a));
+    CHECK(wetEdge.externalParents.empty() && wetEdge.fines!=left.fines && wetEdge.mat!=left.mat);
+}
+} // namespace
+
+int main() try {
+    addresses();
+    graph::Graph world(stars::withBiosphere(),17305);
+    world.parts.insert("climate");
+    world.parts.insert("biosphere");
+    auto& host = *world.find("p2");
+    seam(world,host,{4,54613,32768},{4,54614,32768},false);
+    seam(world,host,{0,32768,0},{2,65535,32767},true);
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}
