@@ -1,5 +1,6 @@
 """An optional static terrain probe supplements the sample without rewriting it."""
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -141,7 +142,54 @@ print(json.dumps(result))
         assert local["resolutionM"] is None and local["uncertainty"] is None
         return local["status"]
 
-    assert unavailable(query(probe, offset=1)) == "inapplicable"
+    def at(origin, xyz, *scenes, radius=0, seconds=43):
+        catalog = kept + b"".join(b"\n" + json.dumps(scene).encode() for scene in scenes)
+        options = ["--resolution=3.25"] if radius else []
+        return read([sample, origin, *map(str, xyz), str(seconds), str(radius), *options, "p12", "p4"],
+                    catalog, probe)
+
+    # Compare one point at a nonzero epoch in three frames. Ask the graph for
+    # the body's Cartesian coordinates of a nested scene, independently of the probe.
+    displacement = (7800, 90, -3600)
+    cabin = dict(id="cabin", kind="scene", parent="site", asset="survey/reference",
+                 x=displacement[0], y=displacement[1], z=displacement[2])
+    catalog = kept + b"\n" + json.dumps(frame).encode() + b"\n" + json.dumps(cabin).encode()
+    locate = read([sample, "p12", "0", "0", "0", "43", "0", "cabin"], catalog)
+    xyz = locate["targets"][0]["bodies.offset"]["value"]
+    moved = at("site", displacement, frame)
+    assert moved["anchor"] == original["anchor"]
+    assert moved["shoreline"]["latitudeDeg"] > frame["latitude"]
+    assert moved["shoreline"]["longitudeDeg"] > frame["longitude"]
+    assert "Radial surface" in moved["targets"][0][key]["validity"]
+    for equivalent in (at("p12", xyz), at("cabin", (0,0,0), frame, cabin)):
+        assert equivalent["targets"][1][key]["status"] == "inapplicable"
+        assert equivalent["shoreline"]["seconds"] == moved["shoreline"]["seconds"] == 43
+        for field in ("latitudeDeg", "longitudeDeg"):
+            assert abs(equivalent["shoreline"][field] - moved["shoreline"][field]) < 1e-12
+
+    # Translate on the physical graph sphere, then measure the footprint on
+    # the proxy sphere. The two radii differ by over 200 km on this body.
+    equator = dict(frame, latitude=0, longitude=0, height=125)
+    origin = at("site", (0,0,0), equator)
+    distance = origin["targets"][0]["bodies.distance"]["value"]
+    assert abs(distance - origin["shoreline"]["referenceRadiusM"]) > 200000
+    east = at("site", (12500,200,0), equator, radius=100)
+    body = at("p12", (12500,0,distance+200), radius=100)
+    for projected in (east, body):
+        assert projected["targets"][0][area]["value"] == .6
+        assert projected["shoreline"]["cellM"] == 3.25
+        assert abs(projected["shoreline"]["longitudeDeg"] - math.degrees(math.atan2(12500,distance+200))) < 1e-12
+
+    for latitude, longitude in ((90, 143.12345678901234), (-90, -180), (0, 180)):
+        pole = dict(frame, latitude=latitude, longitude=longitude)
+        for up in (0, 100):
+            point = at("site", (0,up,0), pole)["shoreline"]
+            assert point["latitudeDeg"] == latitude and point["longitudeDeg"] == longitude
+    assert at("p12", (0,7e6,0))["shoreline"]["longitudeDeg"] == 0
+    assert unavailable(at("p12", (0,0,0))) == "unsupported"
+    assert unavailable(at("site", (0,-distance,0), equator, radius=100), area) == "unsupported"
+    assert unavailable(at("p12", (0,1e-7,0))) == "unsupported"
+    assert unavailable(at("p4", (0,0,1))) == "inapplicable"
     assert unavailable(query(probe, resolution=.001)) == "unsupported"
     assert unavailable(query(probe, radius=11000000), area) == "unsupported"
     assert unavailable(query(probe, "old", radius=100), area) == "unsupported"

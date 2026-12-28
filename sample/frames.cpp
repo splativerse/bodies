@@ -158,6 +158,31 @@ void validate(Graph& g, const std::string& id) {
     }
 }
 
+graph::Observation radialSite(Sample& s, Entry& body) {
+    using graph::Observation, graph::Status;
+    // Attached frames share their host's motion at every epoch. Compose only
+    // their local transforms, never subtract positions measured from the star.
+    auto point = s.point.metres;
+    Entry* meridian = nullptr;
+    for (auto* e = &s.frame; e != &body; e = e->parent) {
+        if (!e || e->kind != Scene)
+            return Observation::absent(Status::Inapplicable, "requires this body or an attached scene as the frame");
+        const auto a = anchor(s.graph, *e);
+        if (e->stated.count("latitude") && point[0] == 0 && point[2] == 0 &&
+            point[1] > -dot(a.offset, a.axes.y)) meridian = e;
+        point = a.offset + a.axes.out(point);
+    }
+    const auto [x,y,z] = point;
+    const auto horizontal = std::hypot(x,z), distance = std::hypot(horizontal,y);
+    if (!std::isfinite(distance) || distance <= 1e-6)
+        return Observation::absent(Status::Unsupported, "no stable radial direction at this distance from the centre");
+    // A geographic anchor specifies an exact meridian even at the poles.
+    // Preserve it and the authored decimals for moves along the same ray.
+    if (meridian)
+        return std::vector<double>{number(s.graph,*meridian,"latitude"), number(s.graph,*meridian,"longitude")};
+    return std::vector<double>{std::atan2(y,horizontal) / degree, horizontal ? std::atan2(x,z) / degree : 0.};
+}
+
 void registerProviders(graph::Providers& p) {
     p.add({"bodies.offset", "m", bodies | Scene, offset, false, false, "1", "Frame transform at the requested epoch"});
     p.add({"bodies.distance", "m", bodies | Scene, [](Sample& s, Entry& e) {

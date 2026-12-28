@@ -120,18 +120,17 @@ Observation measure(const QString& probe, const PlateSea& plates, double latitud
     if (radius) evidence["points"] = points;
     Observation out(double(wet) / rows.size());
     out.resolutionM = cell;
-    out.validity = "Static Ray plate terrain only. Excludes lakes, clearing overrides and local phase.";
+    out.validity = "Radial surface projection on static Ray plate terrain only. Excludes local altitude, lakes, clearing overrides and phase.";
     out.value.note = radius ? "Fraction of five observations at or below sea level. Areal coverage remains unknown."
                             : "Static Ray terrain proxy.";
     return out;
 }
 
-Observation survey(graph::Sample& sample, graph::Entry& target, const QString& probe, QJsonObject& evidence) {
-    auto& frame = sample.frame;
+Observation survey(graph::Sample& sample, graph::Entry& target, Project project,
+                   const QString& probe, QJsonObject& evidence) {
+    const auto site = project(sample, target);
+    if (!site.value.is()) return site;
     const double radius = sample.point.radius, cell = sample.point.resolutionM.value_or(defaultCellM);
-    if (frame.parent != &target || !frame.stated.count("latitude") || !frame.stated.count("longitude") ||
-        sample.point.metres != std::array<double,3>{})
-        return Observation::absent(Status::Inapplicable, "requires a geographic anchor on this body with zero displacement");
     if (radius > terrainRadiusM * places::pi / 2)
         return Observation::absent(Status::Unsupported, "footprint extends beyond the local hemisphere");
     if (cell < .01 || cell > 100000)
@@ -147,8 +146,7 @@ Observation survey(graph::Sample& sample, graph::Entry& target, const QString& p
     if (phase.text != "liquid" && phase.text != "solid")
         return Observation::absent(phase.is() ? Status::Unsupported : Status::Unknown,
                                    "no compatible sea phase for the terrain projection");
-    auto out = measure(probe, plateSea(fraction.number), g.get(frame,"latitude").number,
-                       g.get(frame,"longitude").number, radius, cell, evidence);
+    auto out = measure(probe, plateSea(fraction.number), site.value.list.at(0), site.value.list.at(1), radius, cell, evidence);
     if (out.value.is()) {
         evidence["body"] = QString::fromStdString(target.id);
         evidence["bodySeaFraction"] = fraction.number;
@@ -158,7 +156,9 @@ Observation survey(graph::Sample& sample, graph::Entry& target, const QString& p
 }
 }
 
-void registerShoreline(graph::Module& module, graph::Providers& providers, const QString& probe, QJsonObject& evidence) {
+void registerShoreline(graph::Module& module, graph::Providers& providers, Project project,
+                       const QString& probe, QJsonObject& evidence) {
+    if (!project) throw std::invalid_argument("shoreline needs a surface projection");
     QJsonObject data;
     if (runProbe(probe, {"--forms"}, 500, data)) return;
     const auto terrain = data["ray.terrain"].toObject();
@@ -176,20 +176,23 @@ void registerShoreline(graph::Module& module, graph::Providers& providers, const
     module.registerCapabilities("ray.terrain", std::move(forms));
     using R = graph::Requirement;
     std::vector<R> needs{{R::Capability,"ray.terrain","point",{},{"1"}},
-                         {R::Property,"scene","latitude","degree"}, {R::Property,"scene","longitude","degree"}};
+                         {R::Property,"scene","latitude","degree"}, {R::Property,"scene","longitude","degree"},
+                         {R::Edge,"scene","scene"}};
+    for (const auto key : {"height","x","y","z"}) needs.push_back({R::Property,"scene",key,"m"});
     graph::Kinds hosts = 0;
     for (const auto& kind : module.kinds)
         if (kind.name == "planet" || kind.name == "moon") hosts |= kind.bit;
     for (const auto kind : {"planet","moon"}) {
         needs.push_back({R::Edge,kind,"scene"});
+        needs.push_back({R::Property,kind,"radius","earth"});
         for (const auto key : {"ground","sea","sea-phase"}) needs.push_back({R::Property,kind,key});
     }
     module.extend("bodies.surface.shoreline", needs, [](auto&) {});
-    const auto measureSite = [probe,&evidence](graph::Sample& sample, graph::Entry& target) {
-        return survey(sample, target, probe, evidence);
+    const auto measureSite = [project,probe,&evidence](graph::Sample& sample, graph::Entry& target) {
+        return survey(sample, target, project, probe, evidence);
     };
     providers.add({"ray.terrain.sea-covered", "", hosts, measureSite, false, true, "1",
-                   "Radial sea coverage at the anchor on Ray plate terrain"});
+                   "Radial sea coverage at the projected point on Ray plate terrain"});
     if (!module.supports("ray.terrain", "footprint", {"1"})) return;
     needs.front().name = "footprint";
     module.extend("bodies.surface.footprint", needs, [](auto&) {});

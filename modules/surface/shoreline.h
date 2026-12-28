@@ -4,7 +4,8 @@
 #include <QString>
 
 namespace surface {
-// A single query can have many targets but only one direct geographic parent.
-// The host owns the evidence for that request.
-void registerShoreline(graph::Module&, graph::Providers&, const QString& probe, QJsonObject& evidence);
+// The frame resolver supplies latitude and longitude in degrees only for
+// the host of this request. Only this target can contribute terrain evidence.
+using Project = graph::Observation (*)(graph::Sample&, graph::Entry&);
+void registerShoreline(graph::Module&, graph::Providers&, Project, const QString& probe, QJsonObject& evidence);
 } // namespace surface

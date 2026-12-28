@@ -162,11 +162,22 @@ If the executable is unavailable, discovery fails or point version `"1"`
 is missing, the sampler publishes only its independent physical providers.
 Discovery allows 500 ms and 16 KiB of output.
 
-Both terrain queries require a geographic scene on the
-queried body, zero displacement and known partial sea coverage with a
-compatible phase. The adapter projects radially onto the same
-[plate terrain variant](../modules/surface/plates.h) as
-`looks`. The default 2 m filter and a 100 m radius match Ray's `site-sample`.
+Both terrain queries require known partial sea coverage and a compatible phase.
+Use the queried body as FRAME with body-local Cartesian metres, or any scene
+attached to it with a local displacement. Nested scenes follow their host's
+motion. Other targets remain inapplicable. The frame resolver uses the graph
+radius and scene height to place geographic anchors. A move straight up
+preserves the exact anchor coordinates, including the longitude at a pole.
+At an exact Cartesian pole with no authored meridian, longitude defaults
+to zero. Within 1 µm of the body centre the direction is unsupported.
+
+The adapter projects the resulting direction radially onto the same
+[plate terrain variant](../modules/surface/plates.h) as `looks`. The
+`shoreline` location describes the centre of this **surface** footprint.
+It can differ from the scene's `anchor`. The result says nothing about
+immersion at the query altitude. Footprint distances use the terrain
+proxy's `referenceRadiusM` independently of the graph radius.
+The default 2 m filter and a 100 m radius match Ray's `site-sample`.
 Use `--resolution` to request a filter width from 0.01 to 100000 m.
 This static model ignores lakes and local clearing overrides.
 
@@ -181,8 +192,10 @@ For positive radii up to a quarter circumference, `ray.terrain.wet-share`
 counts the fraction of five points at or below sea level. The second
 example identifies the supplied catalog as `showcase` revision `one` and
 samples a 100 m radius at 43 seconds with a 16 m filter. It returns 0.2
-because only the eastern point is wet. The area covered within the circle
-remains unknown. The identity labels travel with the query. The JSONL
+because only the eastern point is wet. Change `site 0 0 0 43 100` to
+`site 100 0 0 43 100` to move the centre 100 m east in the scene. The
+same filter then finds three wet points and returns 0.6. The area covered
+within the circle remains unknown. The identity labels travel with the query. The JSONL
 input determines which world is sampled.
 
 The `shoreline` object records the body, epoch, both fractions, filter,
