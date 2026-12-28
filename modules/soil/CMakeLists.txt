@@ -1,4 +1,4 @@
-add_library(bodies_soil STATIC EXCLUDE_FROM_ALL soil.cpp)
+add_library(bodies_soil STATIC EXCLUDE_FROM_ALL soil.cpp fines.cpp)
 target_include_directories(bodies_soil PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bodies_soil PUBLIC graph)
 target_compile_features(bodies_soil PUBLIC cxx_std_17)

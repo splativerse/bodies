@@ -196,6 +196,7 @@ int main(int argc, char** argv) {
     auto fragments = looks::Fragments::Unsupported;
 #ifdef BODIES_HAS_PLACEMENT
     auto scatter = looks::Scatter::Unsupported;
+    bool material = false;
 #endif
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
@@ -206,6 +207,7 @@ int main(int argc, char** argv) {
             beltView = looks::registerDebris(module);
             fragments = looks::registerFragments(module);
 #ifdef BODIES_HAS_PLACEMENT
+            material = module.supports("ray","planet",{"surface-mix"});
             if (module.supports("ray","planet",{"scatter-v1"}))
                 scatter = module.supports("ray","planet",{"scatter-v1","scatter-sample"})
                     ? looks::Scatter::Sample : looks::Scatter::Strict;
@@ -345,7 +347,7 @@ int main(int argc, char** argv) {
                 QJsonObject files;
                 looks::attachFragments(bodies,body,epoch.value_or(0),fragments,made,files,out);
 #ifdef BODIES_HAS_PLACEMENT
-                looks::attachPatch(bodies,body,epoch.value_or(0),scatter,made,files,out);
+                looks::attachPatch(bodies,body,epoch.value_or(0),scatter,material,made,files,out);
 #endif
                 if (made.populationSeaPercent && !out.contains("scatter"))
                     made.said << "Life is established. Vegetation uses Ray's legacy preview until local placement is available.";

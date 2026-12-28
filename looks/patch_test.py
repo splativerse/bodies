@@ -1,4 +1,5 @@
 """Verify patch composition with surveyed terrain independent of Ray or a display."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -90,6 +91,25 @@ print(json.dumps(data))
     assert all(.01 <= p["scale"] <= 2 for p in new.values())
     for item in extra:
         assert all(new[item["id"]][k] == item[k] for k in ("latitudeDeg", "longitudeDeg", "turnDeg", "variant"))
+    # Neither drawing policy nor absence of a scatter reader is evidence
+    # about the ground. Compare actual resources, including their frames.
+    reference = None
+    for cap in (meadow, layered, forms, forms.replace(" scatter-sample",""), "planet bare ice"):
+        surface = generate(capabilities=cap.replace("planet ", "planet surface-mix "),resources=folder)
+        assert '(surface-mix "coast.mix.json")' in surface["scene"], surface.get("said")
+        material = surface["files"]["coast.mix.json"]
+        if reference is None:
+            reference = material
+            field = json.loads(material)
+            assert field["side"] == 353 and field["widthM"] == 176
+            data = base64.b64decode(field["rg8"],validate=True)
+            assert len(data) == 2*353*353 and min(data[1::2]) == 0 < max(data[1::2])
+            assert min(data[::2]) < 46 < 128 < max(data[::2])
+            assert surface["surfaceMix"]["id"] == field["id"] == dense["scatter"]["surfaceMixId"]
+            assert surface["surfaceMix"]["primaryRejected"] > 0 and surface["surfaceMix"]["secondaryRejected"] > 0
+        assert material == reference
+        if "scatter-v1" not in cap:
+            assert resource not in surface["files"] and "scatter" not in surface
     strict = generate(capabilities=forms.replace(" scatter-sample", ""))
     legacy = json.loads(strict["files"][resource])
     assert "smallPolicy" not in legacy and strict["scatter"]["centreCounts"][0] <= 13

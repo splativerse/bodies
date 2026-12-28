@@ -67,3 +67,43 @@ The [test](test.cpp) checks that initial water plus precipitation equals final w
 - Both outputs are inapplicable at an inundated centre. An unconfirmed centre or inconsistent wet footprint yields unknown values.
 
 The result keeps the original point, observations, assumptions and optional water budget. Each available output reports the coarsest known relevant input filter width. Numerical uncertainty stays unset. The graph caches the result once per sample behind the moisture observation.
+
+## Resolve fine material on the surveyed coast
+
+[FinePatch](fines.h) estimates the local area fraction of penetrable fine
+material. The input is a complete survey of `bodies.soil-rooting` at
+121 cell centres in a fixed east/north tangent frame on one host. Pass
+indices −5 through 5 on both axes, spaced 16 m apart, each with an 8 m
+footprint radius. Use the same epoch, host, anchor and survey revision
+for all inputs.
+
+```cpp
+soil::FinePatch patch;
+for (int north = -5; north <= 5; ++north)
+    for (int east = -5; east <= 5; ++east)
+        patch.observe(east, north, rootingAt(east, north));
+const auto fines = patch.resolve(hostSeed);
+const double localShare = soil::FinePatch::at(fines, eastM, northM);
+```
+
+1. Bilinear interpolation gives an upper bound from nearby exposed
+   centres. An observed zero contributes with full weight. Inundated
+   centres are inapplicable and drop out of both sums. A neighbourhood
+   with no applicable support contributes zero. Other missing or invalid
+   inputs fail the survey. The outer half cells hold the nearest edge.
+2. Revision 1 multiplies this bound by a repeatable mixture of two
+   smooth fields. The 4 m band contributes 73% and a rotated 0.75 m
+   band contributes 27%. The seed belongs to this host and this single
+   coastal survey. Reusing it at a different anchor would repeat the
+   pattern. The model assumes these scales and weights. The survey
+   cannot establish local grain size, mineralogy or weathering history.
+3. The result contains 353 × 353 unsigned bytes, sampled every 0.5 m
+   from −88 to +88 m inclusive. Rows run south to north and each row
+   runs west to east. Each byte is the fraction times 255 rounded down.
+   `at` samples these bytes bilinearly and rejects out-of-bounds requests.
+
+Consumers use the same resolved field before any geometry budget is
+applied. Retain the survey for provenance. A small byte value alone
+cannot tell whether the site is inundated. Check actual ground contact
+separately. The 0.5 m spacing describes procedural detail within a coarse
+observation and does not increase the resolution of the input evidence.

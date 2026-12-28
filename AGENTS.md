@@ -29,6 +29,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   keys. A scenario draw supplies occupancy independently of local site cover.
   For coastal placement run `coastal-placement` in the enabled build and
   compare the resource ID with Ray's accepted roots after a restart.
+  Keep soil resolution and tuft establishment upstream of mesh selection.
+  Run `soil` and compare the actual `surface-mix` bytes across display
+  budgets, including a reader without scatter support.
 
 For a change to the neighborhood, compare the signpost host and system
 seed with `looks --crossing 190 s16-1`. Changing route output affects

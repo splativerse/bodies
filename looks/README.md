@@ -207,15 +207,28 @@ Catalogues without either property retain their original preview.
 
 **Surveyed coast** is an opt-in landscape for the enabled Life build. Set
 `SPLATIVERSE_SURFACE_PATCH=1` with the biosphere profile, a terrain probe
-supporting `--footprints` and a renderer advertising `scatter-v1`. On
+supporting `--footprints` and a renderer advertising `scatter-v1` or `surface-mix`. On
 established plate coasts the adapter batches 121 disk surveys, each 8 m
 in radius with a 2 m filter. It resolves the [sampled growth forms](../sample/README.md)
 before placing up to six woody and 128 ground proxies per 16 m cell.
 The larger ground budget requires `scatter-sample`. The adapter then
 normally requests `smallPolicy` set to `sample`. Older renderers receive at most
 13 ground proxies per cell. The same roots retain their IDs and poses.
-The mesh crown can further limit visible density. These are presentation
-limits. The site report retains the ecological estimate.
+The site report retains the ecological estimate.
+
+[Coast population revision 2](../sample/ground_cover.cpp) uses
+[the soil survey](../modules/soil/README.md) to screen primary tufts
+and spreading shoots independently. The population uses the mature
+clump radius or 1.1 times its height, whichever is larger, for ground
+spacing. It uses growth dimensions for woody plants. The scene adapter
+selects meshes after the population has been resolved.
+
+A client with `surface-mix` gets `coast.mix.json` independently of
+`scatter-v1`. It stores the fine soil fraction and an estimate of organic
+mat around established tufts and shoots. The material grid stays identical
+when the client changes its plant budget. Compare `surfaceMix.id` across
+policies. An older client gets a diagnostic and the distant palette.
+A missing soil observation leaves the survey unavailable.
 
 If Ray also offers `scatter-layered` and supplies `planet/layered.inc`,
 the adapter requests `layered`. Life spreads grass from the selected tufts

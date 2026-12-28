@@ -1,4 +1,5 @@
 #include "soil.h"
+#include "fines.h"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -16,6 +17,44 @@ void balanced(const soil::Result& result) {
     CHECK(b.finalKgM2 >= 0 && b.finalKgM2 <= b.capacityKgM2);
     CHECK(b.evaporationKgM2 >= 0 && b.evaporationKgM2 <= b.evaporationLimitKgM2);
     CHECK(result.moisture.value.number >= 0 && result.moisture.value.number <= 1);
+}
+
+void finePatch() {
+    using soil::FinePatch;
+    const auto flooded = Observation::absent(Status::Inapplicable,"Inundated centre");
+    FinePatch all, reverse, half, edge, submerged;
+    for (int z=-5; z<=5; ++z) for (int x=-5; x<=5; ++x) {
+        all.observe(x,z,1.);
+        reverse.observe(-x,-z,1.);
+        half.observe(x,z,.5);
+        edge.observe(x,z,x < 0 ? flooded : Observation(z <= 0 ? 1. : 0.));
+        submerged.observe(x,z,flooded);
+    }
+    const auto grid = all.resolve(7);
+    CHECK(grid.size() == 353*353 && reverse.resolve(7) == grid && all.resolve(8) != grid);
+    CHECK(grid.front() == 118 && grid[176*353+176] == 97 && grid.back() == 124);
+    const auto thin = half.resolve(7), wet = submerged.resolve(7);
+    for (std::size_t i=0; i<grid.size(); ++i) CHECK(thin[i] == grid[i]/2 && wet[i] == 0);
+
+    const auto shore = edge.resolve(7);
+    const auto at = FinePatch::at;
+    CHECK(at(shore,-88,-88) == 0 && at(shore,88,88) == 0);
+    CHECK(at(shore,-8,0) == at(grid,-8,0) && at(shore,-8,0) > 0); // flooded neighbour
+    CHECK(at(shore,0,8) == at(thin,0,8)); // dry neighbour with zero rooting
+    CHECK(at(grid,-88,-88) == grid.front()/255. && at(grid,88,88) == grid.back()/255.);
+    CHECK(at(grid,-87.75,-87.75) == (grid[0]+grid[1]+grid[353]+grid[354])/(4.*255.));
+
+    const auto rejects = [](auto call) {
+        try { call(); CHECK(false); } catch (const std::invalid_argument&) {}
+    };
+    FinePatch incomplete;
+    rejects([&] { incomplete.resolve(7); });
+    rejects([&] { all.observe(0,0,1.); });
+    rejects([&] { incomplete.observe(-6,0,0.); });
+    rejects([&] { incomplete.observe(0,0,Observation::absent(Status::Unknown,"No survey")); });
+    rejects([&] { incomplete.observe(0,0,1.1); });
+    rejects([&] { at({},0,0); });
+    rejects([&] { at(grid,0,89); });
 }
 }
 
@@ -89,6 +128,7 @@ int main() try {
     CHECK(query.get("plot","bodies.soil-rooting").number == .8);
     CHECK(query.inspect("plot","bodies.soil-moisture").status == Status::Unknown);
     CHECK(calls == 1);
+    finePatch();
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

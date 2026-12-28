@@ -1,0 +1,78 @@
+#include "ground_cover.h"
+#include <algorithm>
+#include <cmath>
+
+namespace land {
+namespace {
+using Grid = soil::FinePatch;
+// Prefer mature forms but vary size only between passing stages of the
+// same lineage. A stage may be absent even below the tallest one.
+double stageHeight(const life::GrowthReport& growth, const life::GrowthShape& shape, const std::string& id) {
+    const auto draw = graph::keyed(0,id) % 6;
+    const double aim = shape.heightM * (draw == 0 ? .5 : draw <= 2 ? .75 : 1.);
+    auto chosen = shape.heightM;
+    for (const auto& trial : growth.trials)
+        if (trial.check.lineageId == shape.lineageId && trial.check.supported.value.is()
+            && trial.check.supported.value.number == 1 && std::abs(trial.plant.heightM-aim) < std::abs(chosen-aim))
+            chosen = trial.plant.heightM;
+    return chosen;
+}
+
+// Estimate organic ground cover from the establishments, before any
+// rendering limits. A short falloff around each root includes fallen
+// material. Overlap saturates instead of adding coverage beyond one.
+void deposit(std::vector<double>& layer, double east, double north, double height) {
+    const double radius = std::clamp(.24+.45*height,.28,.60);
+    const double x = (east+Grid::halfWidthM)/Grid::spacingM;
+    const double z = (north+Grid::halfWidthM)/Grid::spacingM;
+    const double width = radius/Grid::spacingM;
+    for (int j = std::max(0,int(z)-3); j <= std::min(Grid::side-1,int(z)+3); ++j)
+        for (int i = std::max(0,int(x)-3); i <= std::min(Grid::side-1,int(x)+3); ++i) {
+            const double d2 = (i-x)*(i-x)+(j-z)*(j-z);
+            if (d2 <= 6.25*width*width)
+                layer[j*Grid::side+i] += std::exp(-.5*d2/(width*width));
+        }
+}
+} // namespace
+
+Cover resolveCover(const Grid& survey, std::uint64_t seed, const std::vector<Plot>& plots) {
+    Cover out;
+    out.fine = survey.resolve(seed);
+    std::vector<double> layer(out.fine.size());
+    std::vector<life::Stem> stems;
+    auto established = [&](double x, double z, const std::string& id) {
+        return life::establishTuft(Grid::at(out.fine,x,z),id);
+    };
+    for (const auto& plot : plots) {
+        const auto& growth = *plot.growth;
+        double cover = 0;
+        auto population = life::GrowthReport{growth.viable,growth.shapes,{},growth.site};
+        for (auto& shape : population.shapes)
+            if (shape.form == life::Form::Tuft) {
+                cover += shape.fraction;
+                // Mature clump plus its spreading margin. The dimensions
+                // are ecological assumptions independent of mesh bounds.
+                shape.crownRadiusM = std::max(shape.crownRadiusM,1.1*shape.heightM);
+            }
+        for (const auto& plant : life::place(population,plot.id,Grid::pitchM,6,128)) {
+            const auto& shape = growth.shapes.at(plant.shape);
+            const bool tuft = shape.form == life::Form::Tuft;
+            const double x = plot.x*Grid::pitchM+plant.eastM, z = plot.north*Grid::pitchM+plant.northM;
+            if (tuft && !established(x,z,plant.id)) { ++out.primaryRejected; continue; }
+            const double height = stageHeight(growth,shape,plant.id);
+            if (tuft) deposit(layer,x,z,height);
+            stems.push_back({plant.id,x,z,tuft ? height : 0.,tuft ? shape.fraction : 0.});
+            out.roots.push_back({plant.id,shape,plot.x,plot.north,x,z,plant.turnDeg,height,std::min(1.,cover)});
+        }
+    }
+    for (auto& shoot : life::spread(stems,2*Grid::halfWidthM,8*stems.size())) {
+        if (!established(shoot.eastM,shoot.northM,shoot.id)) { ++out.secondaryRejected; continue; }
+        deposit(layer,shoot.eastM,shoot.northM,shoot.heightM);
+        out.shoots.push_back(std::move(shoot));
+    }
+    out.mat.reserve(layer.size());
+    for (size_t i=0; i<layer.size(); ++i)
+        out.mat.push_back(std::uint8_t(255*(1.-std::exp(-1.4*layer[i]))*std::min(1.,out.fine[i]/104.)));
+    return out;
+}
+} // namespace land
