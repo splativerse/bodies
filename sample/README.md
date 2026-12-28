@@ -33,6 +33,15 @@ sample FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--rea
 
 The point is a local displacement from FRAME in metres. Time is signed simulation seconds since the generated snapshot. RADIUS is the nonnegative footprint radius in metres.
 One JSON object echoes the request, identifies the frame's source for a scene, and lists targets in the requested order.
+
+For a directly geographic scene, the `bodies.sample.geographic-anchor`
+extension reports its resolved origin as `anchor.latitudeDeg`,
+`anchor.longitudeDeg` and `anchor.heightM`. The longitude retains its sign
+at 180° and defines the local axes even at a pole. The separate `metres`
+field is the displacement from that origin. Cartesian frames omit `anchor`.
+Check the anchor together with the catalogue revision when a temporary
+scene ID may refer to more than one selection.
+
 Every property reports a unit, a status and a value. An unavailable property reports a null value and a reason under `none`. The request can include both reality and generation revision. Each result can independently state its provider revision and method.
 The top-level `resolutionM` echoes a requested filter width. The property reports the width actually used. A null `uncertainty` means there is no numerical error estimate.
 These built-in providers require radius zero. Unknown entries and malformed requests fail on stderr with nonzero status.

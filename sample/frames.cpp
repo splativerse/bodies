@@ -38,6 +38,11 @@ graph::Module withScenes() {
         {R::Node, "star"}, {R::Edge, "star", "planet"}, {R::Edge, "planet", "moon"},
         {R::Property, "planet", "radius", "earth"}, {R::Property, "moon", "radius", "earth"}
     }, addScenes);
+    // A scene ID can be reused at another point in the same catalogue.
+    m.extend("bodies.sample.geographic-anchor", {
+        {R::Property, "scene", "latitude", "degree"}, {R::Property, "scene", "longitude", "degree"},
+        {R::Property, "scene", "height", "m"}
+    }, [](auto&) {});
     // Discover which point sources to query independently of any viewer.
     m.extend("bodies.sample.irradiance", {
         {R::Node, "star"}, {R::Property, "star", "luminosity", "sun"},

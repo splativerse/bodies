@@ -31,6 +31,22 @@ def close(actual, expected, tolerance=1e-6):
     assert math.dist(actual, expected) < tolerance, (actual, expected)
 
 
+# Echo the resolved geographic origin even for an offset query. A nested
+# Cartesian scene has its own origin, with no implicit geographic triple.
+schema = json.loads(subprocess.check_output([sample, "--schema"]))
+anchor, = [e for e in schema["extensions"] if e["name"] == "bodies.sample.geographic-anchor"]
+assert {(r["name"], r["unit"]) for r in anchor["requires"]} == {
+    ("latitude","degree"), ("longitude","degree"), ("height","m")}
+for frame in ("gallery", "workshop", "p12"):
+    data = world.replace('"latitude":15,"longitude":-30', '"latitude":27.697865396337683,"longitude":180')
+    result = json.loads(subprocess.check_output([sample, frame, "0", "2", "0", "75", "0", "p12"],
+                                                input=data, text=True))
+    if frame == "gallery":
+        assert result["anchor"] == dict(latitudeDeg=27.697865396337683, longitudeDeg=180, heightM=100)
+        assert result["metres"] == [0,2,0]
+    else:
+        assert "anchor" not in result
+
 moon = "p4.m1"
 start = query("gallery", moon, "workshop", "p4", "studio")
 assert abs(value(start, moon, "height") - 100) < 1e-6

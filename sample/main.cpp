@@ -137,6 +137,12 @@ int main(int argc, char** argv) try {
         out["parent"] = text(frame.parent->id);
         const auto key = frame.stated.count("asset") ? "asset" : "generator";
         out[key] = text(world.get(frame, key).text);
+        // Report the validated frame origin independently of the requested
+        // local displacement. Keep the authored meridian even at a pole.
+        if (frame.stated.count("latitude"))
+            out["anchor"] = QJsonObject{{"latitudeDeg",world.get(frame,"latitude").number},
+                                        {"longitudeDeg",world.get(frame,"longitude").number},
+                                        {"heightM",world.get(frame,"height").number}};
     }
     if (irradiance) out["sources"] = sources(sample, providers);
     if (!shoreline.isEmpty()) out["shoreline"] = shoreline;
