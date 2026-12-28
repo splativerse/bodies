@@ -226,6 +226,14 @@ Set `SPLATIVERSE_UNDERGROWTH=0` to compare against the original tufts.
 Compare `secondarySupplied` with Ray's `secondaryAccepted` after terrain
 and tile limits. Both are included in the overall counts.
 
+With `scatter-meadow` and `planet/meadow.inc`, the adapter uses Life's
+stand pattern. It chooses between open and dense groups and switches to
+taller meshes above 0.46 m. The taller palette avoids dropping shoots
+that exceed twice the short mesh height. `denseGroups` and `tallGroups`
+can overlap. These counts and `meanShootHeightM` describe the supplied
+secondary groups before support and tile limits. Set
+`SPLATIVERSE_UNDERGROWTH=open` to compare the previous spread.
+
 The `scatter` receipt gives the resource ID, cells, lineages and proposed
 count. Compare `cover` with `centreCounts` and `centreCrownAreaM2` in
 ground and canopy order. The latter sums disks at the supplied model

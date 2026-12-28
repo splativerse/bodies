@@ -76,6 +76,20 @@ print(json.dumps(data))
     assert len(roots) == len({p["id"] for p in roots}) == sum(spread["scatter"]["lineages"].values()) <= 32768
     assert generate(capabilities=layered, resources=folder, options=("--place","orbit"))["files"][resource] == spread["files"][resource]
     assert generate(capabilities=layered, resources=folder, undergrowth="0")["files"][resource] == result["files"][resource]
+    meadow = layered.replace("scatter-layered", "scatter-layered scatter-meadow")
+    assert generate(capabilities=meadow, resources=folder)["files"][resource] == spread["files"][resource]
+    (assets/"meadow.inc").touch()
+    dense = generate(capabilities=meadow, resources=folder)
+    assert "/planet/meadow.inc" in dense["scene"]
+    assert generate(capabilities=meadow, resources=folder, undergrowth="open")["files"][resource] == spread["files"][resource]
+    expanded = json.loads(dense["files"][resource])["instances"]
+    assert [p for p in expanded if not p.get("secondary")] == payload["instances"]
+    new = {p["id"]: p for p in expanded if p.get("secondary")}
+    assert 0 < dense["scatter"]["denseGroups"] == sum(p["model"] in ("meadow", "tall-grass") for p in new.values()) < len(new)
+    assert dense["scatter"]["tallGroups"] > 0 and dense["scatter"]["meanShootHeightM"] > 0
+    assert all(.01 <= p["scale"] <= 2 for p in new.values())
+    for item in extra:
+        assert all(new[item["id"]][k] == item[k] for k in ("latitudeDeg", "longitudeDeg", "turnDeg", "variant"))
     strict = generate(capabilities=forms.replace(" scatter-sample", ""))
     legacy = json.loads(strict["files"][resource])
     assert "smallPolicy" not in legacy and strict["scatter"]["centreCounts"][0] <= 13

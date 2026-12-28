@@ -213,6 +213,10 @@ int main(int argc, char** argv) {
                 && QFileInfo::exists(options.value("scenes") + "/planet/layered.inc")
                 && module.supports("ray","planet",{"scatter-v1","scatter-layered"}))
                 scatter = looks::Scatter::Layered;
+            if (scatter == looks::Scatter::Layered && qEnvironmentVariable("SPLATIVERSE_UNDERGROWTH") != "open"
+                && QFileInfo::exists(options.value("scenes") + "/planet/meadow.inc")
+                && module.supports("ray","planet",{"scatter-v1","scatter-meadow"}))
+                scatter = looks::Scatter::Meadow;
 #endif
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));
