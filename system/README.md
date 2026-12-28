@@ -57,6 +57,38 @@ sampler resolve both sources independently. At the center of `406 p1.m1`
 at epoch zero the respective irradiances are about 0.02559 and 0.0005822
 W/m². Those numbers exclude shadowing and atmospheric attenuation.
 
+## Visible layers on hydrogen worlds
+
+`bodies.atmosphere.envelope` requires `ground=no` and `air=hydrogen`. It puts
+one `envelope-level` called `visible-proxy` at the bulk radius. Its pressure,
+temperature, altitude above any deep interior and local weather remain unknown.
+Inspect a warm giant or change one input on a cooler giant with these commands.
+
+```sh
+build/bin/system --find 'class=giant balance>500 envelope-jet-spacing>0' --seeds 334
+build/bin/system 278 --inspect p7.envelope-jet-spacing
+build/bin/system 278 --set 'p7.envelope-wind=80 m/s' --inspect p7.envelope-jet-spacing
+```
+
+The provider converts the bulk radius to `envelope-radius` R in metres and
+the day to `envelope-rotation` Ω in radians per second. Faster rotation
+increases the northward gradient of the Coriolis parameter. At a representative
+`envelope-latitude` φ of 45°, `envelope-beta` is β = 2Ω cos(φ)/R. Using the
+transition wavenumber from [Rhines (1975)](https://courses.physics.ucsd.edu/2020/Winter/physics116/Rhines75.pdf#page=1),
+we choose half a wavelength between adjacent light and dark bands.
+`envelope-jet-spacing` is therefore π√(2U/β) metres.
+
+U is `envelope-wind`, an assumed root mean square turbulent speed. Stronger
+eddies give broader bands at the same rotation. The seeded log-uniform
+20–150 m/s prior preserves the old illustration's range and gives equal
+weight to equal speed ratios. [Observed giant planet winds](https://www.stsci.edu/stsci/meetings/shst2/mcgrathm.html)
+give a sense of scale for zonal flow. They do not establish turbulent speed
+or an uncertainty interval on a generated planet. No spacing is inferred at
+the poles, at equatorial breakup, for zero speed or when the spacing would
+exceed a pole-to-pole arc. The [map](../plate/README.md#what-is-guessed)
+uses the resulting length. This model predicts neither storm positions nor
+the number of jets on a particular planet.
+
 ## Standpoint
 
 The `bodies.standpoint` extension adds one optional property describing

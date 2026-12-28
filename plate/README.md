@@ -33,7 +33,8 @@ Without a name it draws the last body it reads. The background is transparent. T
 | --- | --- |
 | `class`, `ice`, `iron` | Rock, ice with dust, a hull, or a giant, and how dark it is. Cold rock with more than 2 % of ice wears a crust of it |
 | `balance` | The clouds of giants and hulls, melted rock, frozen seas, frost |
-| `day`, `gravity`, `radius` | How flat the ball is, and how many bands a giant has |
+| `day`, `gravity`, `radius` | How flat the ball is |
+| `envelope-radius`, `envelope-jet-spacing` | Latitudinal band spacing on a hydrogen envelope |
 | `water` | Seas, ice, or neither where it boils away. Without this word the warmth decides, and with a climate its warmth goes before the word `frozen` |
 | `pressure`, `carbon-dioxide` | How much the blue edge shows. Above 10 bar and one half of carbon dioxide, clouds all around |
 | `methane` | Orange haze, made from it by sunlight, if there is more than about a tenth as much as of carbon dioxide |
@@ -79,4 +80,10 @@ If a guess decides the look, the program says so in one line on its error output
 - **Air.** The blue edge is wider than true, or nobody would see it.
 - **Life, weather, rings.** Nothing is known about them, so there is no green, no weather, and no ring.
 - **Bands of a ring** are drawn if the data have only its edges.
-- **Wind on giants** is drawn between 20 and 150 m/s.
+- **Hydrogen envelopes.** Plate uses the [registered reference layer](../system/README.md#visible-layers-on-hydrogen-worlds)
+  for both previews and maps. It converts spacing L to angular frequency πR/L,
+  clamped to 1.5–30 for display, and records the applied value as PNG text
+  `bandFrequency`. Colors and storms are illustrative. An unresolved or
+  inconsistent spacing gives a smooth, unbanded envelope with frequency zero.
+  Old catalogs without layer or spacing fields retain their illustrated winds
+  and omit the frequency.

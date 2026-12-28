@@ -1,5 +1,6 @@
 #include "frames.h"
 #include "../system/physics.h"
+#include "../system/envelope.h"
 #include "sea.h"
 #include "scene/scene.h"
 #include <algorithm>
@@ -173,5 +174,17 @@ void registerProviders(graph::Providers& p) {
     }, false, false, "1", "Normal irradiance without attenuation"});
     p.add({"bodies.sea-covered", "", seaHosts, uniformSea, false, false, "1", "Projection onto uniform whole-body coverage"});
     registerSea(p);
+    for (const auto& field : stars::envelope::fields) {
+        p.add({std::string("bodies.") + field.key, field.unit, Planet | Moon, [field](Sample& s, Entry& e) {
+            if (s.graph.get(e,"ground").text == "yes")
+                return graph::Observation::absent(graph::Status::Inapplicable, "the target has exposed ground");
+            if (s.graph.get(e,"envelope-level").text != "visible-proxy" ||
+                s.graph.get(e,"ground").text != "no" || s.graph.get(e,"air").text != "hydrogen")
+                return graph::Observation::absent(graph::Status::Unknown, "no reference envelope layer");
+            graph::Observation out = s.graph.get(e,field.key);
+            out.validity = "Global reference layer at the bulk radius. Local weather and pressure are unknown.";
+            return out;
+        }, false, false, "1", field.method});
+    }
 }
 } // namespace frames

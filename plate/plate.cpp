@@ -7,6 +7,7 @@
 // are a function of the star's seed, the body's name and a word, so a body
 // always looks the same and nothing is set by hand for one of them.
 #include "../modules/surface/relief.h"
+#include "../system/jet_scale.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -136,6 +137,7 @@ struct Look {
     double warmth, tilt, flat = 0, age, water = 0, level = -9, bands = 0;
     bool air, hot, icy; // icy: ice lies outside
     bool veiled = false; // clouds all around
+    bool envelope = false, legacyWind = false, bandLimit = false;
     double thick = 1;    // how much the edge of the air shows, 1 for ours
     // From the climate, if the data have one: warmth in K from the south pole to the
     // north, both included, and the shares of the ball under ice and cloud.
@@ -172,19 +174,38 @@ struct Look {
         // much of it as of carbon dioxide (Trainer and others 2006).
         const double methane = b.number("methane", 0);
         if (air && !veiled) haze = std::min(1., pressure) * ramp(.1, 1, methane / std::max(1e-9, b.number("carbon-dioxide", 0))) * ramp(1e-4, 1e-2, methane);
-        const bool gas = made == "giant" || made == "hulled";
-        flat = std::min(.4, 2.5 * pull / (1 + 6.25 * std::pow(1 - 1.5 * (gas ? .26 : .33), 2)));
-        // Jets as wide as eddies grow on a turning ball (Rhines 1975). The wind
-        // is drawn between 20 and 150 m/s, as measured on the giants of the Sun.
-        if (gas) bands = std::clamp(radius * std::sqrt(2 * turn * .7 / radius / (2 * 20 * std::pow(7.5, odds("wind")))), 1.5, 30.);
-        if (gas) gasColors();
+        envelope = made == "giant" || made == "hulled" || (b.word("ground") == "no" && b.word("air") == "hydrogen");
+        flat = std::min(.4, 2.5 * pull / (1 + 6.25 * std::pow(1 - 1.5 * (envelope ? .26 : .33), 2)));
+        if (envelope) {
+            // Legacy catalogs only have the primary shape and day. A new
+            // catalog with an unresolved spacing must stay unbanded.
+            legacyWind = !b.words.count("envelope-level") && !b.words.count("envelope-jet-spacing");
+            double layer = b.number("envelope-radius", 0), spacing = b.number("envelope-jet-spacing", 0);
+            if (legacyWind) {
+                layer = radius;
+                spacing = stars::jets::spacing(stars::jets::gradient(turn, radius, .7), 20 * std::pow(7.5, odds("wind")));
+            } else if (b.word("envelope-level") != "visible-proxy" || b.word("ground") != "no" ||
+                       b.word("air") != "hydrogen" || b.word("envelope-radius unit") != "m" ||
+                       b.word("envelope-jet-spacing unit") != "m" || b.word("radius unit") != "earth" ||
+                       !(layer > 0 && std::abs(radius / layer - 1) < 1e-5 && spacing <= M_PI * layer)) {
+                spacing = 0;
+            }
+            if (spacing > 0) {
+                const double frequency = M_PI * layer / spacing;
+                bands = std::clamp(frequency, 1.5, 30.);
+                bandLimit = bands != frequency;
+            }
+            gasColors();
+        }
         else solid();
     }
 
     // What one sees, but no data says. Odds for single craters or clouds do not
     // count, only what decides about the whole look.
     std::string guessed() const {
-        if (bands > 0) return "wind";
+        if (legacyWind) return "wind";
+        if (envelope && !bands) return "uniform envelope color, no valid jet spacing";
+        if (envelope) return bandLimit ? "cloud colors and storms, band frequency limited" : "cloud colors and storms";
         std::string out;
         const auto add = [&](bool so, const char* what) { if (so) out += (out.empty() ? "" : ", ") + std::string(what); };
         add(air && icy && !known, "frost");
@@ -295,7 +316,8 @@ struct Look {
             smooth = 1;
             return V{.80, .72, .53} * (1 + .16 * rough({p[0] * 1.6, p[1] * 5 + .8 * std::abs(p[0]), p[2] * 1.6}, 4, grain + 95));
         }
-        return bands > 0 ? gas(p) : ground(p, toStar, smooth);
+        if (envelope) return bands > 0 ? gas(p) : mix(pale, dark, .5);
+        return ground(p, toStar, smooth);
     }
 
     V gas(const V& p) const {
@@ -435,7 +457,7 @@ struct Ring {
 };
 
 // ---- PNG, not packed, so that no library is needed
-static std::string picture(const std::vector<unsigned char>& pixels, int size, int high, const std::string& guessed, const std::string& ball, double heightRange = 0) {
+static std::string picture(const std::vector<unsigned char>& pixels, int size, int high, const std::string& guessed, const std::string& ball, double heightRange = 0, double bands = -1) {
     std::string out("\x89PNG\r\n\x1a\n", 8);
     std::array<uint32_t, 256> table;
     for (uint32_t n = 0; n < 256; ++n) {
@@ -452,6 +474,7 @@ static std::string picture(const std::vector<unsigned char>& pixels, int size, i
     };
     chunk("IHDR", big(uint32_t(size)) + big(uint32_t(high)) + std::string("\x08\x06\0\0\0", 5));
     if (!guessed.empty()) chunk("tEXt", std::string("guessed") + '\0' + guessed);
+    if (bands >= 0) chunk("tEXt", std::string("bandFrequency") + '\0' + std::to_string(bands));
     if (heightRange > 0) chunk("tEXt", std::string("radiusHeightRange") + '\0' + std::to_string(heightRange));
     if (!ball.empty()) chunk("tEXt", std::string("ball") + '\0' + ball);
     std::string raw, packed("\x78\x01", 2);
@@ -514,7 +537,7 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
     std::vector<V> seen(size_t(wide) * size_t(high));
     // In a packed map alpha is a linear scalar. Leave rings, gas and wet
     // material boundaries on their existing paths until they supply slopes.
-    const bool relief = surface && !look.shape.craters.empty() && (look.icy || !look.air) && !look.veiled;
+    const bool relief = surface && !look.envelope && !look.shape.craters.empty() && (look.icy || !look.air) && !look.veiled;
     std::vector<float> heights;
     if (relief) heights.reserve(seen.size());
     V sum{};
@@ -528,7 +551,7 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
             // A moon turns away from the star and back, and gets the mean of that.
             V c = look.color(p, body.word("kind") == "moon" ? .25 : p[2], smooth);
             if (relief) heights.push_back(float(look.height(p)));
-            else if (look.bands == 0) c = c * std::clamp(1 + 9 * (1 - smooth) * look.shape.cratered(p), .55, 1.35);
+            else if (!look.envelope) c = c * std::clamp(1 + 9 * (1 - smooth) * look.shape.cratered(p), .55, 1.35);
             if (look.air) c = mix(mix(c, V{.80, .81, .83}, look.clouded(p)), V{.60, .37, .13}, .93 * look.haze);
             seen[size_t(y) * size_t(wide) + size_t(x)] = c, sum = sum + c * around, weight += around;
         }
@@ -542,7 +565,8 @@ static std::string unrolled(const std::vector<Body>& all, const std::string& wan
         for (const double part : seen[i]) pixels.push_back(byteOf(part * gain));
         pixels.push_back(range > 0 ? static_cast<unsigned char>(std::lround(255. * (heights[i] - *low) / range)) : 255);
     }
-    return picture(pixels, wide, high, said = look.guessed(), "", range * Look::reliefGain);
+    return picture(pixels, wide, high, said = look.guessed(), "", range * Look::reliefGain,
+                   look.envelope && !look.legacyWind ? look.bands : -1);
 }
 
 // Draws one body of the data. Without a picture `said` gives the reason, else
@@ -634,7 +658,7 @@ static std::string draw(const std::vector<Body>& all, const std::string& wanted,
                 double smooth = 0;
                 const V tint = look.color(p, facing, smooth);
                 V n = normal;
-                if (look.bands == 0 && smooth < 1) {
+                if (!look.envelope && smooth < 1) {
                     // Relief, from the slope of the height along two ways on the ball.
                     const V e = unit(std::abs(p[1]) < .9 ? V{p[2], 0, -p[0]} : V{0, -p[2], p[1]}), f{p[1] * e[2] - p[2] * e[1], p[2] * e[0] - p[0] * e[2], p[0] * e[1] - p[1] * e[0]};
                     constexpr double d = .006;
@@ -642,7 +666,7 @@ static std::string draw(const std::vector<Body>& all, const std::string& wanted,
                     n = unit(normal - back(e * ((he - h) / d) + f * ((hf - h) / d)) * (Look::reliefGain * (1 - smooth)));
                 }
                 double lit = std::max(0., dot(n, sun)) * ramp(-.05, .12, facing);
-                if (look.bands > 0) lit = std::pow(lit, .85) * (.55 + .45 * std::max(0., normal[2])); // light goes into gas and comes out again
+                if (look.envelope) lit = std::pow(lit, .85) * (.55 + .45 * std::max(0., normal[2])); // light goes into gas and comes out again
                 light = tint * glow * (lit + .012);
                 if (smooth > 0 && air && tint[2] < .3) light = light + glow * (.05 * smooth * std::pow(std::max(0., dot(unit(sun + V{0, 0, 1}), normal)), 45)); // the glint, weak enough not to pass for ice
                 if (air) {
@@ -702,7 +726,7 @@ static std::string draw(const std::vector<Body>& all, const std::string& wanted,
     said = guessed;
     char ball[16] = "";
     if (!rings.empty()) std::snprintf(ball, sizeof ball, "%.3f", edge);
-    return picture(pixels, size, size, guessed, ball);
+    return picture(pixels, size, size, guessed, ball, 0, look.envelope && !look.legacyWind ? look.bands : -1);
 }
 
 int main(int count, char** words) {

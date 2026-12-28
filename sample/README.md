@@ -55,6 +55,14 @@ It advances independent ellipses using the graph periods, with eccentricity capp
 These are illustrative trajectories. The graph describes a generated epoch, with no measured ephemeris or interaction between orbits.
 The observer and target share a clock. Only translations below their nearest common ancestor enter the difference. Local coordinates use doubles throughout. The physical metre here is independent of the scale `looks` uses for Ray's ground. Queries that need an orbit with manually stated frame vectors fail explicitly.
 
+## Envelope reference layer
+
+`build/bin/system 278 --with places | build/bin/sample p7 0 0 0 0 0 p7`
+reports `bodies.envelope-*` for the target's [global reference layer](../system/README.md#visible-layers-on-hydrogen-worlds).
+Values are independent of the requested point. No local pressure, weather or
+uncertainty interval is implied. The same query on p2 returns an unknown jet
+spacing and p1 reports that the layer is inapplicable on exposed ground.
+
 ## Surface at a point
 
 The sampler projects the point radially onto the target body. The result describes

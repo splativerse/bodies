@@ -66,6 +66,15 @@ inline QJsonObject standpoint(const QJsonObject& body, const QJsonObject& map, b
             }
             limits << "Bulk composition and possible liquids do not establish local material phases.";
         } else if (profile.name) {
+            copy("envelope-level");
+            copy("envelope-radius", "m");
+            copy("envelope-rotation", "rad/s");
+            copy("envelope-latitude", "degree");
+            copy("envelope-wind", "m/s");
+            copy("envelope-beta", "1/(m*s)");
+            copy("envelope-jet-spacing", "m");
+            if (facts.contains("envelope-level"))
+                limits << "One representative latitude and wind speed describe the visible layer. Local weather is unknown.";
             limits << "No pressure or temperature profile through the envelope.";
         }
     }

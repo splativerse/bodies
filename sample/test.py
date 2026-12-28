@@ -80,7 +80,9 @@ query("p9", "star", data='{"id":"star","seed":190}\n{"id":"p9","kind":"scene","p
 schema = json.loads(subprocess.check_output([sample, "--schema"]))
 assert schema["module"] == "sample" and "scene" in schema["kinds"]
 assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
-    "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-index", "sea-tension")}
+    "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-index", "sea-tension",
+    "envelope-level", "envelope-radius", "envelope-rotation", "envelope-wind", "envelope-latitude",
+    "envelope-beta", "envelope-jet-spacing")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(not p["footprints"] for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]
