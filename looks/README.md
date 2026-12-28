@@ -89,7 +89,15 @@ frame. A map made for shading cannot supply those measurements.
 
 **The sea** has the share that the graph states, in whole percent from 3 to 95, or 71 if it states none. In Ray that is another planet for each percent, with other coasts and another start. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
-Bare ground has the color of the row `ground-color`, or without one that of the ball of the body in the sky. Above 1,000 K it would glow. Ray's ground has no light of its own, so it is painted in the color of that glow, and `said` calls it paint. The first two have a `coast`. The other two have a `surface`, a summit with an open view. Clouds cover the share that the row `cloud` says, from .05 to .95. Ray draws no fewer, and dry or frozen ground without such a row gets the fewest. A sea without it has those of Ray. Where the air is lost, a Ray whose `--forms` name `air` for `planet` gets `(air 0)`, a black sky without clouds. With another one the sky is a stand-in, and `said` tells so. A Ray without the words `bare` and `ice` shows the greens of the Earth there, with a clearing around the start, and open water in place of ice. `said` tells so.
+Bare ground uses `ground-color` when available, otherwise the color of the distant body. Above 1,000 K the surface model approximates the glow with orange paint. Scenes with seas offer a `coast` viewpoint. Dry terrain offers a `surface` viewpoint on a summit. When Ray lacks `bare` or `ice`, the scene uses a clearing or open water and reports the substitution in `said`.
+
+### Atmosphere and surface ice
+
+Read `air` and `water` separately. At generator revision 4, `p2` in system 847291 has a frozen-out atmosphere and a null pressure with an explanation. In system 685713 the surface water on `p2` is frozen while the atmosphere has a pressure of 3.25251 bar. Keep the system identity alongside the body ID. The two scenes may use the same terrain token.
+
+When `air` is `lost` or `frozen`, a renderer advertising `planet air` gets `(air 0)` for a black sky without clouds. Otherwise the adapter reports a substitute sky. A null pressure alone does not establish a vacuum. For retained air the current scene uses Earth-like scattering. Pressure and gas composition remain graph properties and do not determine that sky. Cloud coverage uses the `cloud` fraction clamped to 0.05–0.95. With missing cloud data, mountain terrain uses the minimum and a liquid sea retains the default cover.
+
+Run `ctest --test-dir build -R '^looks-seeds$'` from the repository root to compare both systems at 23.5° north, 45.5° west, then regenerate the first one. The check also exercises a renderer without the air control.
 
 ## Whole bodies and their moons
 
