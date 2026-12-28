@@ -54,6 +54,22 @@ The galaxies module registers morphology and optional regions with a component r
 
 A browse result gives the placement path, the corresponding widths in the same order, the focus and up to 128 children and 128 siblings with full counts. Offsets use each item's parent frame. A missing offset means the placement is unknown. Nearest accepts a kind or `any` and three universal axes in the same format as `--delta`. It scans this finite graph, skips incomplete placements and minimizes distance to the spherical viewing extent, then width and identifier. A placed item without a width is a point. This is a reference implementation for small authored worlds.
 
+Try `build/bin/atlas --browse binary < atlas/example.jsonl`. The two
+stars orbit `centre`, so the snapshot supplies that measured node as
+`reference`. Each placed child retains its parent-frame `offset` and
+adds `relative`, the shortest displacement from the reference in metres.
+Moving the reference changes these displacements without moving the
+children. This uses the declared orbital centre. Stellar masses and
+evolution of the orbit remain outside this example.
+
+A single star with no declared orbit supplies its own measured position.
+When the stars disagree or the common centre lacks a local placement,
+the snapshot omits `reference` and `relative`. Use the system frame then.
+A standalone scene follows the local graph convention. Omitting all three
+coordinates inherits the parent origin. A partial translation cannot
+supply a placement. A standalone asset still needs an authored width or
+measured children for a view with a scale.
+
 ## Sampling a galaxy
 
 Browse `spiral` and `veil` in the example. The galaxies provider sends

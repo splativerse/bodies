@@ -99,3 +99,24 @@ assert run("--near", "star", f"-{half}:2", "0", "0", data=seam)["focus"]["id"] =
 # The nested studio is 25 m from the centre of its 100 m gallery, both
 # far enough away for the two centre distances to round to the same double.
 assert run("--near", "scene", "0", "0", "0")["focus"]["id"] == "gallery"
+
+# In a scene-only universe the local graph inherits a missing translation.
+room = '{"id":"room","kind":"scene","asset":"showcase/cornell","span":12}'
+assert run(*space, "--near", "scene", "0", "0", "0", data=room)["focus"]["offset"] == [0, 0, 0]
+run(*space, "--near", "scene", "0", "0", "0", data=room[:-1] + ',"x":1}', reject=True)
+
+# The centre belongs to this system and all stellar orbits agree on it.
+shifted = example.replace('"parent":"binary","dx":0,"dy":0,"dz":0',
+                          '"parent":"binary","dx":4e10,"dy":1e10,"dz":7')
+pair = run("--browse", "binary", data=shifted)
+assert pair["reference"]["id"] == "centre" and pair["reference"]["offset"] == [4e10, 1e10, 7]
+children = {item["id"]: item for item in pair["children"]}
+assert children["centre"]["relative"] == [0, 0, 0]
+assert children["first"]["offset"] == [-8e10, 3e10, 0]
+assert children["first"]["relative"] == [-1.2e11, 2e10, -7]
+assert "reference" not in run("--browse", "binary", data=shifted.replace(',"dz":7}', '}'))
+assert "reference" not in run("--browse", "binary", data=shifted.replace('"orbits":"centre",', '', 1))
+solo = """{"id":"system","kind":"system"}
+{"id":"sun","kind":"star","parent":"system","dx":123,"dy":456,"dz":789}
+"""
+assert run("--browse", "system", data=solo)["reference"]["id"] == "sun"

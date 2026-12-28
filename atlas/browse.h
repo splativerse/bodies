@@ -44,6 +44,10 @@ inline double span(Graph& g, Entry& e) {
 inline std::optional<Point> offset(Graph& g, Entry& e) {
     Point point{};
     const std::string prefix = g.module.kind(e.kind).name == "scene" ? "" : "d";
+    // A local scene inherits its parent's frame unless a translation
+    // is authored. Partial translations are still incomplete.
+    if (prefix.empty() && !e.stated.count("x") && !e.stated.count("y") && !e.stated.count("z"))
+        return point;
     for (int i = 0; i < 3; ++i) {
         const double m = scalar(g, e, prefix + "xyz"[i]);
         if (!std::isfinite(m) || std::abs(m) > std::ldexp(1., space::periodPower-1)) return {};
@@ -51,6 +55,28 @@ inline std::optional<Point> offset(Graph& g, Entry& e) {
         point[i] = space::canonical(int64_t(cell), m - cell * space::width);
     }
     return point;
+}
+
+// Only use a measured centre in this system. Separate binaries in the
+// same system or an unplaced centre leave the system's own origin intact.
+inline Entry* reference(Graph& g, Entry& focus) {
+    if (g.module.kind(focus.kind).name != "system") return nullptr;
+    Entry* centre = nullptr;
+    for (const auto& child : g.children(focus)) {
+        if (g.module.kind(child->kind).name != "star" || !g.there(*child)) continue;
+        auto* next = child.get();
+        if (g.module.rule(child->kind,"orbits")) {
+            const auto& target = g.get(*child,"orbits");
+            if (target.is()) {
+                next = g.find(target.text);
+                if (!next || next->parent != &focus || g.module.kind(next->kind).name != "barycenter" ||
+                    !g.there(*next)) return nullptr;
+            }
+        }
+        if (centre && next != centre) return nullptr;
+        centre = next;
+    }
+    return centre && offset(g,*centre) ? centre : nullptr;
 }
 
 inline double metres(space::Axis a) { return double(a.cell) * space::width + a.metres; }
@@ -109,12 +135,19 @@ inline Entry& nearest(Graph& g, const std::string& kind, const Point& observer) 
     return *best;
 }
 
-inline void node(std::ostream& out, Graph& g, Entry& e) {
+inline void node(std::ostream& out, Graph& g, Entry& e, const std::optional<Point>& origin = {}) {
     out << R"({"id":)" << stringOf(e.id) << R"(,"kind":)" << stringOf(g.module.kind(e.kind).name);
     const auto width = span(g, e);
     if (width > 0) out << R"(,"span":)" << width;
-    if (const auto d = offset(g, e))
+    if (const auto d = offset(g, e)) {
         out << R"(,"offset":[)" << metres((*d)[0]) << ',' << metres((*d)[1]) << ',' << metres((*d)[2]) << ']';
+        if (origin) {
+            out << R"(,"relative":[)";
+            for (int i = 0; i < 3; ++i)
+                out << (i ? "," : "") << metres(space::delta((*origin)[i], (*d)[i]));
+            out << ']';
+        }
+    }
     for (const auto key : {"component", "morphology", "phase", "orbits", "asset"}) {
         if (!g.module.rule(e.kind, key)) continue;
         const auto& v = g.get(e, key);
@@ -174,6 +207,12 @@ inline int browse(const Module& m, int argc, char** argv) {
     auto& focus = *g.find(id);
     out << R"(,"focus":)";
     node(out, g, focus);
+    std::optional<Point> origin;
+    if (auto* centre = reference(g,focus)) {
+        origin = offset(g,*centre);
+        out << R"(,"reference":)";
+        node(out,g,*centre);
+    }
     out << R"(,"spans":[)";
     std::vector<Entry*> route;
     for (auto* e = &focus; e; e = e->parent) route.push_back(e);
@@ -191,7 +230,7 @@ inline int browse(const Module& m, int argc, char** argv) {
             if (child.get() == skip || !g.there(*child)) continue;
             if (++count > 128) continue;
             if (count > 1) out << ',';
-            node(out, g, *child);
+            node(out, g, *child, skip ? std::nullopt : origin);
         }
         out << "]," << stringOf(key + "Count") << ':' << count;
     };
