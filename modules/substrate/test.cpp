@@ -29,7 +29,7 @@ const Cell cell{"grid-16/face-z/0/0",16};
 const auto rules = exampleScenario();
 const Limits limits{6,13,16};
 
-void verify(const SurfaceEstimate& site, Support support) {
+void verify(const SurfaceEstimate& site, Support support, const FragmentScenario& rules) {
     const auto result = place(cell,site,rules,limits);
     CHECK(result.support==support && result.count.status==Status::Available && result.residualCover);
     CHECK(result.count.value.number==result.fragments.size() && result.count.resolutionM==1.);
@@ -48,6 +48,8 @@ void verify(const SurfaceEstimate& site, Support support) {
             CHECK(same(sparse.fragments.at(j++),r));
         CHECK(r.eastM>=-8 && r.eastM<8 && r.northM>=-8 && r.northM<8);
         CHECK(r.axesM[0]>=r.axesM[1] && r.axesM[1]>=r.axesM[2]);
+        const auto fraction = r.axesM[0]*r.axesM[1]/std::pow(rules.diameterM[i],2);
+        CHECK(std::abs(fraction-1) <= (i==0 ? rules.blockAreaSpread : 0.) + 1e-12);
         CHECK(r.burialM>0 && r.burialM<r.axesM[2] && r.turnDeg>=0 && r.turnDeg<360);
         area[i+2] += M_PI/4 * r.axesM[0]*r.axesM[1]/(cell.widthM*cell.widthM);
         for (const auto& b : result.fragments) if (&b!=&r)
@@ -70,9 +72,14 @@ int main(int argc, char** argv) try {
     auto frozen = contact(R"({"id":"star","seed":10})","p13");
     CHECK(rock.material.value.text=="mineral" && dryIce.material.value.text=="ice");
     CHECK(frozen.material.value.text=="water" && frozen.slope.status==Status::Unknown);
-    verify(rock,Support::Ground);
-    verify(dryIce,Support::Ground);
-    verify(frozen,Support::FrozenSea);
+    verify(rock,Support::Ground,rules);
+    verify(dryIce,Support::Ground,rules);
+    verify(frozen,Support::FrozenSea,rules);
+    auto mixed = rules;
+    mixed.revision = "mixed";
+    mixed.blockAreaSpread = .70;
+    verify(rock,Support::Ground,mixed);
+    verify(frozen,Support::FrozenSea,mixed);
     const auto back = place(cell,contact(kept,"p5",-43200),rules,limits);
     const auto now = place(cell,rock,rules,limits);
     CHECK(std::equal(now.fragments.begin(),now.fragments.end(),back.fragments.begin(),back.fragments.end(),same));
@@ -97,6 +104,11 @@ int main(int argc, char** argv) try {
     CHECK(place(cell,dry,rules,limits).count.value.number==0);
     bool refused = false;
     try { place({"wrong-width",32},rock,rules,limits); }
+    catch (const std::invalid_argument&) { refused=true; }
+    CHECK(refused);
+    mixed.blockAreaSpread = .999; // smallest block would be smaller than a chip
+    refused = false;
+    try { place(cell,rock,mixed,limits); }
     catch (const std::invalid_argument&) { refused=true; }
     CHECK(refused);
 } catch (const std::exception& e) {

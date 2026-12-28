@@ -23,8 +23,7 @@ bool registerFragments(graph::Module& module) {
 }
 
 namespace {
-constexpr int reach = 2;
-constexpr double width = 8., contact = 1., degree = M_PI/180;
+constexpr double contact = 1., degree = M_PI/180;
 constexpr auto fileName = "site.fragments.json";
 
 QJsonArray array(const auto& values) {
@@ -74,15 +73,27 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
         || (!frozen && displayed!=std::round(physical)))
         throw std::runtime_error("Unconfirmed fragment host radius");
 
+    // fragment-v1 accepts 64 L0 tiles. The patch diagonal is <= sqrt(2)
+    // times its width. Each projected face angle stretches by at most
+    // sqrt(2), so 1.4 tile widths span <3 intervals on either axis.
+    // Even at a cube corner we touch at most 3 * 4 * 4 = 48 tiles.
+    constexpr double tileAngle = (M_PI/2)/65536;
+    const double span = std::floor(1.4*displayed*tileAngle);
+    if (span < 3) throw std::runtime_error("No room for a 3 m survey within the fragment tile budget");
+    const int reach = span>=40 ? 2 : span>=24 ? 1 : 0;
+    const double width = std::min(8.,span);
+
     // The two axes describe the same local metres. A legacy sea projection
     // can have a different radius and hence a different angular footprint.
     const auto survey = substrate::site(latitude,longitude,physical,0);
     const auto drawing = substrate::site(latitude,longitude,displayed,0);
     const auto revision = frozen ? "frozen-sea-1" : scene.terrain["id"].toString().toStdString();
-    const auto grid = "tangent-8-v1/" + QString::number(latitude,'g',17).toStdString() + "/" +
+    const auto grid = "tangent-" + QString::number(width).toStdString() + "-v1/" +
+                      QString::number(latitude,'g',17).toStdString() + "/" +
                       QString::number(longitude,'g',17).toStdString();
     auto scenario = substrate::exampleScenario();
-    scenario.revision = "visible-1";
+    scenario.revision = "visible-2";
+    scenario.blockAreaSpread = .70;
     scenario.diameterM[1] = .12; // keep the shortest dimension above 3 cm
     const auto support = frozen ? "frozen-sea" : "ground";
     QJsonArray instances;
@@ -109,8 +120,8 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
         for (size_t i=0;i<residual.size();++i) residual[i] += patch.residualCover->at(i);
         for (const auto& f : patch.fragments) {
             const double east = x*width+f.eastM, north = y*width+f.northM;
-            // Keep the fixed survey mark open even after the observer moves.
-            if (std::hypot(east,north)<contact+f.axesM[0]/2) {
+            // A fractured hull can reach a corner of the stated plan bounds.
+            if (std::hypot(east,north)<contact+std::hypot(f.axesM[0],f.axesM[1])/2) {
                 ++reserved;
                 residual[2+size_t(f.layer)] += M_PI/4 * f.axesM[0]*f.axesM[1]/(width*width);
                 continue;
@@ -157,8 +168,8 @@ void attachFragments(const QJsonArray& catalogue, const QJsonObject& body, doubl
         files[fileName] = QString::fromUtf8(QJsonDocument(resource).toJson(QJsonDocument::Compact));
         scene.text.replace("(planet (seed 1)", "(planet (seed 1) (fragments \"site.fragments.json\")");
         report["fragments"] = evidence;
-        scene.said << QString("The 40 m survey uses %1 blocks and %2 chips with illustrative sizes. Fines remain unresolved.")
-            .arg(evidence["blocks"].toInt()).arg(evidence["chips"].toInt());
+        scene.said << QString("The %1 m survey uses %2 blocks and %3 chips with illustrative sizes. Fines remain unresolved.")
+            .arg(evidence["widthM"].toDouble()).arg(evidence["blocks"].toInt()).arg(evidence["chips"].toInt());
         if (frozen) scene.said << "Level ice and its RGB reflectance are assumed. The patch keeps local distances on the Earth-size sphere.";
     } catch (const std::exception& e) {
         scene.said << "Fragment placement unavailable. " + QString::fromUtf8(e.what());

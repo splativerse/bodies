@@ -11,6 +11,8 @@ double unit(uint64_t key) { return double(graph::mixed(key) >> 11) * 0x1p-53; }
 bool valid(const FragmentScenario& scenario) {
     const auto& d = scenario.diameterM;
     return !scenario.revision.empty() && std::isfinite(d[0]) && d[0] > d[1] && d[1] > d[2] && d[2] > 0
+        && scenario.blockAreaSpread >= 0 && scenario.blockAreaSpread < 1
+        && d[0]*std::sqrt(1-scenario.blockAreaSpread) > d[1]
         && scenario.minAspect > 0 && scenario.minAspect <= 1
         && scenario.minThicknessRatio > 0 && scenario.minThicknessRatio <= scenario.maxThicknessRatio
         && scenario.maxThicknessRatio <= 1 && scenario.burialFraction >= 0 && scenario.burialFraction < 1;
@@ -82,13 +84,18 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
         const double areaShare = M_PI / 4 * ratio * ratio;
         if (!(areaShare > 0)) throw std::invalid_argument("Invalid fragment scale");
         int emitted = 0;
+        double remaining = shares[i+2];
         // An incomplete final disk stays in the unresolved field. Bound
         // the loop even when the expected grain count is in the millions.
-        for (int slot=0; slot<maxTrials && (slot+1)*areaShare <= shares[i+2]; ++slot) {
+        for (int slot=0; slot<maxTrials; ++slot) {
             const auto key = graph::mixed(graph::mixed(seed+i)+slot);
+            const double scale = i==0 ? 1 + scenario.blockAreaSpread*(2*unit(key+5)-1) : 1;
+            const double share = areaShare*scale;
+            if (share > remaining) break;
+            remaining -= share; // rejected and hidden trials still reserve their budget
             const double x = cell.widthM*(unit(key)-.5), y = cell.widthM*(unit(key+1)-.5);
             const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
-            const double major = diameter/std::sqrt(aspect), minor = major*aspect;
+            const double major = diameter*std::sqrt(scale)/std::sqrt(aspect), minor = major*aspect;
             const double radius = .5*major;
             if (std::any_of(occupied.begin(),occupied.end(),[&](const Disk& other) {
                 const double dx = x-other.x, dy = y-other.y, gap = radius+other.radius;
@@ -100,9 +107,9 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
                 (scenario.maxThicknessRatio-scenario.minThicknessRatio)*unit(key+3));
             out.fragments.push_back({"fragment-1-"+std::to_string(key),static_cast<Layer>(i),x,y,{major,minor,thickness},
                                      thickness*scenario.burialFraction,360*unit(key+4)});
+            residual[i+2] -= share;
             if (++emitted == cap[i] && i+1 == layers) break;
         }
-        residual[i+2] -= emitted * areaShare;
     }
     out.count.value = double(out.fragments.size());
     return out;

@@ -25,28 +25,47 @@ def scene(data, body, *args, site=operator, caps=forms):
         input=data, env=dict(os.environ, SPLATIVERSE_FRAGMENT_SITE=site, SPLATIVERSE_RESOURCES=""), timeout=10))
 
 
-def check(result, support, centre):
+def tile(lat, lon):
+    """Count L0 bins independently, ignoring each cube face's axis order."""
+    p = [math.cos(lat)*math.sin(lon), math.sin(lat), math.cos(lat)*math.cos(lon)]
+    face = max(range(3), key=lambda i: abs(p[i]))
+    dominant = p.pop(face)
+    return (face, dominant < 0, *(math.floor(32768 + math.atan2(v, abs(dominant))*131072/math.pi)
+                                  for v in p))
+
+
+def check(result, support, centre, width=40):
     assert '(fragments "' + file + '")' in result["scene"], result.get("said")
     report = result["fragments"]
     patch = json.loads(result["files"][file])
     assert patch["support"] == report["support"] == support and patch["version"] == 1
-    assert patch["id"] == report["id"] and report["centre"] == centre and report["widthM"] == 40
+    assert patch["id"] == report["id"] and report["centre"] == centre and report["widthM"] == width
     seeds = patch["instances"]
     assert 0 < len(seeds) <= 600 and len({p["id"] for p in seeds}) == len(seeds)
     for model in ("chip", "block"):
-        assert sum(p["model"] == model for p in seeds) == report[model+"s"] > 0
+        assert sum(p["model"] == model for p in seeds) == report[model+"s"]
+    assert report["chips"] > 0
+    homes, sizes = set(), set()
     area = 0.
     for p in seeds:
         major, minor, up = p["axesM"]
         assert 8 >= major >= minor >= up >= .03 and 0 <= p["burialM"] < up
+        if p["model"] == "block":
+            assert .30 <= major*minor/1.2**2 <= 1.70
+            sizes.add(round(math.sqrt(major*minor), 2))
         assert len(p["albedo"]) == 3 and all(0 <= c <= 1 for c in p["albedo"])
         lat, lon = math.radians(p["latitudeDeg"]), math.radians(p["longitudeDeg"])
         north, east = map(math.radians, centre)
         half = math.sin((lat-north)/2)**2 + math.cos(lat)*math.cos(north)*math.sin((lon-east)/2)**2
         distance = 2*report["referenceRadiusM"]*math.asin(math.sqrt(half))
-        assert 1 + major/2 <= distance < math.hypot(20,20)
+        assert 1 + math.hypot(major,minor)/2 <= distance < math.hypot(width/2,width/2)
+        homes.add(tile(lat,lon))
         area += math.pi/4*major*minor
-    assert math.isclose(sum(report["residualCover"]) + area/40**2, 1.)
+    assert len(homes) <= 48
+    if width == 40:
+        assert len(sizes) > 1
+    assert min(report["residualCover"]) >= 0
+    assert math.isclose(sum(report["residualCover"]) + area/width**2, 1.)
     return patch
 
 
@@ -69,6 +88,11 @@ with tempfile.TemporaryDirectory() as cache:
     water = scene(frozen, "p13", "--at=0,0", site="0,0")
     check(water, "frozen-sea", [0,0])
     assert water["fragments"]["referenceRadiusM"] == 6371000 != water["fragments"]["physicalRadiusM"]
+    # A 40 m survey on this moon used to exceed fragment-v1's 64 L0 tiles.
+    small = generate("6")
+    for mark in ("0,0", "0,45", "35.264389682754654,45"):  # cube face, seam, corner
+        moon = scene(small, "p12.m1", "--at="+mark, site=mark)
+        check(moon, "ground", list(map(float,mark.split(","))), width=6)
     unknown = [json.loads(row) for row in frozen.splitlines()]
     next(b for b in unknown if b.get("id") == "p13")["sea-of"]["value"] = None
     absent(scene("\n".join(map(json.dumps, unknown)).encode(), "p13"))

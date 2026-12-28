@@ -25,6 +25,7 @@ struct FragmentScenario {
     // Circular-equivalent plan diameters, from blocks down to grains.
     std::array<double,3> diameterM;
     double minAspect, minThicknessRatio, maxThicknessRatio, burialFraction;
+    double blockAreaSpread = 0.; // uniform half-range as a fraction of nominal plan area
 };
 FragmentScenario exampleScenario();
 struct Limits { int blocks, chips, grains; };

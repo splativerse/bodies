@@ -226,10 +226,15 @@ application from its own checkout.
 | `SPLATIVERSE_FRAGMENT_SITE=-7.3377269,-28.3366886 ./splat 190` | `go p5 -7.3377269 -28.3366886` |
 | `SPLATIVERSE_FRAGMENT_SITE=0,0 ./splat 10` | `go p13 0 0` |
 
-The patch uses 25 cells of 8 m, with 4 m survey radii and a 1 m filter.
-Each cell emits at most six blocks and eighteen chips. The illustrative
-plan diameters are 1.2 m and 12 cm. A fixed 1 m circle around the centre
-stays clear. The `fragments` receipt reports counts, both radii and mean
+The full 40 m patch uses 25 cells of 8 m. On smaller bodies the patch
+shrinks to nine cells or one, reducing the final cell width down to 3 m
+if needed. This keeps even a cube corner within the 64-tile limit of
+`fragment-v1`. The survey radius is half the cell width, with a 1 m filter.
+Each cell emits at most six blocks and eighteen chips. The illustrated
+block footprints vary uniformly in area by ±70% around that of a 1.2 m
+disk, giving equivalent diameters of about 0.66 to 1.56 m. Chips use a
+12 cm disk. A fixed 1 m circle around the centre stays clear. The
+`fragments` receipt reports width, counts, both radii and mean
 area shares left unresolved, including all fine grains. Ray receives
 linear reflectance from `ground-color` on dry ground. The frozen case
 shares the assumed surface ice reflectance and displays local metre

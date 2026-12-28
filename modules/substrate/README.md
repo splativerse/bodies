@@ -44,15 +44,20 @@ excludes the observer, epoch, evaluation order and display limits.
 Change the scenario revision whenever the size assumptions change.
 
 The example uses circular-equivalent plan diameters of 1.2 m for blocks,
-80 mm for chips and 1.5 mm for grains. Each trial draws an ellipse with
-the same projected area, a minor-to-major ratio from 0.6 to 1 and a
+80 mm for chips and 1.5 mm for grains. A scenario can set
+`blockAreaSpread` to vary plan area uniformly around its nominal value.
+For example, 0.7 gives 30% to 170% of the nominal area, multiplying each
+horizontal extent by the square root of that factor. Even the smallest
+block must exceed the chip diameter. Each trial draws an ellipse with
+a minor-to-major ratio from 0.6 to 1 and a
 thickness from 35% to 75% of the minor axis. A quarter of this thickness
 sits below the local support. These are uncalibrated assumptions. The
 provider's material and grade influence cover. No model of weathering,
 sublimation or aerodynamic transport is implied.
 
-For each layer, the trial count is its covered area divided by the
-ellipse area, rounded down and limited to 128. Larger fragments reserve
+Each layer spends its covered area one trial ellipse at a time, up to
+128 trials. Stop when the next ellipse would exceed the remaining area.
+Rejected trials stay in the unresolved cover. Larger fragments reserve
 their enclosing disks first. Reducing the emitted count preserves a
 prefix in each layer, including when another layer becomes hidden.
 The check is local to a cell. Adjacent cells may overlap.
