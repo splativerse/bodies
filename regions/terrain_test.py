@@ -23,7 +23,7 @@ def run(*args, data=lines(star, body), name="p2", fails=False):
         assert p.returncode and p.stderr and not p.stdout
         return
     assert p.returncode == 0, p.stderr
-    return p.stdout if args[0] == "--terrain-map" else json.loads(p.stdout)
+    return p.stdout if args and args[0] == "--terrain-map" else json.loads(p.stdout)
 
 
 def sample(lat=3.25, lon=-100.75, **options):
@@ -34,7 +34,13 @@ site = sample()
 meta = site["terrain"]
 assert meta["seed"] == str(star["seed"]) and meta["unit"] == "m"
 assert math.isclose(meta["limitM"], 150e6 / (3300 * 10))
-assert run("--terrain")["terrain"] == meta
+automatic = run()
+assert automatic["terrain"] == meta and automatic == run("--terrain")
+assert "there is no air" in " ".join(automatic["says"])
+unknown = run(data=lines(star, dict(body, air={"value": "can stay"})))
+assert "no positive air pressure" in " ".join(unknown["says"])
+fallback = run(data=lines(star, {k: v for k, v in body.items() if k != "gravity"}))
+assert "terrain" not in fallback and "gravity" in " ".join(fallback["says"])
 assert sample(data=lines(body, star)) == site
 assert sample(45, -180)["heightM"] == sample(45, 180)["heightM"]
 for pole in [-90, 90]:
@@ -57,6 +63,7 @@ header, raw = run("--terrain-map").split(b"\ndata\n", 1)
 assert header.splitlines() == [b"ray-map 1", b"size 720 360", b"from -180 -90", b"step 0.5",
                                b"fields height", b"note terrain " + meta["id"].encode()]
 grid = struct.unpack("<259200f", raw)
+assert automatic["heightRangeM"] == [min(grid), max(grid)]
 assert -meta["limitM"] <= min(grid) < 0 < max(grid) <= meta["limitM"]
 for i, j in [(0, 0), (719, 359), (158, 186), (719, 143), (0, 143)]:
     assert grid[720 * j + i] == sample(j / 2 - 89.75, i / 2 - 179.75)["heightM"]

@@ -82,7 +82,7 @@ when the dry terrain adapter is available. The portrait exaggerates slopes.
 
 When Ray advertises `planet height-map`, supply the usual `--plate` and
 `--maps` options with an existing writable map directory. For a dry body,
-`looks` evaluates the [metric relief provider](../regions/README.md#opt-in-to-dry-terrain)
+`looks` evaluates the [metric relief provider](../regions/README.md#dry-terrain)
 in process. The first visit streams a complete grid to an atomic file.
 Other viewpoints reuse the file after checking its length and header.
 `--quick`, `globe` and `moons` skip dry terrain generation.

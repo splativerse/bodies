@@ -1,4 +1,4 @@
-// Climate boundaries, coasts and snow lines. Optional dry terrain queries
+// Climate boundaries, coasts and snow lines. Dry terrain queries
 // use the same morphology as plate. See README.md for output formats.
 #include "../climate/printed.h"
 #include "../climate/table.h"
@@ -129,10 +129,24 @@ int run(int count, char** argument) {
     const auto body = climate::printedBody(bodies, id);
     if (body.isEmpty()) return std::fprintf(stderr, "There is no %s.\n", qPrintable(id)), 1;
 
+    const auto kind = body["kind"].toString(), cls = climate::printedValue(body, "class").toString();
+    const auto stands = looks::groundOf(body);
+    const bool solid = (kind == "planet" || kind == "moon") && cls != "giant" && cls != "hulled";
+    const bool dry = stands == looks::Ground::Rock || stands == looks::Ground::Ice;
     std::optional<terrain::Source> generated;
     QJsonObject out{{"body", id}};
-    if (mode == Terrain || mode == Map || mode == Site) {
-        generated = terrain::fromPrinted(bodies, body);
+    QJsonArray says, reasons;
+    if (mode == Terrain || mode == Map || mode == Site || (mode == Default && solid && dry)) {
+        try {
+            generated = terrain::fromPrinted(bodies, body);
+        } catch (const std::runtime_error& error) {
+            if (mode != Default) throw; // never substitute an explicitly requested survey
+            const QString why = "Dry relief unavailable. " + QString::fromUtf8(error.what());
+            says << why;
+            reasons << why;
+        }
+    }
+    if (generated) {
         if (mode == Map) {
             QFile stream;
             if (!stream.open(stdout, QIODevice::WriteOnly)) throw std::runtime_error("Cannot open terrain output.");
@@ -154,41 +168,47 @@ int run(int count, char** argument) {
     }
     out["classes"] = QJsonArray();
     for (const char* what : {"outlines", "coasts", "snow"}) out[what] = QJsonObject{{"coarse", QJsonArray()}, {"fine", QJsonArray()}};
-    QJsonArray says;
     const auto print = [&] { out["says"] = says, std::printf("%s\n", QJsonDocument(out).toJson(QJsonDocument::Compact).constData()); return 0; };
-    const auto kind = body["kind"].toString(), cls = climate::printedValue(body, "class").toString();
     if (kind != "planet" && kind != "moon") return says << id + " is a " + kind + ". It has no ground.", print();
     if (cls == "giant" || cls == "hulled") return says << id + " has no ground, only gas.", print();
-    const bool hasAir = climate::printedValue(body, "pressure").toDouble() > 0;
-    if (!generated && !hasAir) return says << id + " has no air, so there are no climates to tell apart.", print();
-
-    QJsonArray reasons; // more than a figure has room for
+    const auto air = climate::printedValue(body, "air").toString();
+    const auto pressure = climate::printedValue(body, "pressure");
     climate::Climate c;
     const auto warmth = body["warmth"].toObject();
-    if (!hasAir) c.outside = "no positive air pressure is available";
+    if (air == "lost" || air == "frozen" || pressure.toDouble(-1) == 0)
+        c.outside = air == "frozen" ? "the atmosphere has frozen out" : "there is no air";
+    else if (!(pressure.toDouble() > 0)) c.outside = "no positive air pressure is available";
     else if (warmth["value"].isDouble()) c = climate::climateOf(climate::fromPrinted(bodies, id));
     else c.outside = warmth.isEmpty() ? "it was not asked for" : warmth["none"].toString().toStdString();
     const bool known = c.outside.empty();
-    if (generated) reasons << "Dry relief follows the seeded portrait. Material strength and gravity bound the estimated elevation.";
-    else reasons << "Ray's own planet stands in for the heights and coasts of every body with ground.";
+    if (!generated && !(pressure.toDouble() > 0))
+        return says << "No climate is known: " + QString::fromStdString(c.outside) + ".", print();
+    if (generated) {
+        reasons << "The portrait and this map use the same dry relief. Material strength and gravity bound the estimated elevation.";
+        if (!known) reasons << "No climate is known: " + QString::fromStdString(c.outside) + ".";
+    } else if (mode == Heights) reasons << "The supplied height grid sets the elevations and coasts.";
+    else reasons << "Ray's seed 1 terrain supplies heights and coasts for this map.";
     if (known) {
         reasons << "The climate is that of " + id + ", by latitude and height. How dry a place is, is not known, so no desert, steppe or dry season is shown.";
         if (!c.note.empty()) reasons << "On the climate: " + QString::fromStdString(c.note) + ".";
     }
 
-    // The default follows the current Ray scene adapter.
-    const auto stands = looks::groundOf(body);
-    const int drawn = stands == looks::Ground::Sea || stands == looks::Ground::Frozen ? looks::seaPercent(body) : 0;
+    const int drawn = dry ? 0 : looks::seaPercent(body);
     int shown = drawn;
     std::vector<int16_t> height;
     if (!generated) height = groundFrom(file.isEmpty() ? fileFor(drawn, shown) : file);
     regions::Labels places{wide, high, std::vector<int>(size_t(wide) * high)}, snow = places;
+    double low = 0, peak = 0;
     for (int j = 0; j < high; ++j) {
         const double latitude = latitudeOf(j), from = known ? snowFrom(c, latitude) : 0;
         for (int i = 0; i < wide; ++i) {
             const size_t k = size_t(j) * wide + i;
             if (!generated && height[k] == wet) { places.cell[k] = snow.cell[k] = Sea; continue; }
             const double elevation = generated ? generated->cell(i, j) : height[k];
+            if (generated) {
+                if (!k || elevation < low) low = elevation;
+                if (!k || elevation > peak) peak = elevation;
+            }
             places.cell[k] = known ? classAt(c, latitude, elevation) : Land;
             snow.cell[k] = known && (from < 0 || elevation >= from) ? White : Bare; // below 0: also in basins deeper than the sea
         }
@@ -219,7 +239,12 @@ int run(int count, char** argument) {
         classes << one;
     }
     // The coasts are those of the nearest share of sea for which there is a file, so they can differ a little from Ray's.
-    if (generated) says << "Estimated dry relief above the body's reference sphere.";
+    if (generated) {
+        out["heightRangeM"] = QJsonArray{low, peak};
+        const QString range = QString("Estimated relief spans %1 to %2 m relative to the reference sphere.").arg(qRound64(low)).arg(qRound64(peak));
+        says << range;
+        reasons << range;
+    } else if (mode == Heights) says << "Using the supplied height grid.";
     else if (!drawn) says << "Heights: Ray's own planet, without a sea.";
     else if (drawn == shown) says << QString("Heights and coasts: Ray's own planet, %1 % sea.").arg(shown);
     else says << QString("Heights and coasts: Ray's own planet with %1 % sea. Ray draws %2 %.").arg(shown).arg(drawn), reasons << QString("There are maps for some shares of sea only, and that of %1 % is the nearest. Ray's coasts lie a little beside these.").arg(shown);

@@ -19,7 +19,7 @@ supply physical altitude or collision data. Use `--map` for ordinary
 display. Ring strips retain their opacity in both modes.
 
 For estimated metre elevations on dry worlds, use the
-[regions terrain queries](../regions/README.md#opt-in-to-dry-terrain).
+[regions terrain queries](../regions/README.md#dry-terrain).
 They evaluate the same crater and roughness functions directly, before
 the portrait applies shading or quantizes its height channel.
 

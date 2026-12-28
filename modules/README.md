@@ -37,7 +37,7 @@ The [dry terrain adapter](surface/height_map.cpp) registers
 `bodies.surface.height-map` only when the selected renderer advertises
 `planet height-map`. It requires a host star, the planet and moon
 relationships and the physical inputs listed in the
-[terrain contract](../regions/README.md#opt-in-to-dry-terrain).
+[terrain contract](../regions/README.md#dry-terrain).
 The [scene adapter](../looks/README.md#dry-terrain-in-ray) supplies the
 map, its field ID and the renderer's relief scale. Ray retains control of
 local detail, collision, weather and plants. Wet bodies still use Ray's

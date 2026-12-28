@@ -78,9 +78,13 @@ int main(int count, char** argument) {
         std::map<int, double> cells;
         for (const QJsonValue c : body["classes"].toArray()) cells[of(c["letters"])] = c["share"].toDouble();
         check(!body["says"].toArray().isEmpty(), name + ": says what stands in");
+        if (name == "p1.json") {
+            check(body["terrain"]["model"] == "dry-v1" && cells.size() == 1 && cells.count(of("land")), "airless relief without climate");
+            check(body["heightRangeM"][0].toDouble() < 0 && body["heightRangeM"][1].toDouble() > 0, "dry basins and ridges");
+        }
         if (cells.empty()) continue;
         // The share of sea is that of the body, or of the nearest file: 11 % has 10, 64 has 60, 97 has 95, and no sea is none.
-        const double wet = cells.count(of("sea")) ? cells[of("sea")] : 0, wished = name == "dry.json" ? 0 : name == "p12-wet.json" ? .6 : name == "p4.json" ? .95 : .1;
+        const double wet = cells.count(of("sea")) ? cells[of("sea")] : 0, wished = name == "dry.json" || name == "p1.json" ? 0 : name == "p12-wet.json" ? .6 : name == "p4.json" ? .95 : .1;
         check(std::abs(wet - wished) < .012, name + ": " + std::to_string(wet) + " of the map is sea, not " + std::to_string(wished));
         check((wished > 0) == !body["coasts"]["fine"].toArray().isEmpty(), name + ": coasts are there if there is a sea");
         // The sea first, and then from cold to warm.

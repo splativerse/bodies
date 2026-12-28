@@ -23,21 +23,28 @@ It reads the bodies as [system](../system/README.md) prints them with their clim
 
 To fill a region, note that a line around a pole is not closed: it runs from one side of the map to the other. `poles` says what lies beyond it.
 
-## Opt in to dry terrain
+## Dry terrain
 
-For a rocky or icy body with a known zero sea fraction, use the following
-commands from the Bodies checkout. Supply the same resolved system to each.
+`regions BODY` automatically selects the dry relief model for eligible
+rocky or icy bodies with a known zero sea fraction. If a required input
+is unavailable, the response explains why and omits `terrain`. Where a
+climate is available, the existing height grid supplies a fallback.
+`--heights FILE` overrides automatic selection.
+
+The following commands use the same resolved system from the Bodies checkout.
 
 ```sh
 build/bin/system - --with climate < system/kept-190.jsonl > /tmp/terrain-system.jsonl
-build/bin/regions p8 --terrain < /tmp/terrain-system.jsonl
+build/bin/regions p8 < /tmp/terrain-system.jsonl
 build/bin/regions p8 --terrain-at 3.25 -100.75 < /tmp/terrain-system.jsonl
 build/bin/regions p8 --terrain-map < /tmp/terrain-system.jsonl > /tmp/p8.map
 ```
 
-* `--terrain` computes the standpoint with estimated elevations at cell
-  centers. A missing climate yields `land` and a reason. The climate table
-  clamps elevations outside its range to the nearest modeled height.
+* The default standpoint uses estimated elevations at cell centers.
+  `heightRangeM` gives the lowest and highest samples on this grid.
+  A missing climate yields `land` and a reason. An airless world still
+  has relief. The climate table clamps elevations outside its range to the
+  nearest modeled height. Add `--terrain` to require dry relief explicitly.
 * `--terrain-at LAT LON` evaluates one point directly. Angles are degrees
   north and east in the body frame, with north along +Y and longitude zero
   along +Z. `heightM` is signed elevation relative to the reference sphere.
@@ -69,14 +76,15 @@ does not model crustal thickness, relaxation over time or local collisions.
 The input must identify a host star with a nonnegative signed 64-bit
 integer seed and age in Gyr, a planet or moon with class `rock` or
 `ice and rock`, radius in Earth radii, gravity in m/s², balance temperature
-in K, ice fraction, air retention and zero sea fraction. Missing values,
+in K, ice fraction, air retention and zero sea fraction. For an explicit
+`--terrain`, `--terrain-at` or `--terrain-map` request, missing values,
 wrong units and unsupported surfaces give a diagnostic and nonzero exit.
-Only one of these modes or `--heights` can be used at once. The default
-`regions` command keeps the existing terrain described below. For a
-[generated dry Ray scene](../looks/README.md#dry-terrain-in-ray), use
-`--terrain` and compare the `terrain.id` values before combining views.
+Only one of these modes or `--heights` can be used at once. Compare
+`terrain.id` with the [generated Ray scene](../looks/README.md#dry-terrain-in-ray)
+before combining views. The reported range excludes Ray's relief scaling
+and added local detail.
 
-## Default terrain and climate
+## Wet worlds, fallback terrain and climate
 
 - **Heights and coasts** come from saved samples of Ray's seed 1 terrain. The current landscape adapter and the map choose the ground and sea fraction with [ground.h](../looks/ground.h). The map uses the nearest available percentage from 0, 5, 10, 20, 30, 40, 50, 60, 71, 80, 90 and 95. When the fractions differ, `says` gives both and the mapped coast may differ from the rendered one. A body without a sea uses terrain without plates. Each grid, such as [ground-71.heights](ground-71.heights), records the source Ray revision and stores heights in whole metres at half-degree intervals. Use `--heights FILE` to supply another grid.
 - **The climate** is that of the body, by latitude and height, from [climate](../climate/README.md).
