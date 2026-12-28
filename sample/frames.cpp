@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "sea.h"
 #include "scene/scene.h"
 #include <algorithm>
 #include <cmath>
@@ -176,5 +177,7 @@ void registerProviders(graph::Providers& p) {
         const auto pull = number(s.graph, e, "gravity") * ratio * ratio;
         return vector(xyz(s.get(e.id, "bodies.offset")) * (pull / distance));
     }});
+    p.add({"bodies.sea-covered", "", seaHosts, uniformSea});
+    registerSea(p);
 }
 } // namespace frames

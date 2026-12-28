@@ -37,6 +37,40 @@ leaves the default rows and generation revision unchanged.
 for resolved catalogues, including those made without `--with standpoint`.
 Pass `--with climate` to include modeled climate facts where available.
 
+## Sea material
+
+The [`bodies.surface.material` extension](sea_material.h) supplies a reference
+material for a sea on a planet or moon. Inspect the rules and their inputs
+directly from the generator.
+
+```sh
+build/bin/system --schema | jq '.extensions[] | select(.name == "bodies.surface.material")'
+build/bin/system - --with climate --inspect p12.sea-tension < system/kept-190.jsonl
+build/bin/system 10 --with climate --inspect p13.sea-index
+build/bin/system 685713 --with climate --inspect p2.sea-phase
+```
+
+`sea-phase` requires ground, a positive sea fraction and a supported
+condensate. For water, `frozen` selects the solid reference and `may be liquid`
+selects the liquid reference. The assessment follows `water`, including its
+climate refinement when requested. On 685713 p2 a methane inventory is
+unknown. Its phase and coefficients remain null. Zero coverage, absent ground
+and unsupported material models have separate reasons in `none`.
+
+| Reference | `sea-density` (kg/m³) | `sea-index` (589 nm) | `sea-tension` (N/m) |
+| --- | ---: | ---: | ---: |
+| Liquid water | 998.2 | 1.333 | 0.0727361 |
+| Ice | 917 | 1.309 | Inapplicable |
+
+The [density table](https://openstax.org/books/university-physics-volume-1/pages/14-1-fluids-density-and-pressure)
+uses water at 20 °C and ice at 0 °C. The [optical reference](https://openstax.org/books/university-physics-volume-3/pages/1-1-the-propagation-of-light)
+is a single visible wavelength. The liquid tension uses the ordinary-water
+column at 20 °C in [IAPWS G14-19, table 2](https://www.iapws.org/relguide/Seawater-Surf.pdf#page=4).
+These estimates ignore salinity, local pressure, temperature gradients and
+seasonal phase changes. The graph reports the approximation in `note` and
+the derivation in `--inspect`. Query a [point](../sample/README.md#surface-at-a-point)
+separately to determine whether the sea covers a location.
+
 ## The data
 
 One body stands on each line, as JSON: the star, then each planet from the inside out, each with its ring and moons behind it.

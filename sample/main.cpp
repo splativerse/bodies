@@ -23,12 +23,15 @@ QJsonObject answer(const graph::Value& v, const std::string& unit) {
     if (!v.is()) {
         out["value"] = QJsonValue::Null;
         out["none"] = text(v.none);
-    } else if (v.list.empty()) out["value"] = checked(v.number);
+    } else if (v.isText) out["value"] = text(v.text);
+    else if (v.list.empty()) out["value"] = checked(v.number);
     else {
         QJsonArray a;
         for (const auto x : v.list) a.append(checked(x));
         out["value"] = a;
     }
+    if (!v.note.empty()) out["note"] = text(v.note);
+    if (v.is()) out["origin"] = graph::nameOf(v.origin);
     return out;
 }
 }
@@ -45,14 +48,15 @@ int main(int argc, char** argv) try {
     }
     auto data = graph::fromLines(module, {std::istreambuf_iterator<char>(std::cin), {}});
     graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
+    world.parts.insert("climate");
     frames::validate(world, argv[1]);
     graph::Sample sample(world, providers, {argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])});
     QJsonArray entries;
     for (int i = 7; i < argc; ++i) {
         frames::validate(world, argv[i]);
         QJsonObject row{{"id", QString::fromUtf8(argv[i])}};
-        for (auto key : {"bodies.offset", "bodies.distance", "bodies.height", "bodies.gravity"})
-            row[key] = answer(sample.get(argv[i], key), providers.find(key)->unit);
+        for (const auto& [key, provider] : providers.registered())
+            row[text(key)] = answer(sample.get(argv[i], key), provider.unit);
         entries.append(row);
     }
     auto& frame = sample.frame;

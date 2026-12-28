@@ -78,8 +78,41 @@ query("p9", "star", data='{"id":"star","seed":190}\n{"id":"p9","kind":"scene","p
 
 schema = json.loads(subprocess.check_output([sample, "--schema"]))
 assert schema["module"] == "sample" and "scene" in schema["kinds"]
-assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in ("height", "offset", "gravity", "distance")}
+assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
+    "height", "offset", "gravity", "distance", "sea-covered", "sea-phase", "sea-density", "sea-index", "sea-tension")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(not p["footprints"] for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]
 assert any(r["type"] == "edge" and r["kind"] == "planet" and r["name"] == "moon" for r in scenes["requires"])
+
+material, = [e for e in schema["extensions"] if e["name"] == "bodies.surface.material"]
+assert {(r["kind"], r["name"]) for r in material["requires"]} == {
+    (kind, name) for kind in ("planet", "moon") for name in ("ground", "sea", "sea-of", "water")}
+
+
+def inspect(seed, target, *overrides):
+    args = [system, seed, "--with", "climate", "--inspect", target]
+    for override in overrides:
+        args.extend(["--set", override])
+    return json.loads(subprocess.check_output(args, input=kept if seed == "-" else "", text=True))
+
+
+# A global estimate can be used to prepare a material. It cannot locate a coast.
+liquid = inspect("-", "p12.sea-phase")
+assert liquid["value"] == "liquid" and "estimate" in liquid["note"]
+assert {p["property"] for p in liquid["reads"]} == {"ground", "sea", "sea-of", "water"}
+assert inspect("-", "p12.sea-tension")["value"] == .0727361
+assert "shoreline" in one["p12"]["bodies.sea-covered"]["none"]
+assert value(one, "p12", "sea-density") is None
+assert "no ground" in inspect("-", "p4.sea-density")["none"]
+assert "methane" in inspect("685713", "p2.sea-phase")["none"]
+assert "no sea" in inspect("10", "p13.sea-density", "p13.sea=0", "p13.sea-phase=liquid")["none"]
+assert inspect("10", "p13.sea-density", "p13.sea-of=methane", "p13.sea-phase=liquid")["value"] is None
+ice = query("p13", "p13", xyz=(0, 0, 5e6), data='{"id":"star","seed":10}')
+assert value(ice, "p13", "sea-covered") == 1 and value(ice, "p13", "sea-phase") == "solid"
+for name, expected, unit in (("sea-density", 917, "kg/m3"), ("sea-index", 1.309, ""), ("sea-tension", None, "N/m")):
+    result = ice["p13"]["bodies." + name]
+    reference = inspect("10", "p13." + name)
+    assert result["value"] == reference["value"] == expected
+    assert result["unit"] == reference["unit"] == unit
+    assert "none" in result if expected is None else "Reference" in result["note"]

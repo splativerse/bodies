@@ -27,7 +27,7 @@ inline Value tidal(Ask& a) {
     return 10.5 * (solidK2 / solidQ) * G * parent * parent * n * e * e * std::pow(r / (distance * distance), 3) / (4 * pi);
 }
 
-constexpr double density = 917; // ice Ih, kg/m3
+constexpr double density = iceDensity;
 inline Value shell(Ask& a) {
     const auto column = a.value("ice-column");
     if (!column.is()) return column;

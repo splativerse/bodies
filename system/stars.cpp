@@ -3,6 +3,7 @@
 #include "stars.h"
 #include "standpoint.h"
 #include "geology.h"
+#include "sea_material.h"
 #include "../climate/rows.h"
 #include <cmath>
 
@@ -104,6 +105,7 @@ Module make() {
     m.nothing = {"no", "none", "lost"}, m.tells = {"class", "mass", "light"};
     addClimate(m, Planet | Moon);
     geology::install(m);
+    material::install(m);
     installStandpoint(m);
     m.example = "p3.mass=2", m.examples = "p3.mass=2, \"p1.mass=1 jupiter\", p2.room=none";
     return m;

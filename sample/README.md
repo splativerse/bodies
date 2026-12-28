@@ -34,7 +34,7 @@ sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl
 The point is a local displacement from FRAME in metres. Time is signed simulation seconds since the generated snapshot. RADIUS is the nonnegative footprint radius in metres.
 One JSON object echoes the request, identifies the frame's source for a scene, and lists targets in the requested order.
 Every property reports a unit and a value. When unavailable it reports a null value and a reason under `none`.
-All four providers currently require radius zero. Unknown entries and malformed requests fail on stderr with nonzero status.
+The built-in providers require radius zero. Unknown entries and malformed requests fail on stderr with nonzero status.
 
 | Property | Meaning |
 | --- | --- |
@@ -48,6 +48,33 @@ The final two properties apply only to bodies. Gravity excludes rotation, other 
 It advances independent ellipses using the graph periods, with eccentricity capped at 0.99, and rotates each body around its own pole using its sidereal day.
 These are illustrative trajectories. The graph describes a generated epoch, with no measured ephemeris or interaction between orbits.
 The observer and target share a clock. Only translations below their nearest common ancestor enter the difference. Local coordinates use doubles throughout. The physical metre here is independent of the scale `looks` uses for Ray's ground.
+
+## Surface at a point
+
+The sampler projects the point radially onto the target body. The result describes
+that surface even when the point is above it. A query at the centre has no
+direction. The scene time affects the projection through the frame transforms.
+The [sea material model](../system/README.md#sea-material) uses a static climate
+estimate equivalent to `system --with climate`.
+
+```sh
+echo '{"id":"star","seed":10}' | build/bin/sample p13 0 0 5000000 0 0 p13
+cat system/kept-190.jsonl sample/examples.jsonl | build/bin/sample harbour 0 0 0 0 0 p12
+```
+
+The first surface has complete ice coverage. `bodies.sea-covered` is 1,
+`bodies.sea-phase` is `solid`, and `bodies.sea-density` and `bodies.sea-index`
+report ice reference values. `bodies.sea-tension` is unavailable for a solid.
+The second body has partial coverage. A scene named `harbour` gives no evidence
+of a shoreline. All five values remain null with an explanation. For a known
+dry body the sampler returns 0 for coverage and null material properties.
+
+A host can supply its own point coverage before calling
+[`registerSea`](sea.h). The provider must cover planets and moons and return
+a dimensionless 0, 1 or a missing value. It receives the same frame,
+displacement, time and footprint as the material query. Reference values at
+covered points retain the limitations in `note`. They cannot establish a
+local melt, salinity, temperature or wave field.
 
 ## Generated candidates
 
