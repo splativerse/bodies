@@ -4,6 +4,7 @@
 #include "standpoint.h"
 #include "geology.h"
 #include "sea_material.h"
+#include "wind.h"
 #include "thermal.h"
 #include "../climate/rows.h"
 #include <cmath>
@@ -108,6 +109,7 @@ Module make() {
     geology::install(m);
     thermal::install(m);
     material::install(m);
+    wind::install(m);
     installStandpoint(m);
     m.example = "p3.mass=2", m.examples = "p3.mass=2, \"p1.mass=1 jupiter\", p2.room=none";
     return m;

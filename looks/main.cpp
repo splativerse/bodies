@@ -2,6 +2,7 @@
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
 #include "crossing.h"
+#include "../modules/surface/wind.h"
 #include "sky.h"
 #include "../system/stars.h"
 #include "../modules/surface/surface.h"
@@ -114,6 +115,9 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
     if (ray.count("surface-gravity")) wish.adapters.push_back(surface::registerGravity(graph));
+    if (has("planet", "sea") && has("sea-wind", "at") && has("sea-wind", "offset") &&
+        has("sea-wind", "toward") && has("sea-wind", "speed"))
+        wish.adapters.push_back(surface::registerSeaWind(graph));
 }
 
 int main(int argc, char** argv) {

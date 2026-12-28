@@ -42,3 +42,24 @@ The [scene adapter](../looks/README.md#dry-terrain-in-ray) supplies the
 map, its field ID and the renderer's relief scale. Ray retains control of
 local detail, collision, weather and plants. Wet bodies still use Ray's
 existing ground.
+
+## Anchor a local wind observation
+
+The optional `bodies.wind.observation` extension accepts a steady wind on
+a planet or moon. The chart centre is body-fixed. Positive offsets point
+east and north. The bearing is where the air moves, clockwise from north.
+Missing wind leaves the scene unchanged. Stating zero requests calm.
+
+```sh
+build/bin/system 23 --with climate \
+  --set p4.wind-latitude=42.054345 --set p4.wind-longitude=131.4098924 \
+  --set p4.wind-east=900 --set p4.wind-north=0 \
+  --set p4.wind-toward=65 --set p4.wind-speed=9 |
+  build/bin/looks --ray-forms "$("$RAY" --forms)" --scenes ../ray/scenes --place coast p4
+```
+
+The `bodies.surface.sea-wind` adapter requires a liquid sea and Ray's
+`sea-wind` form. Both offsets can be omitted to sample the chart centre.
+Incomplete coordinates or out-of-range speeds leave a diagnostic. Ray
+checks wetness and reports whether the terrain grid bounds the fetch.
+A single observation cannot reconstruct a global or time-varying wind field.
