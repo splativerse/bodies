@@ -8,6 +8,7 @@
 #include "../climate/table.h"
 #include "../neighborhood/neighborhood.h"
 #include "../system/glow.h"
+#include "../system/physics.h"
 #include "../system/printed_standpoint.h"
 #include <QFile>
 #include <QJsonObject>
@@ -15,6 +16,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 QJsonObject find(const QJsonArray& bodies, const QString& id) {
@@ -263,7 +265,13 @@ Light lightOf(const QJsonObject& star, double far, double light, bool inSpace) {
 // The sun of continents.scene is the Sun at the Earth, low and a little warm. This makes it
 // the star, which stands `toward` there, along the axes of the planet.
 const char* const noSun = "The sun in continents.scene is written in another way than looks knows.";
-bool putSun(QString& text, const Frame& frame, const places::Vec& toward, const Light& light, bool free) {
+struct SunBinding {
+    air::Light reference;
+    QJsonArray color;
+    double intensity;
+};
+bool putSun(QString& text, const Frame& frame, const places::Vec& toward, const Light& light, bool free,
+            SunBinding* binding = nullptr) {
     static const QRegularExpression form(R"(\(sun \(azimuth (\S+)\) \(elevation (\S+)\) \(color (\S+) (\S+) (\S+)\) \(intensity (\S+)\) \(ambient (\S+)\) \(radius (\S+)\) \(haze (\S+)\)\))");
     const auto m = form.match(text);
     if (!m.hasMatch()) return false;
@@ -277,10 +285,59 @@ bool putSun(QString& text, const Frame& frame, const places::Vec& toward, const 
     // they have to change with it, or the star would not stay the same.
     air::Given given{{today(3) * light.seen.red, today(4) * light.seen.green, today(5) * light.seen.blue}, today(7) * light.strength};
     if (!free) given = air::atStart(given, std::sin(today(2) * degree), sun[1]);
+    if (binding) *binding = {{today(3), today(4), today(5)},
+        {number(given.color[0]).toDouble(), number(given.color[1]).toDouble(), number(given.color[2]).toDouble()},
+        number(today(6) * light.strength).toDouble()};
     text.replace(m.captured(0), "(sun " + (free ? "(toward " + three(toward, 9) + ")" : "(azimuth " + plain(std::atan2(sun[0], sun[2]) / degree, 4) + ") (elevation " + plain(std::asin(std::clamp(sun[1], -1., 1.)) / degree, 4) + ")")
         + " (color " + number(given.color[0]) + " " + number(given.color[1]) + " " + number(given.color[2]) + ") (intensity " + number(today(6) * light.strength) + ") (ambient " + number(given.sky)
         + ") (radius " + number(today(8) * std::min(light.size, widest / today(8))) + ") (haze " + m.captured(9) + "))");
     return true;
+}
+
+// Keep the primary's display gain (including any clamp) common to both
+// stars. Clamping a faint companion independently would brighten it to
+// the primary's level in a distant system.
+QJsonArray localLights(const QJsonArray& bodies, const QJsonObject& host, const QJsonObject& primary,
+                       const QJsonArray& lights, const looks::Wish& wish, bool plainMapped,
+                       const SunBinding& bound, const Light& light, QString& text, QStringList& said) {
+    QJsonArray expected;
+    if (lights.size() < 2 || wish.names) return expected;
+    const auto skip = [&](const QString& reason) {
+        said << "This scene binds only the primary star. " + reason;
+        return expected;
+    };
+    if (!wish.snapshot) return skip("The second light requires a paused epoch.");
+    if (!wish.toward) return skip("The renderer lacks planet-relative sunlight.");
+    const auto first = lights.first().toObject();
+    if (first["id"] != primary["id"]) return skip("The primary frame could not be confirmed.");
+    expected.append(QJsonObject{{"slot",0},{"id",first["id"]},{"color",bound.color},{"intensity",bound.intensity},
+        {"towardWorld",first["toward"]},{"shadow","primary"},{"enabled",bound.intensity >= .001}});
+    if (!wish.directionalCheck)
+        return skip("The renderer lacks the full directional, epoch or bare height-map contract.");
+    if (lights.size() != 2) return skip("Only one additional source is supported.");
+    if (!plainMapped) return skip("The second light requires a bare height map without placed geometry.");
+    const auto other = lights[1].toObject();
+    const auto reason = wish.directionalCheck(host, primary, find(bodies,other["id"].toString()));
+    if (!reason.isEmpty()) return skip(reason);
+    const auto flux = other["irradianceWm2"].toDouble();
+    if (!(flux > 0 && light.seen.strength > 0)) return skip("The pair needs two resolved irradiances.");
+    const auto seen = looks::sun(other["temperatureK"].toDouble(), flux / stars::physics::solarFlux);
+    const auto intensity = bound.intensity * (seen.strength / light.seen.strength);
+    if (!(intensity >= std::numeric_limits<float>::min() && intensity <= 1000))
+        return skip("The secondary intensity is outside the renderer's range.");
+    const QJsonArray color{bound.reference[0]*seen.red, bound.reference[1]*seen.green, bound.reference[2]*seen.blue};
+    for (const auto channel : color)
+        if (!(channel.isDouble() && channel.toDouble() <= 1 &&
+              (channel.toDouble() == 0 || channel.toDouble() >= std::numeric_limits<float>::min())))
+            return skip("The secondary color is outside the renderer's range.");
+    const auto decimal = [](double v) { return QString::number(v, 'f', QLocale::FloatingPointShortest); };
+    const auto rgb = [&](const QJsonArray& v) { return decimal(v[0].toDouble()) + " " + decimal(v[1].toDouble()) + " " + decimal(v[2].toDouble()); };
+    text += QString("\n(directional (toward %1) (color %2) (intensity %3) (shadow on))\n")
+        .arg(rgb(other["toward"].toArray()), rgb(color), decimal(intensity));
+    expected.append(QJsonObject{{"slot",1},{"id",other["id"]},{"color",color},{"intensity",intensity},
+        {"towardWorld",other["toward"]},{"shadow","local-hard"},{"enabled",true}});
+    said << "The second star adds direct light and local hard shadows. Climate and thermal heating use only the primary star.";
+    return expected;
 }
 }
 
@@ -375,6 +432,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         if (!wish.space) said << "Behind you is Ray's own planet, a placeholder in this renderer.";
         else if (render.records.value(id).toObject()["actual"] == "map") said << "The globe uses a generated map. Local terrain can differ.";
         if (family) said << "Use the maximum HUD for moon labels and orbital paths.";
+        if (lights.size() > 1) said << "This scene binds only the primary star. Additional lighting requires local terrain.";
         said << render.notices << light.said();
         return {text, {}, starsOf(out->now, star), "space around " + id, said, {}, {}, false, lights, render.records};
     }
@@ -408,6 +466,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto source = map.metadata.value("id").toString();
     QString form, terrain = mapped ? "1-map-" + source : "1";
     std::optional<int> radius;
+    bool plainMapped = false;
     double planetRadius = surface::terrainRadiusM;
     QStringList radiusNotes;
     if (mapped) {
@@ -422,18 +481,20 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
                 if (node.id == wish.place) return true;
             return false;
         };
+        plainMapped = plainLandscape(text) && !attached();
         if (!wish.radius) {
             radiusNotes << "The renderer lacks support for a physical radius on this terrain.";
-        } else if (!plainLandscape(text) || attached()) {
+        } else if (!plainMapped) {
             radiusNotes << "A scene with extra geometry uses the original terrain projection.";
         } else {
             radius = wish.radius(body, map, radiusNotes);
         }
         if (radius) {
             planetRadius = *radius;
-            form += QString(" (radius %1) (cover 0)").arg(*radius);
+            form += QString(" (radius %1)").arg(*radius);
             terrain += "-r" + QString::number(*radius);
         }
+        if (airless && wish.air && clear) form += " (cover 0)";
         map.metadata["radiusExplicit"] = radius.has_value();
         map.metadata["referenceRadiusM"] = planetRadius;
     }
@@ -566,7 +627,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
                                     "(camera (at 0 500 900) (target 200 350 -600))");
     }
     useResources(bareSurface && wish.bareResource ? "bare.inc" : "");
-    if (!putSun(text, frame, now.sun, light, wish.toward)) return {{}, {}, {}, {}, {}, noSun};
+    SunBinding binding{};
+    if (!putSun(text, frame, now.sun, light, wish.toward, &binding)) return {{}, {}, {}, {}, {}, noSun};
     const auto sunHigh = [&](const sky::Spot& at) {
         const double is = sky::seen(now.sun, at).height / degree;
         if (wish.snapshot) return QString("Primary elevation at the selected epoch is %1 degrees.").arg(plain(is,1));
@@ -643,7 +705,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         else if (states >= 0 && states * 100 < leastSea - .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 3 %, the least there is.";
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
     }
-    if (wish.sky && (dark || high || wish.place == "orbit")) said << "The stars are made up.";
+    if (wish.sky && (dark || high || wish.place == "orbit")) said << "The background star field is illustrative.";
     // Surveyed anchors use the terrain that Ray actually draws. Local metres
     // map to the east, up and south axes of the scene near its origin.
     if (!radius && !wish.at && (wish.names || !wish.place.isEmpty())) {
@@ -665,6 +727,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
+    const auto illumination = sky::illumination(bodies,id,now,wish.snapshot);
+    const auto directional = localLights(bodies,body,star,illumination,wish,plainMapped && bareSurface,
+                                         binding,light,text,said);
     return {text, table, lights, continuous ? "continuous sea" : wet ? "coasts " + share : mapped ? terrain : "mountains",
-            said, {}, stand, true, sky::illumination(bodies,id,now,wish.snapshot), render.records, map.metadata};
+            said, {}, stand, true, illumination, render.records, map.metadata, directional};
 }

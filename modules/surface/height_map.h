@@ -18,6 +18,7 @@ struct HeightMap {
 };
 using MapWriter = HeightMap (*)(const QJsonArray&, const QJsonObject&, const QString&);
 MapWriter registerHeightMap(graph::Module& module);
+bool dryAirless(const QJsonObject& body);
 // A surface can have metric relief even when its renderer needs the legacy
 // reference sphere. Resolve this separately before building any viewpoints.
 using Radius = std::optional<int> (*)(const QJsonObject&, const HeightMap&, QStringList&);

@@ -30,6 +30,7 @@ struct Scene {
     QJsonArray illumination = {}; // geographic directions to stars at this scene hour
     QJsonObject render = {}; // requested and delivered representations by graph id
     QJsonObject terrain = {}; // local metric source actually installed in this scene
+    QJsonArray directionalLights = {}; // expected scene inputs, distinct from physical illumination
 };
 struct Map {
     QString file, reason;
@@ -63,6 +64,7 @@ struct Wish {
     surface::SeaMaterial seaMaterial = nullptr;
     QString (*thermal)(const QJsonObject&, QStringList&) = nullptr;
     QString (*gas)(const QJsonObject&, QStringList&) = nullptr;
+    QString (*directionalCheck)(const QJsonObject&, const QJsonObject&, const QJsonObject&) = nullptr;
     const sky::Snapshot* snapshot = nullptr; // absent for legacy composed lighting
 };
 Scene scene(const QJsonArray& bodies, const QString& id, const QString& scenes, const Wish& wish = {});

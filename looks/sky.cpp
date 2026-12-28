@@ -112,7 +112,8 @@ Radiation radiation(const QJsonArray& bodies, const QString& id, const QJsonObje
     if (!here || !there) return {};
     const auto distance = length(*here-*there), far = distance / au;
     const auto radius = value(star,"radius") * earth;
-    if (!(distance > radius && radius > 0)) return {};
+    if (!(distance > radius && radius > 0) || star["radius"].toObject()["unit"] != "earth" ||
+        star["luminosity"].toObject()["unit"] != "sun") return {};
     return {far, stars::physics::lightEarth(value(star,"luminosity"),far), std::asin(radius/distance) / degree};
 }
 // Hues of the pictures of plate, against its gray ice. How bright it is the albedo says.
@@ -279,7 +280,8 @@ QJsonArray illumination(const QJsonArray& bodies, const QString& id, const Sky& 
             light["epochSeconds"] = snapshot->seconds;
             if (incident.lightEarth > 0) light["irradianceWm2"] = stars::physics::solarFlux * incident.lightEarth;
             if (incident.angularRadiusDeg > 0) light["angularRadiusDeg"] = incident.angularRadiusDeg;
-            if (value(star,"temperature") > 0) light["temperatureK"] = value(star,"temperature");
+            if (star["temperature"].toObject()["unit"] == "K" && value(star,"temperature") > 0)
+                light["temperatureK"] = value(star,"temperature");
         }
         if (star["id"] == system) lights.prepend(light);
         else lights.append(light);

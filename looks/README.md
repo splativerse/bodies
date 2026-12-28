@@ -281,8 +281,6 @@ degrees and inverse-square irradiance in W/m² using the
 [IAU nominal solar irradiance](https://www.iau.org/common/Uploaded%20files/IAUGA2015-Resolution-B3-recommended-nominal-conversion.pdf)
 of 1361 W/m² at one au. The renderer still limits displayed brightness and
 angular size. Climate and the vacuum thermal reference use annual means.
-Local scenes bind only the primary star. The [epoch test](../sample/epoch_test.py)
-also exercises an independently supplied second source.
 
 `epochBound` indicates that Ray advertised `epoch` in its forms. In that
 case full scenes include `(epoch SECONDS)`, including the scene returned
@@ -290,6 +288,44 @@ by `--crossing 190 s16-1 --epoch 18706.95` with the same `--ray-forms`.
 Without this capability the graph snapshot remains available and local
 simulation clocks stay independent. Passage duration is independent of the
 paused epoch.
+
+## Compare two stars on a local surface
+
+The [companion profile](../system/README.md#optional-wide-companions) can
+supply a second star. For local, bare, airless terrain with a height map,
+the `bodies.ray.directional` adapter binds the second source at the selected
+epoch. Inspect the exact form requirements with `looks --schema --ray-forms`.
+For a controlled comparison, remove just the directional form from the list
+of advertised capabilities. The catalog, camera and epoch stay fixed.
+
+```sh
+build/bin/system 406 --with companions --with places --with climate > binary.jsonl
+mkdir -p maps
+forms=$("$RAY" --forms)
+render_inputs() {
+    build/bin/looks --scenes ../ray/scenes --plate build/bin/plate --maps maps \
+        --ray-forms "$1" --epoch 0 --at 0,105,orbit p1.m1 < binary.jsonl
+}
+render_inputs "$forms" > both.json
+render_inputs "$(printf '%s\n' "$forms" | sed '/^directional /d')" > primary.json
+jq '{illumination,directionalLights,said}' both.json primary.json
+```
+
+`illumination` gives the physical inputs at the body center for both runs.
+In full local scene responses for a pair, `directionalLights` gives the
+expected scene inputs. Compare each slot with Ray's
+`terrain.directionalLights` on the two-light run. Slot 0 is the primary.
+Slot 1 is the companion. With only the primary bound, Ray instead reports
+`terrain.primaryTowardWorld` and `terrain.primaryEnabled`.
+
+Both colors use the existing 612, 549 and 465 nm blackbody approximation
+and scene reference tint. After adjusting the primary for visibility,
+the adapter uses the same gain for the companion. This preserves the ratio
+of visible strengths. For this example the intensities are 0.072 and
+about 0.00159 in scene units. The companion contributes direct light and
+local hard shadows. Climate and thermal heating still use only the primary.
+Space views, missing capabilities, unpaused compositions and unsupported
+surfaces keep the primary and report the reason in `said`.
 
 ## One star at every hour
 

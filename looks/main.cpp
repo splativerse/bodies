@@ -8,6 +8,7 @@
 #include "../modules/surface/surface.h"
 #include "../modules/surface/thermal.h"
 #include "../modules/surface/gas.h"
+#include "../modules/surface/directional.h"
 #include "scene/scene.h"
 #include <algorithm>
 #include <iostream>
@@ -116,6 +117,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
     wish.gas = surface::registerGas(graph);
+    wish.directionalCheck = surface::registerDirectional(graph);
     wish.adapters.push_back(graph.supports("ray", "surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
     wish.adapters.push_back(surface::registerSeaWind(graph));
 }
@@ -166,11 +168,6 @@ int main(int argc, char** argv) {
         out["epochSeconds"] = *epoch;
         out["epochBound"] = bindsEpoch;
         if (!out.contains("scene")) return;
-        if (out["illumination"].toArray().size() > 1) {
-            auto notes = out["said"].toArray();
-            notes.append("This scene binds only the primary star. Additional light directions are for inspection.");
-            out["said"] = notes;
-        }
         if (bindsEpoch) out["scene"] = "(epoch " + QString::number(*epoch, 'f', QLocale::FloatingPointShortest) +
                                         ")\n" + out["scene"].toString();
         else {
@@ -264,6 +261,7 @@ int main(int argc, char** argv) {
             out["illumination"] = made.illumination;
             if (!wish.names) {
                 if (!made.terrain.isEmpty()) out["terrain"] = made.terrain;
+                if (!made.directionalLights.isEmpty()) out["directionalLights"] = made.directionalLights;
                 if (!made.render.isEmpty()) out["render"] = made.render;
                 out["scene"] = made.text, out["said"] = QJsonArray::fromStringList(made.said);
                 QJsonObject files;

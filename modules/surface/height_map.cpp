@@ -33,21 +33,30 @@ HeightMap mapFor(const QJsonArray& bodies, const QJsonObject& body, const QStrin
     }
 }
 
-std::optional<int> radiusFor(const QJsonObject& body, const HeightMap& map, QStringList& notes) {
+} // namespace
+
+bool dryAirless(const QJsonObject& body) {
     const auto field = [&](const char* key, const char* unit = nullptr) {
         const auto row = body[key].toObject();
         if (unit ? row["unit"] != unit : row.contains("unit")) return QJsonValue(QJsonValue::Undefined);
         return row.value("value");
     };
     const auto air = field("air"), pressure = field("pressure", "bar"), cloud = field("cloud");
-    if (map.file.isEmpty() || field("ground") != "yes" || field("sea") != 0 ||
-        (air != "lost" && air != "frozen") ||
-        (body.contains("pressure") && !pressure.isNull() && pressure != 0) ||
-        (body.contains("cloud") && !cloud.isNull() && cloud != 0)) {
+    return field("ground") == "yes" && field("sea") == 0 &&
+        (air == "lost" || air == "frozen") &&
+        (!body.contains("pressure") || pressure.isNull() || pressure == 0) &&
+        (!body.contains("cloud") || cloud.isNull() || cloud == 0);
+}
+
+namespace {
+std::optional<int> radiusFor(const QJsonObject& body, const HeightMap& map, QStringList& notes) {
+    if (map.file.isEmpty() || !dryAirless(body)) {
         notes << "A physical radius requires a dry, airless height map without clouds.";
         return {};
     }
-    const auto metres = std::round(field("radius", "earth").toDouble() * stars::physics::earthRadius);
+    const auto radius = body["radius"].toObject();
+    const auto metres = radius["unit"] == "earth" ?
+        std::round(radius["value"].toDouble() * stars::physics::earthRadius) : 0;
     if (!(metres >= 100000 && metres <= 20000000) || metres != std::round(map.metadata["radiusM"].toDouble())) {
         notes << "The body and height map must agree on a radius between 100000 and 20000000 m.";
         return {};
