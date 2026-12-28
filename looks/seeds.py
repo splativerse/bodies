@@ -1,6 +1,8 @@
 """Same local name, different atmospheres. Exercise the generator and scene adapter together."""
 import json
 import os
+import math
+import re
 import subprocess
 import sys
 
@@ -42,8 +44,39 @@ assert any("frozen out" in note for note in vacuum["said"])
 # Water can freeze while the atmosphere remains gaseous.
 assert icy["water"]["value"] == "frozen" and icy["pressure"]["value"] > 0
 assert "(air 0)" not in atmosphere["scene"]
-assert any("pressure" in note for note in atmosphere["said"])
+assert any("caps the atmosphere" in note for note in atmosphere["said"])
 
 fallback = scene(first, forms.replace(" air", ""))
 assert "(air 0)" not in fallback["scene"]
 assert any("stand-in" in note for note in fallback["said"])
+
+# Thin air remains a gas even when the cloud model is unavailable.
+raw, planet, thin = generate(2612097)
+assert planet["cloud"]["value"] is None
+def density(view):
+    return float(re.search(r"\(air ([^)]+)\)", view["scene"])[1])
+
+
+expected = planet["pressure"]["value"] * 9.80665 / (1.01325 * planet["gravity"]["value"])
+assert math.isclose(density(thin), expected, rel_tol=1e-7)
+assert "(cover 0)" not in thin["scene"]
+clear_forms = forms.replace(" air", " air cover cover-zero")
+clear = scene(raw, clear_forms)
+assert density(clear) == density(thin) and "(cover 0)" in clear["scene"]
+assert any("unavailable" in note for note in clear["said"])
+rows = list(map(json.loads, raw.splitlines()))
+target = next(b for b in rows if b["id"] == planet["id"])
+
+
+def changed():
+    return scene(b"\n".join(json.dumps(b).encode() for b in rows), clear_forms)
+
+
+target["cloud"]["value"] = 0.36
+assert "(cover 0.36)" in changed()["scene"]
+target["pressure"]["value"] *= 2
+assert math.isclose(density(changed()), 2 * expected, rel_tol=1e-7)
+target["gravity"]["value"] *= 2
+assert math.isclose(density(changed()), expected, rel_tol=1e-7)
+target["pressure"]["unit"] = "Pa"
+assert "(air " not in changed()["scene"]

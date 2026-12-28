@@ -37,6 +37,8 @@ struct Wish {
     bool bare = false;  // whether Ray can draw ground of one color where nothing grows, and a frozen sea
     bool bareResource = false; // Ray can load bare ground without plant models
     bool air = false;    // whether Ray can take the air away, and the clouds with it
+    bool zeroCover = false;
+    std::optional<double> (*airColumn)(const QJsonObject&) = nullptr;
     bool toward = false; // whether Ray takes the way to the sun along the axes of the planet
     bool space = false;  // Ray can remove the proxy landscape
     bool guides = false; // Ray accepts an ellipse and a physical reference

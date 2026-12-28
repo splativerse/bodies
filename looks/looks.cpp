@@ -362,7 +362,14 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // An unavailable pressure alone cannot establish a vacuum.
     const auto atmosphere = value(body, "air").toString();
     const bool airless = atmosphere == "lost" || atmosphere == "frozen";
-    const auto weather = airless && wish.air ? QString(" (air 0)") : cloudsOf(body);
+    const auto column = atmosphere == "can stay" && wish.airColumn ? wish.airColumn(body) : std::nullopt;
+    const auto cloud = value(body, "cloud");
+    const bool clear = wish.zeroCover && (!cloud.isDouble() || cloud.toDouble() == 0.);
+    QString medium;
+    if (airless && wish.air) medium = " (air 0)";
+    else if (column && *column < 1.) medium = " (air " + QString::number(*column, 'g', 8) + ")";
+    const QString weather = airless && wish.air ? medium :
+        medium + (clear ? QString(" (cover 0)") : cloudsOf(body));
     const bool wet = ground == Ground::Sea || ground == Ground::Frozen, open = ground == Ground::Sea || !wish.bare; // open: water, for all that this Ray can do
     const int percent = seaPercent(body);
     const auto& own = shareOf(percent); // the start and a coast of the planet with that much sea
@@ -430,7 +437,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         if (table.isEmpty() && !open) table = white;
         static const QRegularExpression sea(R"(\(sea 0\.71 water\))");
         if (!sea.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "The sea in continents.scene is written in another way than looks knows."};
-        text.replace(sea, "(sea " + share + " water)" + (!snowy.hasMatch() && airless && wish.air ? weather : QString()));
+        text.replace(sea, "(sea " + share + " water)" + (!snowy.hasMatch() ? medium : QString()));
         bareSurface = snowy.hasMatch() && !open;
         if (snowy.hasMatch()) text.replace(snowy.captured(0), "(snow \"" + (table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile) + "\")" + weather + (open ? QString() : bare + " (ice 0.62 0.7 0.78)"));
     } else {
@@ -466,8 +473,15 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         const auto why = atmosphere == "frozen" ? "The atmosphere of " + id + " has frozen out." : id + " has no air.";
         said << why + (wish.air ? " The sky is black by day." : " The sky and the clouds are a stand-in.");
     } else {
-        if (atmosphere == "can stay") said << "Ray uses Earth-like air. The sky does not model this body's pressure or gas mixture.";
-        if (const auto cloud = value(body, "cloud"); cloud.isDouble()) said << (cloud.toDouble() < .05 ? "Its climate has hardly any clouds. Ray draws a few." : "Clouds cover " + percentOf(cloud.toDouble()) + " of it, as its climate says.");
+        if (column) {
+            said << "Pressure and gravity imply " + number(*column) + " Earth air columns. Ray uses Earth-like scattering.";
+            if (*column > 1.) said << "Ray caps the atmosphere at one Earth column.";
+        } else if (atmosphere == "can stay") {
+            said << "Ray uses Earth-like air. The sky does not model this body's pressure or gas mixture.";
+        }
+        if (clear) said << (cloud.isDouble() ? "The climate predicts clear skies." :
+                            "Cloud cover is unavailable. Ray omits clouds in this view.");
+        else if (cloud.isDouble()) said << (cloud.toDouble() < .05 ? "Its climate has hardly any clouds. Ray draws a few." : "Clouds cover " + percentOf(cloud.toDouble()) + " of it, as its climate says.");
     }
     if (glows(body) && !open) said << "The ground would glow. Ray cannot draw that yet, so it is painted orange.";
     if (ground == Ground::Ice) said << (water == "frozen" ? "Its water is frozen, so the ground is white all year." : "Its ground is of ice and rock, drawn white.");

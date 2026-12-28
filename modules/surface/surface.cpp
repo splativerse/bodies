@@ -3,6 +3,18 @@
 
 namespace surface {
 namespace {
+// Hydrostatic column mass is p / g. Express it relative to the Earth's
+// column because the renderer uses a fixed vertical scattering profile.
+std::optional<double> airColumn(const QJsonObject& body) {
+    const auto pressure = body["pressure"].toObject(), gravity = body["gravity"].toObject();
+    const auto p = pressure["value"].toDouble(), g = gravity["value"].toDouble();
+    if (pressure["unit"] != "bar" || gravity["unit"] != "m/s2" || !(p > 0 && g > 0))
+        return {};
+    const double ratio = (p / 1.01325) * (9.80665 / g);
+    if (!std::isfinite(ratio) || ratio <= 0) return {};
+    return ratio;
+}
+
 void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
     const auto fact = body["gravity"].toObject();
     const auto value = fact["value"];
@@ -23,5 +35,15 @@ Adapter registerGravity(graph::Module& module) {
                                              {Need::Property, "moon", "gravity", "m/s2"},
                                              {Need::Capability, "ray", "surface-gravity"}}, [](auto&) {});
     return gravity;
+}
+
+AirColumn registerAirColumn(graph::Module& module) {
+    using Need = graph::Requirement;
+    module.extend("bodies.surface.air-column", {{Need::Property, "planet", "pressure", "bar"},
+                                                {Need::Property, "moon", "pressure", "bar"},
+                                                {Need::Property, "planet", "gravity", "m/s2"},
+                                                {Need::Property, "moon", "gravity", "m/s2"},
+                                                {Need::Capability, "ray", "planet"}}, [](auto&) {});
+    return airColumn;
 }
 } // namespace surface

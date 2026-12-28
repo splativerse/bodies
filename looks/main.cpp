@@ -89,7 +89,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     auto forms = graph::readForms(declarations.toUtf8().constData());
     if (forms.empty()) return;
     graph.registerCapabilities("ray", std::move(forms));
-    const auto& ray = graph.capabilities.at("ray");
+    // Registering an adapter replaces the graph and its capability table.
+    const auto ray = graph.capabilities.at("ray");
     const auto has = [&](const char* form, const char* field) {
         const auto it = ray.find(form);
         return it != ray.end() && std::find(it->second.begin(), it->second.end(), field) != it->second.end();
@@ -100,6 +101,8 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.space = wish.sky && has("planet", "ground");
     wish.guides = has("distant", "track") && has("distant", "focus");
     wish.air = has("planet", "air");
+    wish.zeroCover = has("planet", "cover-zero");
+    if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");

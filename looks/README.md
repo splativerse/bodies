@@ -95,7 +95,11 @@ Bare ground uses `ground-color` when available, otherwise the color of the dista
 
 Read `air` and `water` separately. At generator revision 4, `p2` in system 847291 has a frozen-out atmosphere and a null pressure with an explanation. In system 685713 the surface water on `p2` is frozen while the atmosphere has a pressure of 3.25251 bar. Keep the system identity alongside the body ID. The two scenes may use the same terrain token.
 
-When `air` is `lost` or `frozen`, a renderer advertising `planet air` gets `(air 0)` for a black sky without clouds. Otherwise the adapter reports a substitute sky. A null pressure alone does not establish a vacuum. For retained air the current scene uses Earth-like scattering. Pressure and gas composition remain graph properties and do not determine that sky. Cloud coverage uses the `cloud` fraction clamped to 0.05–0.95. With missing cloud data, mountain terrain uses the minimum and a liquid sea retains the default cover.
+When `air` is `lost` or `frozen`, a renderer advertising `planet air` gets `(air 0)` for a black sky without clouds. Otherwise the adapter reports a substitute sky. A null pressure alone cannot establish a vacuum.
+
+For retained gas, the registered `bodies.surface.air-column` adapter estimates the mass of air above a unit area from surface pressure divided by gravity. Relative to Earth's reference column this is `(pressureBar / 1.01325) × (9.80665 / gravityMps2)`. The adapter only accepts positive values in bar and m/s². Ray keeps an Earth-like vertical profile and scattering coefficients and caps the density at one Earth column. The session reports clipping and missing inputs. This approximation does not model gas-specific colors, aerosols or clouds.
+
+The cloud model separately supplies `cloud`. With `cover-zero` support Ray can skip clouds while keeping the sky. An explicit zero means clear sky. If the model has no coverage value, the adapter omits clouds and reports the unknown value as such. Positive coverage is limited to 0.05–0.95. Older renderers retain the terrain template's fallback when coverage is unknown.
 
 Run `ctest --test-dir build -R '^looks-seeds$'` from the repository root to compare both systems at 23.5° north, 45.5° west, then regenerate the first one. The check also exercises a renderer without the air control.
 
