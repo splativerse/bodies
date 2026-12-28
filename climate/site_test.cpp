@@ -29,8 +29,36 @@ static void unknown(const climate::Season& s) {
         check(o->status == Status::Unknown && !o->value.is() && !o->resolutionM, "Unknown seasonal evidence stays absent");
 }
 
+static void belowTriplePressure() {
+    const auto& module = stars::systems();
+    for (const char* pressure : {"p2.climate-pressure=0 bar", "p2.climate-pressure=0.001 bar"}) {
+        for (bool cold : {false, true}) {
+            graph::Read input;
+            graph::state(module, input, pressure);
+            graph::state(module, input, cold ? "p2.warmth=200 K" : "p2.warmth=294 K");
+            graph::Graph world(module, 17305, input.statements);
+            world.parts.insert("climate");
+            auto& planet = *world.find("p2");
+            const bool solid = cold && world.get(planet,"climate-pressure").number > 0;
+            check(world.get(planet,"sea").number > 0, "Preserve the sea inventory");
+            check(world.get(planet,"water").text == (solid ? "frozen" : "boils away"),
+                  "Use the stable phase below triple pressure");
+            const auto& phase = world.get(planet,"sea-phase");
+            check(solid ? phase.text == "solid" : !phase.is(), "Vapor has no surface sea reference");
+            check(world.get(planet,"sea-density").is() == solid && world.get(planet,"sea-index").is() == solid,
+                  "Only stable ice supplies the solid sea properties");
+        }
+    }
+    graph::Graph dry(module, 6675);
+    dry.parts.insert("climate");
+    auto& p = *dry.find("p1");
+    check(dry.get(p,"sea").number == 0 && dry.get(p,"water").text == "frozen" && !dry.get(p,"sea-phase").is(),
+          "Historical class on dry terrain supplies no sea");
+}
+
 int main() {
     radiation();
+    belowTriplePressure();
     const auto& module = stars::systems();
     graph::Graph g(module, 17305);
     auto& p = *g.find("p2");

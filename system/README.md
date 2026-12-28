@@ -178,6 +178,15 @@ climate refinement when requested. On 685713 p2 a methane inventory is
 unknown. Its phase and coefficients remain null. Zero coverage, absent ground
 and unsupported material models have separate reasons in `none`.
 
+Below water's triple pressure, a positive sea inventory can supply an
+ice reference only where the [climate phase model](../climate/climate.h)
+allows solid water at the mean temperature. Ice that would sublimate
+uses the existing vapor category `boils away`. Its sea phase, density
+and refractive index are unavailable. The inventory itself stays fixed.
+On dry terrain the historical `frozen` label below triple pressure only
+rules out liquid water. With zero coverage there is no surface sea to
+classify. These estimates do not track sublimation rates or buried ice.
+
 | Reference | `sea-density` (kg/m³) | `sea-index` (589 nm) | `sea-tension` (N/m) |
 | --- | ---: | ---: | ---: |
 | Liquid water | 998.2 | 1.333 | 0.0727361 |

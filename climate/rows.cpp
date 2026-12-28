@@ -51,8 +51,22 @@ Value waterThen(Ask& a, const Value& byLight) {
     a.note(false, "");
     if (byLight.text == "boils away") { a.say("this light boils a sea away, so the climate is that of dry ground"); return byLight; }
     const auto& c = *static_cast<const climate::Climate*>(settled.whole.get());
-    const double air = a("climate-pressure"), warmth = a("warmth"), boils = 1 / (1 / 373.15 - 8.314 * std::log(air / 1.01325) / 40700); // the heat that turns water into vapor, J/mol
-    if (air < climate::water.pressure / 1e5) return a.say("by the climate: under so little air ice turns into vapor and never into water"), "frozen";
+    const auto& pressure = a.value("climate-pressure");
+    const auto& mean = a.value("warmth");
+    if (!pressure.is() || pressure.isText || !pressure.list.empty() || !std::isfinite(pressure.number) || pressure.number < 0 ||
+        !mean.is() || mean.isText || !mean.list.empty() || !std::isfinite(mean.number) || mean.number <= 0)
+        return Value::nothing("Need modeled surface pressure and temperature");
+    const double air = pressure.number, warmth = mean.number;
+    if (air * 1e5 < climate::water.pressure) {
+        // Dry worlds retain the historical liquid-suitability class. With
+        // a sea inventory the same word would assert a solid reference.
+        if (a("sea") == 0)
+            return a.say("by the climate: no liquid is stable below triple pressure. No sea is present."), "frozen";
+        if (climate::water.at(warmth, air * 1e5) == climate::Substance::Gas)
+            return a.say("by the climate: ice sublimates at the modeled mean. Water is vapor."), "boils away";
+        return a.say("by the climate: ice is stable below triple pressure at the modeled mean"), "frozen";
+    }
+    const double boils = 1 / (1 / 373.15 - 8.314 * std::log(air / 1.01325) / 40700); // heat of vaporization, J/mol
     if (warmth > boils && !c.faces()) return a.say("by the climate: under this air water boils above " + std::to_string(int(boils)) + " K"), "boils away";
     if (c.faces()) {
         if (c.fromNoon[0] <= climate::water.triple) return a.say("by the climate: even under the star the mean lies below freezing"), "frozen";
