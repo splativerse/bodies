@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
         return fail("Use --preview-only ID with --quick and --epoch.");
     bool beltView = false, fragments = false;
 #ifdef BODIES_HAS_PLACEMENT
-    bool scatter = false;
+    auto scatter = looks::Scatter::Unsupported;
 #endif
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
@@ -204,7 +204,9 @@ int main(int argc, char** argv) {
             beltView = looks::registerDebris(module);
             fragments = looks::registerFragments(module);
 #ifdef BODIES_HAS_PLACEMENT
-            scatter = module.supports("ray","planet",{"scatter-v1"});
+            if (module.supports("ray","planet",{"scatter-v1"}))
+                scatter = module.supports("ray","planet",{"scatter-v1","scatter-sample"})
+                    ? looks::Scatter::Sample : looks::Scatter::Strict;
 #endif
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));

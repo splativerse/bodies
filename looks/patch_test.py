@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 system, looks, scenes = sys.argv[1:]
-forms = "planet bare ice air scatter-v1\nsun toward"
+forms = "planet bare ice air scatter-v1 scatter-sample\nsun toward"
 
 
 def generate(seed="17305", body="p2", *, options=(), edit=(), capabilities=forms, mode="dry"):
@@ -50,11 +50,19 @@ print(json.dumps(data))
     patch = result["scatter"]
     assert patch["supplied"] > 0 and patch["dryCells"] == 121
     assert patch["supplied"] == sum(patch["lineages"].values())
+    ground, trees = patch["centreCounts"]
+    assert patch["cellWidthM"] == 16 and 13 < ground <= 128 and 0 < trees <= 6
+    assert all(area > 0 for area in patch["centreCrownAreaM2"])
     assert "terrain" not in result, "An implicit datum must not gain null radius fields"
     resource = "coast.scatter.json"
     assert '(scatter "' + resource + '")' in result["scene"]
     payload = json.loads(result["files"][resource])
-    assert payload["id"] == patch["id"]
+    assert payload["id"] == patch["id"] and payload["smallPolicy"] == "sample"
+    strict = generate(capabilities=forms.replace(" scatter-sample", ""))
+    legacy = json.loads(strict["files"][resource])
+    assert "smallPolicy" not in legacy and strict["scatter"]["centreCounts"][0] <= 13
+    by_id = {p["id"]: p for p in payload["instances"]}
+    assert all(by_id[p["id"]] == p for p in legacy["instances"])
     assert len({p["id"] for p in payload["instances"]}) == patch["supplied"]
     assert generate(options=("--place","orbit"))["files"][resource] == result["files"][resource]
     assert generate("5158","p3")["scatter"]["pool"] != patch["pool"]

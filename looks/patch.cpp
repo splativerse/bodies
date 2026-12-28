@@ -12,7 +12,10 @@
 namespace looks {
 namespace {
 constexpr double degree = places::pi / 180, pitch = 16, radius = pitch / 2, filter = 2;
-constexpr int reach = 5, tallSlots = 6, lowSlots = 13;
+// Keep a separate budget for the small mesh layer. Thirteen clumps
+// saturated even the open ground, masking differences in viable cover.
+constexpr int reach = 5, tallSlots = 6, lowSlots = 128;
+static_assert((2*reach+1)*(2*reach+1)*(tallSlots+lowSlots) <= 32768);
 constexpr auto fileName = "coast.scatter.json";
 using surface::Location;
 
@@ -66,7 +69,7 @@ QByteArray digest(const QByteArray& data) {
     return QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex();
 }
 
-QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int percent, double seconds, QJsonObject& report) {
+QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int percent, double seconds, Scatter mode, QJsonObject& report) {
     // Rebuild once from the same statements as the site command. The
     // neighbourhood annotation is a viewer transform, outside this graph.
     QByteArray source;
@@ -118,6 +121,8 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     const auto revision = digest(source).toStdString();
     QJsonArray instances;
     QJsonObject counts;
+    std::array<int,2> centreCounts{};
+    std::array<double,2> centreArea{};
     int dry = 0, flooded = 0, limited = 0;
     for (size_t i=0; i<centres.size(); ++i) {
         const int span = 2*reach+1, x = int(i%span)-reach, z = int(i/span)-reach;
@@ -141,13 +146,19 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
             const auto model = proxy(shape);
             shape.crownRadiusM = std::max(shape.crownRadiusM,model.radius*shape.heightM/model.height);
         }
-        for (const auto& plant : life::place(proxies,cell,pitch,tallSlots,lowSlots)) {
+        for (const auto& plant : life::place(proxies,cell,pitch,tallSlots,mode == Scatter::Sample ? lowSlots : 13)) {
             const auto& shape = growth->shapes.at(plant.shape);
             const auto model = proxy(shape);
             const double height = stageHeight(*growth,shape,plant.id);
             const double scale = std::min({2.,52./model.height,height/model.height});
             if (scale < .01) { ++limited; continue; }
             if (scale < height/model.height) ++limited;
+            if (!x && !z) {
+                const auto layer = shape.stratum == life::Stratum::Ground ? 0 : 1;
+                const double crown = scale * model.radius;
+                ++centreCounts[layer];
+                centreArea[layer] += places::pi * crown * crown;
+            }
             const auto lineage = QString::fromStdString(shape.lineageId);
             counts[lineage] = counts.value(lineage).toInt() + 1;
             const auto [lat,lon] = coast.at(x*pitch+plant.eastM,z*pitch+plant.northM);
@@ -165,14 +176,19 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     report["supplied"] = instances.size();
     report["widthM"] = (2*reach+1)*pitch;
     report["centre"] = QJsonArray{coast.origin.latitude,coast.origin.longitude};
-    return {{"id",id},{"version",1},{"instances",instances}};
+    report["centreCounts"] = QJsonArray{centreCounts[0],centreCounts[1]};
+    report["centreCrownAreaM2"] = QJsonArray{centreArea[0],centreArea[1]};
+    report["cellWidthM"] = pitch;
+    QJsonObject resource{{"id",id},{"version",1},{"instances",instances}};
+    if (mode == Scatter::Sample) resource["smallPolicy"] = "sample";
+    return resource;
 }
 } // namespace
 
 void attachPatch(const QJsonArray& catalogue, const QJsonObject& body, double seconds,
-                 bool supported, Scene& scene, QJsonObject& files, QJsonObject& report) {
+                 Scatter mode, Scene& scene, QJsonObject& files, QJsonObject& report) {
     if (!scene.populationSeaPercent || qEnvironmentVariable("SPLATIVERSE_SURFACE_PATCH") != "1") return;
-    if (!supported) {
+    if (mode == Scatter::Unsupported) {
         scene.said << "This renderer lacks scatter-v1. Showing preview plants.";
         return;
     }
@@ -180,7 +196,7 @@ void attachPatch(const QJsonArray& catalogue, const QJsonObject& body, double se
         QJsonObject evidence;
         if (scene.text.count("(landforms plates)") != 1)
             throw std::runtime_error("Unsupported plate template");
-        const auto patch = build(catalogue,body,scene.populationSeaPercent,seconds,evidence);
+        const auto patch = build(catalogue,body,scene.populationSeaPercent,seconds,mode,evidence);
         files[fileName] = QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact));
         scene.text.replace("(landforms plates)", "(landforms plates) (scatter \"coast.scatter.json\")");
         report["scatter"] = evidence;

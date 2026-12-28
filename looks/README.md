@@ -210,12 +210,19 @@ Catalogues without either property retain their original preview.
 supporting `--footprints` and a renderer advertising `scatter-v1`. On
 established plate coasts the adapter batches 121 disk surveys, each 8 m
 in radius with a 2 m filter. It resolves the [sampled growth forms](../sample/README.md)
-before placing up to six woody and thirteen ground proxies per 16 m cell.
+before placing up to six woody and 128 ground proxies per 16 m cell.
+The larger ground budget requires `scatter-sample`. The adapter then
+requests `smallPolicy` set to `sample`. Older renderers receive at most
+13 ground proxies per cell. The same roots retain their IDs and poses.
 The mesh crown can further limit visible density. These are presentation
 limits. The site report retains the ecological estimate.
 
 The `scatter` receipt gives the resource ID, cells, lineages and proposed
-count. Ray reports accepted roots after water and clearing tests, then
+count. Compare `cover` with `centreCounts` and `centreCrownAreaM2` in
+ground and canopy order. The latter sums disks at the supplied model
+scale for roots in the centre cell. Overlap, cell edges, gaps between
+blades and rejected roots prevent interpreting this sum as actual cover.
+Ray reports accepted roots after water and clearing tests, then
 submitted instances for the current terrain tiles. The 176 m square is
 the entire planted region in this mode. An unsupported renderer or failed
 batch leaves a labelled preview. The ordinary launch keeps its original
