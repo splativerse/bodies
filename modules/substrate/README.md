@@ -33,6 +33,26 @@ unresolved. The frozen sea estimate assumes level support. It leaves the
 height and the local slope to the surface implementation. Ice grain sizes
 and mineral fragment sizes are illustrative in both cases.
 
+### Rocky shores with a local survey
+
+On a rocky host with a partial liquid sea, `substrate::estimate` stays
+unknown without a local contact. The [regional adapter](../../looks/mineral_regions.cpp)
+can additionally provide a measured grade, contact elevation, sea level
+and wet fraction to `substrate::exposedMineral`. A cell touching water
+or centred at or below sea level supplies no exposed rock. A dry cell
+uses the existing dry cover partition. The assumed exposed fraction is
+`(0.025 + 0.25 × min(1, 3 × grade)) × (1 − fine cover) × (1 − organic cover)`.
+The rest stays in the underlying surface. On sterile ground the two soil
+layers are absent. This approximates greater exposure on slopes. Local
+rock type, transport, snow depth and age of deposits remain unknown.
+
+The `plates-1` scenario uses a nominal 1.2 m block diameter, 12 cm chips
+and 1.5 mm fines. Each 16 m cell admits up to two blocks and eight chips.
+The adapter drops a fragment if its footprint would cross the cell edge
+or intersect a stem base in the region. A minimum 4 cm exclusion around
+a tuft protects its root. Leaf tips and roots across a region boundary
+can still overlap a fragment. An omitted fragment stays unresolved.
+
 ## Identity and area
 
 Use a stable reality and generation revision in the sample. Give each

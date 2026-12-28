@@ -29,6 +29,7 @@ class RegionRecords {
     quint32 described=0;
 
 public:
+    quint32 size() const { return count; }
     static constexpr quint16 noParent=65535, externalParent=65534;
     RegionRecords() : wire(&records,QIODevice::WriteOnly) {
         wire.setByteOrder(QDataStream::LittleEndian);

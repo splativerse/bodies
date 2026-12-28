@@ -93,7 +93,7 @@ struct MineralRegions::State {
     substrate::FragmentScenario rules = substrate::exampleScenario();
     std::string host, reality, revision;
     double seconds, radius;
-    bool frozen, icy;
+    bool frozen, icy = false, plates;
 
     substrate::SurfaceEstimate estimate(double x, double y, double z, double widthM) {
         graph::Sample query(*world,providers,{host,{x*radius,y*radius,z*radius},seconds,widthM/2,
@@ -103,8 +103,10 @@ struct MineralRegions::State {
 
     explicit State(const QJsonObject& input)
         : host(input["body"].toString().toStdString()), revision(input["terrainRevision"].toString().toStdString()),
-          seconds(scalar(input["seconds"])), radius(scalar(input["physicalRadiusM"])), frozen(input["frozen"].toBool()) {
-        if (input["version"].toInt()!=1 || host.empty() || revision.empty() || !input["frozen"].isBool() || !(radius>0))
+          seconds(scalar(input["seconds"])), radius(scalar(input["physicalRadiusM"])), frozen(input["frozen"].toBool()),
+          plates(input["plateFragments"].toInt()==1) {
+        if (input["version"].toInt()!=1 || host.empty() || revision.empty() ||
+            (plates ? input.contains("frozen") : !input["frozen"].isBool()) || !(radius>0))
             throw std::runtime_error("Invalid solid surface resource");
         substrate::registerProviders(module,providers,frames::radialSite);
         auto source = graph::keeping(module,"surface snapshot");
@@ -127,6 +129,18 @@ struct MineralRegions::State {
         const auto& size = world->get(*body,"radius");
         if (!size.is() || !(std::abs(size.number*stars::physics::earthRadius-radius)<radius*1e-5))
             throw std::runtime_error("Unconfirmed solid surface radius");
+        rules.blockAreaSpread = .70;
+        rules.diameterM[1] = .12;
+        if (plates) {
+            const auto& sea = world->get(*body,"sea");
+            const auto& rock = world->get(*body,"rock");
+            if (world->get(*body,"class").text!="rock" || !rock.is() || !(rock.number>0) ||
+                !(sea.is() && sea.number>0 && sea.number<1) || world->get(*body,"sea-of").text!="water" ||
+                world->get(*body,"sea-phase").text!="liquid")
+                throw std::runtime_error("Expected partial liquid water and a rocky mineral inventory");
+            rules.revision = "plates-1";
+            return;
+        }
         // A dry or fully frozen body has a uniform constituent. Check
         // support before publishing meshes, then sample local cover below.
         const auto site = estimate(0,0,1,0.);
@@ -136,8 +150,6 @@ struct MineralRegions::State {
             throw std::runtime_error("No confirmed solid substrate for "+host+" "+site.phase.value.none);
         icy = frozen || site.material.value.text=="ice";
         rules.revision = "visible-2";
-        rules.blockAreaSpread = .70;
-        rules.diameterM[1] = .12;
     }
 };
 
@@ -149,19 +161,29 @@ MineralRegions::MineralRegions(const QJsonObject& input) : state(std::make_uniqu
         color[i] = scalar(albedo[i]);
         if (color[i]<0 || color[i]>1) throw std::runtime_error("Invalid solid surface albedo");
     }
-    for (int a=0; a<aspects; ++a) for (int d=0; d<depths; ++d) for (int v=0; v<variants; ++v)
+    // Leave room for other providers in the shared 64 prototype palette.
+    for (int a=0; a<aspects; ++a) for (int d=0; d<depths; ++d) for (int v=0; v<(state->plates ? 1 : variants); ++v)
         shape(*this,state->rules,state->icy,color,a,d,v);
 }
 
 MineralRegions::~MineralRegions() = default;
 
 QJsonObject MineralRegions::resolve(const QJsonObject& request) {
+    RegionRecords records;
+    QByteArray grid(2*cells*cells,'\0');
+    append(request,records,grid);
+    return records.reply(request["home"].toArray(),grid,0);
+}
+
+void MineralRegions::append(const QJsonObject& request, RegionRecords& records, QByteArray& grid,
+                            const GroundOccupancy* occupied) {
     const auto home = request["home"].toArray(), samples = request["cells"].toArray();
     const int face = home.at(0).toInt(-1), x = home.at(1).toInt(-1), z = home.at(2).toInt(-1);
     const double displayed = scalar(request["radiusM"]);
     if (home.size()!=3 || face<0 || face>=6 || x<0 || x>=65536 || z<0 || z>=65536 || samples.size()!=cells*cells)
         throw std::runtime_error("Invalid solid region or missing samples");
-    if (!(displayed>0) || (displayed!=std::round(state->radius) && !(state->frozen && displayed==surface::terrainRadiusM)))
+    if (!(displayed>0) || (state->plates ? displayed!=surface::terrainRadiusM :
+        displayed!=std::round(state->radius) && !(state->frozen && displayed==surface::terrainRadiusM)))
         throw std::runtime_error("Solid region does not match surface radius");
 
     // Keep physical dimensions on legacy frozen-sea displays. Convert
@@ -170,53 +192,80 @@ QJsonObject MineralRegions::resolve(const QJsonObject& request) {
     const auto prefix = "cube/1/"+std::to_string(face)+"/"+std::to_string(x)+"/"+std::to_string(z)+"/";
     const bool coarse = request["woodyOnly"].toBool();
     const auto& rules = state->rules;
-    RegionRecords records;
     const bool facts=request["facts"].toBool();
     quint8 block=0, chip=0;
-    if (facts)
+    if (facts && !occupied)
         records.beginFacts("substrate.fragments/1/"+QString::fromStdString(rules.revision),
                            {"majorM","minorM","thicknessM","burialM"});
-    QByteArray grid(2*cells*cells,'\0');
+    bool labeled=false;
     for (int i=0; i<cells*cells; ++i) {
         const auto c = samples[i].toArray();
         if (c.size()!=7) throw std::runtime_error("Incomplete solid surface measurement");
         const double a = scalar(c[0]), b = scalar(c[1]), d = scalar(c[2]);
-        // Validate the full measurement even though the substrate model
-        // estimates broad grade from relief, independently of local contact.
+        // Plates use this measured grade. Dry maps use the relief estimate.
         const double height = scalar(c[3]), sea = scalar(c[4]), grade = scalar(c[5]), wet = scalar(c[6]);
         if (!(std::abs(std::hypot(a,b,d)-1.)<1e-5) || !(height+displayed>0) ||
             !std::isfinite(height-sea) || grade<0 || wet<0 || wet>1)
             throw std::runtime_error("Invalid solid surface measurement");
-        const auto site = state->estimate(a,b,d,widthM);
-        const auto patch = substrate::place({prefix+std::to_string(i),widthM},site,rules,{6,coarse ? 0 : 18,0});
+        std::optional<substrate::SurfaceEstimate> sample;
+        if (state->plates) {
+            const auto seed = surface::relief::bodySeed(state->world->seed,state->host);
+            constexpr double degree = 180./std::numbers::pi;
+            const auto here = substrate::site(degree*std::atan2(b,std::hypot(a,d)),degree*std::atan2(a,d),displayed,seed);
+            graph::Point point{state->host,{a*displayed,b*displayed,d*displayed},state->seconds,
+                               widthM/2,widthM,state->reality,state->revision};
+            sample = substrate::exposedMineral(point,here,{height,sea,grade,wet,
+                occupied ? occupied->fines[i] : 0.,occupied ? occupied->mat[i] : 0.});
+            if (!sample) continue;
+        } else sample = state->estimate(a,b,d,widthM);
+        const auto& site = *sample;
+        const auto limits = state->plates ? substrate::Limits{2,coarse ? 0 : 8,0}
+                                          : substrate::Limits{6,coarse ? 0 : 18,0};
+        const auto patch = substrate::place({prefix+std::to_string(i),widthM},site,rules,limits);
         if (!patch.count.value.is()) throw std::runtime_error(patch.count.value.none);
         if (patch.support!=(state->frozen ? substrate::Support::FrozenSea : substrate::Support::Ground))
             throw std::runtime_error("Solid support does not match the substrate estimate");
         // These hosts have one confirmed constituent and phase throughout.
-        if (facts && i==0) {
+        if (facts && !labeled) {
             QJsonObject label{{"material",QString::fromStdString(site.material.value.text)},
                               {"phase",QString::fromStdString(site.phase.value.text)},{"layer","block"}};
             block=records.label(label);
             label["layer"]="chip";
             chip=records.label(label);
+            labeled=true;
         }
-        grid[2*i] = char(std::lround(255*patch.residualCover->at(4)));
-        // Green holds the diameter in tenths of a millimetre, not a tint.
-        grid[2*i+1] = char(std::clamp(std::lround(rules.diameterM[2]*10000),1L,255L));
+        // Mixed surfaces keep the soil and organic fractions.
+        if (!occupied) {
+            grid[2*i] = char(std::lround(255*patch.residualCover->at(4)));
+            // Green holds the diameter in tenths of a millimetre.
+            grid[2*i+1] = char(std::clamp(std::lround(rules.diameterM[2]*10000),1L,255L));
+        }
         for (const auto& f : patch.fragments) {
             const auto [major,minor,thickness] = f.axesM;
             const int aspect = bucket(minor/major,aspects,rules.minAspect,1.);
             const int depth = bucket(thickness/minor,depths,rules.minThicknessRatio,rules.maxThicknessRatio);
             const auto name = modelName(state->icy,aspect,depth);
-            const int variant = graph::keyed(1,f.id)%variants;
+            const int variant = state->plates ? 0 : graph::keyed(1,f.id)%variants;
             const double scale = std::sqrt(major*minor)/rules.diameterM[0];
             const double east = pitch*(i%cells+.5+f.eastM/widthM);
             const double south = pitch*(i/cells+.5+f.northM/widthM);
+            if (state->plates) {
+                // Include the quantized mesh if it grew wider than its
+                // sampled footprint. One cell owns the whole fragment.
+                const double modelMajor = scale*rules.diameterM[0]/std::sqrt(middle(aspect,aspects,rules.minAspect,1.));
+                const double radius = .5*std::max(major,modelMajor);
+                if (std::max(std::abs(f.eastM),std::abs(f.northM))+radius>widthM/2) continue;
+                if (occupied && std::any_of(occupied->roots[i].begin(),occupied->roots[i].end(),
+                    [&](const auto& stem) {
+                        const double dx=stem.x-east, dz=stem.z-south, gap=stem.radius+radius;
+                        return dx*dx+dz*dz<gap*gap;
+                    })) continue;
+            }
             const bool isChip=f.layer==substrate::Layer::Chip;
             records.append(f.id,name,variant,east,south,scale,f.turnDeg,isChip);
-            if (facts) records.describe(isChip ? chip : block,{major,minor,thickness,f.burialM});
+            if (facts && occupied) records.describe(isChip ? chip : block,{thickness-f.burialM});
+            else if (facts) records.describe(isChip ? chip : block,{major,minor,thickness,f.burialM});
         }
     }
-    return records.reply(home,grid,0);
 }
 } // namespace looks

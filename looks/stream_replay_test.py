@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from region_facts_test import inspect
 
 system, looks, scenes = sys.argv[1:]
 forms = "planet bare ice air scatter-v1 scatter-sample scatter-layered scatter-prototypes scatter-stream\nsun toward"
@@ -14,9 +15,9 @@ def catalogue(seed, data=b""):
     return subprocess.check_output([system, seed, "--with", "climate", "--with", "biosphere"], input=data, timeout=10)
 
 
-def scene(data, capabilities=forms):
+def scene(data, capabilities=forms, name="p2"):
     return json.loads(subprocess.check_output(
-        [looks, "p2", "--scenes", scenes, "--ray-forms", capabilities], input=data, timeout=10,
+        [looks, name, "--scenes", scenes, "--ray-forms", capabilities], input=data, timeout=10,
         env=dict(os.environ, SPLATIVERSE_REGION_WORKER=looks)))
 
 
@@ -51,6 +52,29 @@ def saved(origin):
 drawn = sample(saved("drawn"), True)
 assert drawn == sample(saved("stated"), True)
 assert drawn != sample(generated, False)
+
+# Rock exposure needs both local dry evidence and a renderer with solid
+# prototypes. Root placement and canopy-only surveys remain independent.
+solid = forms.replace(" scatter-stream", " scatter-stream scatter-solid-stream")
+with TemporaryDirectory() as folder:
+    plants = inspect(looks, folder, scene(generated), 6371000, "land.population/1", ["heightM"])
+    mixed = scene(generated, solid)
+    items = inspect(looks, folder, mixed, 6371000, "land.population/1", ["heightM"])
+    assert {k:v for k,v in items.items() if not k.startswith("fragment-")} == plants
+    assert len(items) > len(plants)
+    path = Path(folder) / "surface.json"
+    proxy = dict(radiusM=6371000, cells=[[0,.6,.8,5,0,.08,0]] * 64, home=[4,32768,5920], woodyOnly=True)
+    for spec in [proxy, dict(proxy, surveyLevel=1, home=[4,16384,2960])]:
+        page = json.loads(subprocess.check_output([looks, "--surface-worker", path],
+                          input=json.dumps(spec).encode(), timeout=10))
+        assert all(name.startswith("shape-") for name,_ in page["models"])
+    kept = (Path(__file__).resolve().parents[1]/"system/kept-190.jsonl").read_bytes()
+    sterile = scene(catalogue("-", kept), solid, "p12")
+    assert sterile["surfaceStream"]["support"]=="ground" and "(bare " in sterile["scene"]
+    stones = inspect(looks, folder, sterile, 6371000, "substrate.fragments/1/plates-1",
+                     ["majorM","minorM","thicknessM","burialM"])
+    assert all(k.startswith("fragment-") for k in stones)
+    assert {v[0]["layer"] for v in stones.values()} == {"block","chip"}
 
 # A resource that cannot be reproduced must not silently restore stock plants.
 host["biosphere-key"]["value"] = "mismatch"

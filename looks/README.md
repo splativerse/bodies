@@ -264,6 +264,17 @@ Each cell holds a unit direction in three components, ground and sea
 heights in metres, grade and wet fraction. See the [region
 sampler](../sample/README.md) for neighboring measurements.
 
+With `scatter-solid-stream`, rocky plate worlds with a partial liquid
+sea can add [mineral fragments](../modules/substrate/README.md#rocky-shores-with-a-local-survey)
+on surveyed dry ground. `plateFragments: 1` in the manifest enables
+twelve rigid prototypes. An explicitly sterile body such as kept 190/p12
+uses only these prototypes on bare ground. A populated world such as
+5158/p3 keeps the planted material grid and adds these shapes to the
+same stream as the roots. Mixed pages reserve up to 640 records for
+blocks and chips. Canopy surveys omit both. Older manifests keep their
+original palettes. Inspect the replay and wet exclusions with
+`ctest --test-dir build -R looks-stream-replay --output-on-failure`.
+
 The worker resolves the population and material grid before applying
 the 32,768 record limit. Each region can contain at most 8,576 primary
 roots. If their shoots exceed the remaining capacity, all primaries
@@ -284,6 +295,8 @@ before mesh approximation or display limits.
 | Provider revision | Shared labels | Measurements in row order |
 | --- | --- | --- |
 | `land.population/1` | `lineageId`, `form`, `stratum` | `heightM` |
+| `land.population/1` on a mineral placement | `material`, `phase`, `layer` | `heightM` above contact |
+| `substrate.fragments/1/plates-1` | `material`, `phase`, `layer` | `majorM`, `minorM`, `thicknessM`, `burialM` |
 | `substrate.fragments/1/visible-2` | `material`, `phase`, `layer` | `majorM`, `minorM`, `thicknessM`, `burialM` |
 
 In version 1, `facts.revision` identifies the provider rules.

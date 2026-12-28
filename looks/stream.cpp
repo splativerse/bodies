@@ -43,6 +43,7 @@ Prototypes shapesFor(const life::Pool& pool,QJsonObject& input) {
 
 struct Shapes {
     std::map<std::string,std::array<Model,4>> variants;
+    std::map<std::string,double> baseRatio;
     bool legacy;
     Shapes(const life::Pool& pool,const QJsonObject& input)
         : legacy(!input.contains("palette") && !input.contains("morphologyRevision")) {
@@ -68,8 +69,14 @@ struct Shapes {
                         throw std::runtime_error("Invalid surface palette entry");
                     // The scale denominator must match the mesh bound to
                     // this variant. Discard the geometry after this check.
-                    if (std::abs(height-spec.generate(l.id,v).heightM)>1e-6)
+                    const auto geometry=spec.generate(l.id,v);
+                    if (std::abs(height-geometry.heightM)>1e-6)
                         throw std::runtime_error("Surface palette height differs from its prototype");
+                    if (geometry.trunkRadiusM>0) {
+                        auto& radius=baseRatio[l.id];
+                        for (const auto& vertex : geometry.vertices) if (vertex[1]<=0)
+                            radius=std::max(radius,std::hypot(vertex[0],vertex[2])/height);
+                    }
                 }
                 variants[l.id].at(v)={name,int(v),height,0.};
             }
@@ -91,6 +98,7 @@ struct Habitat {
     std::string reality, revision;
     double seconds;
     life::Pool pool;
+    std::unique_ptr<MineralRegions> minerals;
 
     explicit Habitat(const QJsonObject& input) : seconds(input["seconds"].toDouble()) {
         if (input["version"].toInt()!=1 || !input["seconds"].isDouble())
@@ -115,6 +123,7 @@ struct Habitat {
             world->get(*host,"biosphere-key").text != input["key"].toString().toStdString())
             throw std::runtime_error("Unconfirmed surface host");
         pool = life::Pool::generate(host->id,"1",host->seed);
+        if (input.contains("plateFragments")) minerals = std::make_unique<MineralRegions>(input);
     }
 };
 
@@ -152,7 +161,6 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         grid.append(encode(page.fines[i]));
         grid.append(encode(page.mat[i]));
     }
-    const auto omitted=limitDelivery(page.entities);
     RegionRecords records;
     const bool facts=request["facts"].toBool();
     std::unordered_map<std::string_view,quint8> labels;
@@ -163,6 +171,23 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
             labels.emplace(l.id,records.label({{"lineageId",QString::fromStdString(l.id)},
                                                {"form",life::nameOf(l.form)},{"stratum",life::nameOf(l.stratum)}}));
     }
+    if (h.minerals && !region.surveyLevel && !request["woodyOnly"].toBool()) {
+        // Reserve the contacts of all established stems before limiting
+        // delivery. A hidden shoot should still exclude a stone.
+        GroundOccupancy occupied;
+        occupied.fines=page.fines;
+        occupied.mat=page.mat;
+        for (const auto& e : page.entities) {
+            const double x=e.eastM, z=-e.northM;
+            const auto found=shapes.baseRatio.find(e.lineageId);
+            const double radius=found==shapes.baseRatio.end() ? .04 : found->second*e.heightM;
+            for (int j=std::max(0,int((z-radius)/16));j<=std::min(7,int((z+radius)/16));++j)
+                for (int i=std::max(0,int((x-radius)/16));i<=std::min(7,int((x+radius)/16));++i)
+                    occupied.roots[8*j+i].push_back({x,z,radius});
+        }
+        h.minerals->append(request,records,grid,&occupied);
+    }
+    const auto omitted=limitDelivery(page.entities,records.size());
     int limited = 0;
     for (const auto& e : page.entities) {
         const auto model = shapes.model(e);
@@ -236,7 +261,13 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
         seaFraction(body)==1. && body["sea-of"].toObject()["value"]=="water" && scene.text.contains("(ice ");
     const bool dry=scene.terrain.value("radiusExplicit").toBool() && scene.terrain.value("model")=="dry-v1" && seaFraction(body)==0.;
     const bool mineral=solid && (frozen || dry) && scene.text.contains("(bare ");
-    if (!scene.populationSeaPercent && !mineral) return;
+    const auto prop=[&](const char* key) { return body[key].toObject().value("value"); };
+    const auto sea=seaFraction(body);
+    const bool plate=solid && scene.text.contains("(landforms plates)") &&
+        (scene.populationSeaPercent || (scene.text.contains("(bare ") && prop("biosphere")=="sterile")) &&
+        prop("class")=="rock" && prop("rock").toDouble()>0 && prop("sea-of")=="water" &&
+        prop("sea-phase")=="liquid" && sea && *sea>0. && *sea<1. && groundColor(body);
+    if (!scene.populationSeaPercent && !mineral && !plate) return;
     QJsonArray rows;
     for (const auto value : catalogue) {
         auto row=value.toObject();
@@ -244,19 +275,28 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
         rows.append(row);
     }
     QJsonObject input{{"version",1},{"catalogue",rows},{"body",body["id"]},{"seconds",seconds}};
-    if (mineral) {
-        input["frozen"]=frozen;
+    if (mineral || plate) {
+        if (plate) input["plateFragments"]=1;
+        else input["frozen"]=frozen;
         input["physicalRadiusM"]=body["radius"].toObject()["value"].toDouble()*stars::physics::earthRadius;
-        input["terrainRevision"]=frozen ? "frozen-sea-1" : scene.terrain["id"].toString();
+        input["terrainRevision"]=plate ? surface::plateSea(sea).terrain() :
+            frozen ? "frozen-sea-1" : scene.terrain["id"].toString();
         input["albedo"]=frozen ? QJsonArray{iceReflectance[0],iceReflectance[1],iceReflectance[2]}
                               : body["ground-color"].toObject()["value"].toArray();
-        publish(input,MineralRegions(input),frozen ? "frozen-sea" : "ground",scene,files,report);
-        return;
+        if (!scene.populationSeaPercent) {
+            publish(input,MineralRegions(input),frozen ? "frozen-sea" : "ground",scene,files,report);
+            return;
+        }
     }
 #ifdef BODIES_HAS_PLACEMENT
     input["key"]=body["biosphere-key"].toObject()["value"];
     Habitat h(input);
-    const auto resources=shapesFor(h.pool,input);
+    auto resources=shapesFor(h.pool,input);
+    if (h.minerals) {
+        for (const auto declaration : h.minerals->declarations) resources.declarations.append(declaration);
+        for (auto i=h.minerals->files.begin(); i!=h.minerals->files.end(); ++i) resources.files.insert(i.key(),i.value());
+        resources.bindings+=h.minerals->bindings;
+    }
     publish(input,resources,{},scene,files,report);
 #endif
 }
@@ -267,7 +307,7 @@ int surfaceWorker(const QString& resource) {
     try {
         const auto input=QJsonDocument::fromJson(file.readAll()).object();
         if (input["version"].toInt()!=1) return 2;
-        if (input.contains("frozen")) {
+        if (input.contains("frozen") || (input.contains("plateFragments") && !input.contains("key"))) {
             MineralRegions minerals(input);
             return serve([&](const auto& request){return minerals.resolve(request);});
         }

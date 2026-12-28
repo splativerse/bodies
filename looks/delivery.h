@@ -6,8 +6,9 @@
 namespace looks {
 // Bound only the delivery copy. Census, competition and deposition have
 // already used every root. The primary budget is <= 64*(6+128) per tile.
-inline size_t limitDelivery(std::vector<life::Entity>& items) {
-    constexpr size_t limit=32768;
+inline size_t limitDelivery(std::vector<life::Entity>& items, size_t reserved=0) {
+    if (reserved>32768) throw std::runtime_error("Surface record limit exceeded");
+    const size_t limit=32768-reserved;
     if (items.size()<=limit) return 0;
     const auto removed=items.size()-limit;
     auto shoots=std::stable_partition(items.begin(),items.end(),[](const auto& e){ return e.parentId.empty(); });

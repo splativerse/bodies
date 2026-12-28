@@ -11,6 +11,7 @@ def inspect(looks, folder, scene, radius, revision, measurements):
     resource = Path(folder) / "surface.json"
     resource.write_text(scene["files"]["surface.json"])
     manifest = json.loads(resource.read_text())
+    plates = manifest.get("plateFragments")==1
     cells, halo = [], []
     for z in range(-1, 9):
         for x in range(-1, 9):
@@ -21,7 +22,7 @@ def inspect(looks, folder, scene, radius, revision, measurements):
             survey.append([u/norm, -v/norm, 1/norm, 5, 0, .1, 0])
     request = dict(home=[4, 54613, 32768], radiusM=radius, cells=cells, halo=halo)
     queries = [request, dict(request, facts=True)]
-    if measurements == ["heightM"]:
+    if measurements == ["heightM"] or plates:
         queries.append(dict(request, facts=True, cells=[p[:3]+[-1, 0, .1, 1] for p in cells]))
     lines = "\n".join(map(json.dumps, queries))+"\n"
     replies = subprocess.check_output([looks, "--surface-worker", resource], input=lines, text=True, timeout=10)
@@ -39,15 +40,19 @@ def inspect(looks, folder, scene, radius, revision, measurements):
         assert manifest["pool"] == scene["surfaceStream"]["pool"]
         palette = {(model, v): (line, height) for line, v, model, height in manifest["palette"]}
         declared = json.loads(scene["files"]["surface.scatter.json"])["prototypes"]
-        assert len(palette) == len(declared) == 42
+        assert len(palette) == 42 and len(declared) == (54 if plates else 42)
         assert sum(p["trunkRadiusM"] > 0 for p in declared) == 18
         for p in declared:
             name, v = p["model"], p["variant"]
+            if plates and name.startswith("mineral-"):
+                assert not p["flexible"] and not p["trunkRadiusM"]
+                continue
             assert palette[name, v][1] == p["heightM"]
             if p["trunkRadiusM"] > 0:
                 assert not p["flexible"]
                 mtl = scene["files"][name+str(v)+".mtl"]
                 assert "translucent 0\n" in mtl and "translucent 0.6\n" in mtl
+    if palette and not plates:
         # A revision 1 resource selects stock woody meshes. The worker
         # still returns identical IDs, parent links and physical dimensions.
         original = dict(manifest)
@@ -89,7 +94,11 @@ def inspect(looks, folder, scene, radius, revision, measurements):
             owner = None if parent == 65535 else ids[parent]
         assert key and key not in items
         items[key] = (facts["labels"][label], owner, secondary, dims.unpack_from(rows, f))
-        if palette:
+        if plates and key.startswith("fragment-"):
+            assert plain["models"][model][0].startswith("mineral-") and owner is None
+            assert items[key][0] == dict(material="mineral",phase="solid",layer="chip" if secondary else "block")
+            assert all(value>0 for value in items[key][-1])
+        elif palette:
             line, height = palette[tuple(plain["models"][model])]
             assert items[key][0]["lineageId"] == line
             target = items[key][-1][0]

@@ -18,6 +18,14 @@ struct SurfaceEstimate {
 };
 SurfaceEstimate estimate(graph::Sample&, const std::string& host);
 
+// Use only for a confirmed rocky host with a partial liquid sea. Missing
+// local support or any wet evidence leaves the mineral layer unresolved.
+struct Contact {
+    double groundM, seaM, grade, wetShare;
+    double fineCover, organicCover; // fractions already occupied by soil
+};
+std::optional<SurfaceEstimate> exposedMineral(const graph::Point&, const Site&, const Contact&);
+
 enum class Support { None, Ground, FrozenSea };
 enum class Layer { Block, Chip, Grain };
 struct FragmentScenario {
