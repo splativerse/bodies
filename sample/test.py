@@ -80,7 +80,7 @@ query("p9", "star", data='{"id":"star","seed":190}\n{"id":"p9","kind":"scene","p
 schema = json.loads(subprocess.check_output([sample, "--schema"]))
 assert schema["module"] == "sample" and "scene" in schema["kinds"]
 assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
-    "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-index", "sea-tension", "sea-rms-slope",
+    "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-solid-density", "sea-index", "sea-tension", "sea-rms-slope",
     "envelope-level", "envelope-radius", "envelope-rotation", "envelope-wind", "envelope-latitude",
     "envelope-beta", "envelope-jet-spacing")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
@@ -107,13 +107,24 @@ assert {p["property"] for p in liquid["reads"]} == {"ground", "sea", "sea-of", "
 assert inspect("-", "p12.sea-tension")["value"] == .0727361
 assert "shoreline" in one["p12"]["bodies.sea-covered"]["none"]
 assert value(one, "p12", "sea-density") is None
+assert value(one, "p12", "sea-solid-density") is None
+solid = inspect("-", "p12.sea-solid-density")
+assert solid["value"] == 917 and solid["unit"] == "kg/m3" and "OpenStax" in solid["from"]
+assert {r["property"] for r in solid["reads"]} == {"ground", "sea", "sea-of"}
+assert inspect("-", "p12.sea-density", "p12.sea-phase=none")["value"] is None
+assert inspect("-", "p12.sea-solid-density", "p12.sea-phase=none")["value"] == 917
+assert "no ground" in inspect("-", "p4.sea-solid-density")["none"]
+assert "no sea" in inspect("10", "p13.sea-solid-density", "p13.sea=0")["none"]
+assert "unknown" in inspect("685713", "p2.sea-solid-density")["none"]
+assert "no reference" in inspect("10", "p13.sea-solid-density", "p13.sea-of=methane", "p13.sea=1")["none"]
 assert "no ground" in inspect("-", "p4.sea-density")["none"]
 assert "methane" in inspect("685713", "p2.sea-phase")["none"]
 assert "no sea" in inspect("10", "p13.sea-density", "p13.sea=0", "p13.sea-phase=liquid")["none"]
 assert inspect("10", "p13.sea-density", "p13.sea-of=methane", "p13.sea-phase=liquid")["value"] is None
 ice = query("p13", "p13", xyz=(0, 0, 5e6), data='{"id":"star","seed":10}')
 assert value(ice, "p13", "sea-covered") == 1 and value(ice, "p13", "sea-phase") == "solid"
-for name, expected, unit in (("sea-density", 917, "kg/m3"), ("sea-index", 1.309, ""), ("sea-tension", None, "N/m")):
+for name, expected, unit in (("sea-density", 917, "kg/m3"), ("sea-solid-density", 917, "kg/m3"),
+                             ("sea-index", 1.309, ""), ("sea-tension", None, "N/m")):
     result = ice["p13"]["bodies." + name]
     reference = inspect("10", "p13." + name)
     assert result["value"] == reference["value"] == expected

@@ -84,6 +84,11 @@ The second body has partial coverage. A scene named `harbour` gives no evidence
 of a shoreline. Coverage and material properties remain null with an explanation. For a known
 dry body the sampler returns 0 for coverage and null material properties.
 
+At a covered point, `bodies.sea-solid-density` gives the solid reference in
+`kg/m3` independently of `bodies.sea-phase`. A liquid water site can supply
+both a liquid density and the density of a hypothetical ice sample.
+Neither density is available at a dry point or where coverage is uncertain.
+
 A host can supply its own point coverage before calling
 [`registerSea`](sea.h). The provider must cover planets and moons and return
 a dimensionless 0, 1 or a missing value. It receives the same frame,

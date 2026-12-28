@@ -121,6 +121,7 @@ directly from the generator.
 ```sh
 build/bin/system --schema | jq '.extensions[] | select(.name == "bodies.surface.material")'
 build/bin/system - --with climate --inspect p12.sea-tension < system/kept-190.jsonl
+build/bin/system - --with climate --inspect p12.sea-solid-density < system/kept-190.jsonl
 build/bin/system 10 --with climate --inspect p13.sea-index
 build/bin/system 10 --with climate --inspect p13.sea-rms-slope
 build/bin/system 685713 --with climate --inspect p2.sea-phase
@@ -137,6 +138,15 @@ and unsupported material models have separate reasons in `none`.
 | --- | ---: | ---: | ---: |
 | Liquid water | 998.2 | 1.333 | 0.0727361 |
 | Ice | 917 | 1.309 | Inapplicable |
+
+Use `sea-density` for the estimated phase of the sea. A separate
+`sea-solid-density` describes the same condensate in its solid phase.
+For the retained system 190, p12 has a liquid reference of 998.2 kg/m³
+and a solid reference of 917 kg/m³. A user placing a test slab can use
+the second value even if the sea is liquid or its phase is unresolved.
+This reference predicts neither naturally occurring ice nor ice formation.
+Both values require ground, positive sea coverage and a supported
+condensate. Missing inventories and unsupported materials remain null.
 
 The [density table](https://openstax.org/books/university-physics-volume-1/pages/14-1-fluids-density-and-pressure)
 uses water at 20 °C and ice at 0 °C. The [optical reference](https://openstax.org/books/university-physics-volume-3/pages/1-1-the-propagation-of-light)

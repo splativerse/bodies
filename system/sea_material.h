@@ -40,20 +40,35 @@ struct Reference {
 
 // OpenStax University Physics vol. 1 table 14.2, vol. 3 table 1.1 and
 // IAPWS G14-19 table 2 (ordinary water column). See README for conditions.
+inline constexpr Reference density{"sea-density", "kg/m3", "Reference mass density (OpenStax University Physics 1, table 14.2)", 998.2, physics::iceDensity};
 inline constexpr Reference references[] = {
-    {"sea-density", "kg/m3", "Reference mass density (OpenStax University Physics 1, table 14.2)", 998.2, physics::iceDensity},
+    density,
     {"sea-index", "", "Refractive index at 589 nm (OpenStax University Physics 3, table 1.1)", 1.333, 1.309},
     {"sea-tension", "N/m", "Liquid surface tension against vapor (IAPWS G14-19, table 2)", .0727361, std::nullopt}
 };
 
-inline Value coefficient(Ask& a, Reference ref) {
-    const auto state = a.value("sea-phase");
-    if (!state.is()) return Value::nothing(state.none);
-    // A stated phase bypasses phase(). It does not establish a sea.
+// Even a stated phase does not establish a sea. Check the underlying
+// inventory before consulting either side of the reference table.
+inline Value referenceSea(Ask& a) {
     const auto fraction = coverage(a.value("ground"), a.value("sea"));
     if (!fraction.is()) return fraction;
     if (fraction.number == 0) return Value::nothing("no sea");
     if (a.value("sea-of").text != "water") return Value::nothing("no reference for this condensate");
+    return fraction;
+}
+
+inline Value solidDensity(Ask& a) {
+    const auto sea = referenceSea(a);
+    if (!sea.is()) return sea;
+    a.note(true, "Reference ice at 0 °C. This does not establish ice presence or formation.");
+    return *density.ice;
+}
+
+inline Value coefficient(Ask& a, Reference ref) {
+    const auto state = a.value("sea-phase");
+    if (!state.is()) return Value::nothing(state.none);
+    const auto sea = referenceSea(a);
+    if (!sea.is()) return sea;
     if (state.text == "solid") {
         if (!ref.ice) return Value::nothing("liquid surface tension does not apply to ice");
         a.note(true, "Reference ice at 0 °C. Local conditions are unresolved.");
@@ -98,6 +113,9 @@ inline void install(graph::Module& module) {
                                [ref](Ask& a) { return coefficient(a, ref); }});
             m.ranges[ref.name] = {0, HUGE_VAL, true};
         }
+        m.rules.push_back({"sea-solid-density", density.unit, bodies,
+            std::string("Companion solid phase. ") + density.source, solidDensity});
+        m.ranges["sea-solid-density"] = {0, HUGE_VAL, true};
     });
 }
 } // namespace stars::material

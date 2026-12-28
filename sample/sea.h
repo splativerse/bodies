@@ -34,6 +34,7 @@ inline void registerSea(graph::Providers& p) {
         }, false, false, "1", "Reference material at a covered surface point"});
     };
     add("sea-phase", "");
+    add("sea-solid-density", stars::material::density.unit);
     add("sea-rms-slope", "");
     for (const auto& ref : stars::material::references) add(ref.name, ref.unit);
 }

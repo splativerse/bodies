@@ -41,11 +41,13 @@ int main() {
     const auto data = fromLines(m, R"({"id":"star","candidates":0}
 {"id":"test","kind":"planet","orbit":1,"ground":"yes","sea":0.5,"sea-of":"water","water":"may be liquid"})");
     Graph graph(m, data.seed, data.statements);
-    const auto at = [&](double x) {
+    const auto at = [&](double x, const char* key) {
         Sample query(graph, p, {"test", {x,0.,0.}});
-        return query.get("test", "bodies.sea-density");
+        return query.get("test", key);
     };
-    check(!at(0).is() && !at(.5).is(), "dry or ambiguous location acquired water");
-    check(at(1).number == 998.2, "missing liquid at confirmed wet location");
+    for (const auto key : {"bodies.sea-density", "bodies.sea-solid-density"})
+        check(!at(0, key).is() && !at(.5, key).is(), "dry or ambiguous location acquired a sea reference");
+    check(at(1, "bodies.sea-density").number == 998.2, "missing liquid at confirmed wet location");
+    check(at(1, "bodies.sea-solid-density").number == 917, "missing companion solid at covered point");
     return checks::bad ? 1 : 0;
 }

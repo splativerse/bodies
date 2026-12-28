@@ -96,6 +96,11 @@ def variant(**facts):
 
 normal = variant()
 assert "climate" in normal["standpoint"]["layers"]
+liquid = normal["standpoint"]["facts"]
+assert liquid["sea-phase"]["value"] == "liquid" and liquid["sea-density"]["value"] == 998.2
+solid = liquid["sea-solid-density"]
+assert solid["value"] == 917 and solid["unit"] == "kg/m3" and "Reference ice" in solid["note"]
+assert retained["facts"]["sea-solid-density"]["value"] is None
 assert normal["classes"][0]["color"] != only["color"]
 for delta in ({"warmth": {"value": None, "unit": "K"}}, {"warmth": {"value": 22, "unit": "C"}},
               {"pressure": {"value": 1, "unit": "Pa"}}):

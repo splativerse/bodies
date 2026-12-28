@@ -55,6 +55,9 @@ A giant has no pressure at a ground surface, even though it has air.
 `balance` describes radiative equilibrium. `sea-of` describes a possible
 condensate. Local phase, abundance and temperature require separate
 measurements. `buried-water` concerns a possible subsurface reservoir.
+`sea-solid-density` is the [reference density](../system/README.md#sea-material)
+for a sample of the sea material in its solid phase. It can appear alongside
+a liquid `sea-phase` without implying any local ice cover.
 
 In the default map, missing or null sea coverage leaves `classes`
 empty. For example, system 685713's `p2` has frozen water but unknown
