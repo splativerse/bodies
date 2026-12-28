@@ -33,7 +33,8 @@ int main() {
     } catch (const std::invalid_argument&) {}
     // An independent coverage provider supplies different locations on
     // the same partial ocean. No knowledge of the terrain algorithm is needed.
-    p.add({"bodies.sea-covered", "", frames::seaHosts, [](Sample& s, Entry&) {
+    p.add({"bodies.sea-covered", "", frames::seaHosts, [](Sample& s, Entry&) -> Observation {
+        if (s.point.metres[0] < 0) return Observation::absent(Status::Unsupported, "outside coverage");
         return s.point.metres[0];
     }});
     frames::registerSea(p);
@@ -49,5 +50,11 @@ int main() {
         check(!at(0, key).is() && !at(.5, key).is(), "dry or ambiguous location acquired a sea reference");
     check(at(1, "bodies.sea-density").number == 998.2, "missing liquid at confirmed wet location");
     check(at(1, "bodies.sea-solid-density").number == 917, "missing companion solid at covered point");
+    Sample outside(graph, p, {"test", {-1,0,0}});
+    const auto& denied = outside.inspect("test", "bodies.sea-density");
+    check(denied.status == Status::Unsupported && denied.value.none == "outside coverage", "lost coverage exclusion");
+    Sample wet(graph, p, {"test", {1,0,0}});
+    check(wet.inspect("test", "bodies.sea-rms-slope").status == Status::Inapplicable,
+          "solid roughness reported for a liquid");
     return checks::bad ? 1 : 0;
 }

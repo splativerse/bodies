@@ -147,6 +147,12 @@ for name, expected, unit in (("sea-density", 917, "kg/m3"), ("sea-solid-density"
     assert result["value"] == reference["value"] == expected
     assert result["unit"] == reference["unit"] == unit
     assert "none" in result if expected is None else "Reference" in result["note"]
+assert ice["p13"]["bodies.sea-tension"]["status"] == "inapplicable"
+
+giant = query("p3", "p3", xyz=(0, 0, 1), data='{"id":"star","seed":334}')["p3"]
+for key, field in giant.items():
+    if key.startswith("bodies.sea-"):
+        assert field["value"] is None and field["status"] == "inapplicable" and field["none"] == "no ground", field
 
 slope = ice["p13"]["bodies.sea-rms-slope"]
 assert slope["value"] == .015 and slope["unit"] == "" and "assumption" in slope["note"]
@@ -161,6 +167,7 @@ assert point["bodies.gravity"]["uncertainty"] is None
 assert point["bodies.gravity"]["revision"] == "1"
 assert point["bodies.irradiance"]["status"] == "inapplicable"
 assert point["bodies.sea-covered"]["status"] == "unknown"
+assert point["bodies.sea-tension"]["status"] == "unknown"
 assert query("gallery", moon, radius=2)[moon]["bodies.offset"]["status"] == "unsupported"
 args = [sample, "gallery", "0", "0", "0", "0", "5", "--resolution=2", "--reality=test", "--revision=one", moon]
 tagged = json.loads(subprocess.check_output(args, input=world, text=True))
