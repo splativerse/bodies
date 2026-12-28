@@ -1,6 +1,6 @@
 #pragma once
 #include "requirements.h"
-#include "../../system/thermal.h"
+#include "../thermal_terms.h"
 #include <QJsonObject>
 #include <QStringList>
 #include <QLocale>

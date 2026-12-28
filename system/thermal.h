@@ -3,6 +3,7 @@
 // from reflected light. The caller supplies the direction of illumination.
 #include "graph.h"
 #include "physics.h"
+#include "../modules/thermal_terms.h"
 #include <cmath>
 
 namespace stars::thermal {
@@ -23,13 +24,6 @@ inline double radiance(double kelvin, double nm) {
 
 inline bool scalar(const Value& v) {
     return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number) && v.number >= 0;
-}
-
-// These are derived outputs of a single model. Independent inputs such
-// as surface-temperature or heat-below may themselves be stated.
-inline bool validTerms(const std::string& model, double base, double direct) {
-    return std::isfinite(base) && base >= 0 && std::isfinite(direct) && direct >= 0 &&
-           (model == "vacuum-equilibrium" || (model == "uniform-temperature" && direct == 0));
 }
 
 inline bool resolved(const Value& model, const Value& base, const Value& direct) {
