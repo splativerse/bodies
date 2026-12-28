@@ -5,6 +5,7 @@
 #include "fragments.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "patch.h"
+#include <QFileInfo>
 #endif
 #include "../modules/debris/sample.h"
 #include "crossing.h"
@@ -208,6 +209,10 @@ int main(int argc, char** argv) {
             if (module.supports("ray","planet",{"scatter-v1"}))
                 scatter = module.supports("ray","planet",{"scatter-v1","scatter-sample"})
                     ? looks::Scatter::Sample : looks::Scatter::Strict;
+            if (scatter == looks::Scatter::Sample && qEnvironmentVariable("SPLATIVERSE_UNDERGROWTH") != "0"
+                && QFileInfo::exists(options.value("scenes") + "/planet/layered.inc")
+                && module.supports("ray","planet",{"scatter-v1","scatter-layered"}))
+                scatter = looks::Scatter::Layered;
 #endif
         } catch (const std::exception& error) {
             return fail(QString::fromUtf8(error.what()));

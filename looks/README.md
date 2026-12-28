@@ -212,10 +212,19 @@ established plate coasts the adapter batches 121 disk surveys, each 8 m
 in radius with a 2 m filter. It resolves the [sampled growth forms](../sample/README.md)
 before placing up to six woody and 128 ground proxies per 16 m cell.
 The larger ground budget requires `scatter-sample`. The adapter then
-requests `smallPolicy` set to `sample`. Older renderers receive at most
+normally requests `smallPolicy` set to `sample`. Older renderers receive at most
 13 ground proxies per cell. The same roots retain their IDs and poses.
 The mesh crown can further limit visible density. These are presentation
 limits. The site report retains the ecological estimate.
+
+If Ray also offers `scatter-layered` and supplies `planet/layered.inc`,
+the adapter requests `layered`. Life spreads grass from the selected tufts
+over the whole square in one pass. The adapter assigns an open `sward`
+mesh matching each parent's color variant. All original proxies keep their
+poses. Additional roots count towards the 32,768-instance file budget.
+Set `SPLATIVERSE_UNDERGROWTH=0` to compare against the original tufts.
+Compare `secondarySupplied` with Ray's `secondaryAccepted` after terrain
+and tile limits. Both are included in the overall counts.
 
 The `scatter` receipt gives the resource ID, cells, lineages and proposed
 count. Compare `cover` with `centreCounts` and `centreCrownAreaM2` in

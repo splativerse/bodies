@@ -120,6 +120,10 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
         },true,true,"1","Fraction covered at five surveyed points"});
     const auto revision = digest(source).toStdString();
     QJsonArray instances;
+    struct Source { Model model; QString lineage; };
+    std::vector<Source> sources;
+    std::vector<life::Stem> stems;
+    const bool layered = mode == Scatter::Layered;
     QJsonObject counts;
     std::array<int,2> centreCounts{};
     std::array<double,2> centreArea{};
@@ -146,7 +150,7 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
             const auto model = proxy(shape);
             shape.crownRadiusM = std::max(shape.crownRadiusM,model.radius*shape.heightM/model.height);
         }
-        for (const auto& plant : life::place(proxies,cell,pitch,tallSlots,mode == Scatter::Sample ? lowSlots : 13)) {
+        for (const auto& plant : life::place(proxies,cell,pitch,tallSlots,mode == Scatter::Strict ? 13 : lowSlots)) {
             const auto& shape = growth->shapes.at(plant.shape);
             const auto model = proxy(shape);
             const double height = stageHeight(*growth,shape,plant.id);
@@ -160,11 +164,39 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
                 centreArea[layer] += places::pi * crown * crown;
             }
             const auto lineage = QString::fromStdString(shape.lineageId);
+            if (layered) {
+                const bool tuft = shape.form == life::Form::Tuft;
+                stems.push_back({plant.id,x*pitch+plant.eastM,z*pitch+plant.northM,
+                                 tuft ? height : 0.,tuft ? shape.fraction : 0.});
+                sources.push_back({model,lineage});
+            }
             counts[lineage] = counts.value(lineage).toInt() + 1;
             const auto [lat,lon] = coast.at(x*pitch+plant.eastM,z*pitch+plant.northM);
             instances.append(QJsonObject{{"id",QString::fromStdString(plant.id)},{"model",model.name},
                 {"variant",model.variant},{"latitudeDeg",lat},{"longitudeDeg",lon},{"scale",scale},{"turnDeg",plant.turnDeg}});
         }
+    }
+    if (layered) {
+        // Resolve the whole patch together. A shoot can cross a cell edge
+        // and is grounded separately from its source on the display mesh.
+        const auto primary = instances.size();
+        for (const auto& shoot : life::spread(stems,(2*reach+1)*pitch,32768-primary)) {
+            constexpr Model sward[] = {{"sward",0,.2977,.790},{"sward",1,.2888,.893},{"sward",2,.2878,.881}};
+            const auto& [parent,lineage] = sources.at(shoot.parent);
+            const auto& model = sward[parent.variant];
+            const double scale = shoot.heightM/model.height;
+            if (scale < .01 || scale > 2) { ++limited; continue; }
+            const auto [lat,lon] = coast.at(shoot.eastM,shoot.northM);
+            if (std::abs(shoot.eastM) < radius && std::abs(shoot.northM) < radius) {
+                ++centreCounts[0];
+                centreArea[0] += places::pi*scale*scale*model.radius*model.radius;
+            }
+            counts[lineage] = counts.value(lineage).toInt()+1;
+            instances.append(QJsonObject{{"id",QString::fromStdString(shoot.id)},{"model",model.name},
+                {"variant",model.variant},{"latitudeDeg",lat},{"longitudeDeg",lon},{"scale",scale},
+                {"turnDeg",shoot.turnDeg},{"secondary",true}});
+        }
+        report["secondarySupplied"] = int(instances.size()-primary);
     }
     const auto hash = digest(QJsonDocument(instances).toJson(QJsonDocument::Compact));
     const auto id = "coast-v1-" + QString::fromLatin1(hash);
@@ -181,6 +213,7 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     report["cellWidthM"] = pitch;
     QJsonObject resource{{"id",id},{"version",1},{"instances",instances}};
     if (mode == Scatter::Sample) resource["smallPolicy"] = "sample";
+    if (layered) resource["smallPolicy"] = "layered";
     return resource;
 }
 } // namespace
@@ -197,6 +230,7 @@ void attachPatch(const QJsonArray& catalogue, const QJsonObject& body, double se
         if (scene.text.count("(landforms plates)") != 1)
             throw std::runtime_error("Unsupported plate template");
         const auto patch = build(catalogue,body,scene.populationSeaPercent,seconds,mode,evidence);
+        if (mode == Scatter::Layered) scene.text.replace("/planet/plants.inc", "/planet/layered.inc");
         files[fileName] = QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact));
         scene.text.replace("(landforms plates)", "(landforms plates) (scatter \"coast.scatter.json\")");
         report["scatter"] = evidence;

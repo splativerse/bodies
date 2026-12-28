@@ -10,11 +10,11 @@ system, looks, scenes = sys.argv[1:]
 forms = "planet bare ice air scatter-v1 scatter-sample\nsun toward"
 
 
-def generate(seed="17305", body="p2", *, options=(), edit=(), capabilities=forms, mode="dry"):
+def generate(seed="17305", body="p2", *, options=(), edit=(), capabilities=forms, mode="dry", resources=scenes, undergrowth="1"):
     data = subprocess.check_output([system, seed, "--with", "climate", "--with", "biosphere", *edit])
     return json.loads(subprocess.check_output(
-        [looks, body, "--scenes", scenes, "--ray-forms", capabilities, *options],
-        env=dict(os.environ, SPLATIVERSE_SURFACE_PATCH="1", SPLATIVERSE_TERRAIN_PROBE=str(probe), MODE=mode),
+        [looks, body, "--scenes", resources, "--ray-forms", capabilities, *options],
+        env=dict(os.environ, SPLATIVERSE_UNDERGROWTH=undergrowth, SPLATIVERSE_SURFACE_PATCH="1", SPLATIVERSE_TERRAIN_PROBE=str(probe), MODE=mode),
         input=data, timeout=10))
 
 
@@ -58,6 +58,24 @@ print(json.dumps(data))
     assert '(scatter "' + resource + '")' in result["scene"]
     payload = json.loads(result["files"][resource])
     assert payload["id"] == patch["id"] and payload["smallPolicy"] == "sample"
+    layered = forms.replace("scatter-sample", "scatter-sample scatter-layered")
+    assert generate(capabilities=layered)["files"][resource] == result["files"][resource]
+    assets = Path(folder)/"planet"
+    assets.mkdir()
+    (assets/"continents.scene").write_bytes((Path(scenes)/"planet/continents.scene").read_bytes())
+    (assets/"layered.inc").touch()
+    spread = generate(capabilities=layered, resources=folder)
+    assert "/planet/layered.inc" in spread["scene"]
+    plants = json.loads(spread["files"][resource])
+    assert plants["smallPolicy"] == "layered"
+    roots = plants["instances"]
+    assert [item for item in roots if not item.get("secondary")] == payload["instances"]
+    extra = [item for item in roots if item.get("secondary")]
+    assert 0 < len(extra) == spread["scatter"]["secondarySupplied"]
+    assert all(item["model"] == "sward" and .01 <= item["scale"] <= 2 for item in extra)
+    assert len(roots) == len({p["id"] for p in roots}) == sum(spread["scatter"]["lineages"].values()) <= 32768
+    assert generate(capabilities=layered, resources=folder, options=("--place","orbit"))["files"][resource] == spread["files"][resource]
+    assert generate(capabilities=layered, resources=folder, undergrowth="0")["files"][resource] == result["files"][resource]
     strict = generate(capabilities=forms.replace(" scatter-sample", ""))
     legacy = json.loads(strict["files"][resource])
     assert "smallPolicy" not in legacy and strict["scatter"]["centreCounts"][0] <= 13
