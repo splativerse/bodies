@@ -171,7 +171,7 @@ struct Render {
 // The camera reports its world position even if the scene file specifies a
 // tangent-frame starting view. Use the quantized distant sphere in that same
 // world, never the orbit in AU or the camera's temporary tangent frame.
-QJsonObject focusFrame(const looks::Wish& wish, const sky::Other& sphere, double metres) {
+QJsonObject focusFrame(const looks::Wish& wish, const sky::Sky& scene, const sky::Other& sphere, double metres) {
     using namespace places;
     const double radius = plain(sphere.radius,0).toDouble(), scale = plain(metres,12).toDouble();
     const double turn = plain(turnOf(sphere.axis,sphere.front),4).toDouble();
@@ -194,6 +194,14 @@ QJsonObject focusFrame(const looks::Wish& wish, const sky::Other& sphere, double
     QJsonObject result{{"id",sphere.id}, {"epochSeconds",wish.snapshot->seconds}, {"center",center},
             {"axes",basis}, {"metresPerUnit",scale}, {"axis",vector(axis)},
             {"turnDeg",turn}, {"radius",radius}};
+    // Keep the physical centre separate from the rounded, scaled Ray
+    // centre. The catalogue axes already include the globe composition.
+    if (scene.focusOriginM) {
+        QJsonArray columns;
+        for (const auto& v : scene.axes) columns.append(vector(v));
+        const auto id = wish.snapshot->primaryRelative ? "primary" : "system";
+        result["reference"] = QJsonObject{{"id",id},{"originM",vector(*scene.focusOriginM)},{"axes",columns}};
+    }
     // A fresh globe view can use different world axes. Its direct light
     // has to travel in the same coordinates as its pole and meridian.
     if (wish.focusPreview) {
@@ -250,7 +258,7 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, doub
             record["turnDeg"] = turn.toDouble();
             record["radius"] = radius.toDouble();
             record["metresPerUnit"] = scale.toDouble();
-            const auto frame = turn.isEmpty() ? QJsonObject{} : focusFrame(wish,o,metres);
+            const auto frame = turn.isEmpty() ? QJsonObject{} : focusFrame(wish,now,o,metres);
             if (!frame.isEmpty()) record["focusFrame"] = frame;
             if (render.records.contains(o.id)) render.records[o.id] = record;
         }
@@ -479,7 +487,7 @@ QJsonObject looks::previewFocus(const QJsonArray& bodies, const QString& id, con
     if (const auto out = space(bodies,id,false,wish.snapshot))
         for (const auto& sphere : out->now.others)
             if (sphere.id == id && places::length(sphere.front) > 0)
-                return focusFrame(wish,sphere,out->farther);
+                return focusFrame(wish,out->now,sphere,out->farther);
     return {};
 }
 

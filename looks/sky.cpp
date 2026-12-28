@@ -93,7 +93,10 @@ Snapshot::Snapshot(const QJsonArray& bodies, double t) : seconds(t) {
         auto path = pathOf(body);
         if (!(path.size > 0)) throw std::invalid_argument("binary-phase needs degrees and a circular coplanar orbit");
         paths.insert(id, advance(path, t, t ? require("period","day") : 0));
-        if (star) continue;
+        if (star) {
+            primaryRelative = true; // an accepted secondary orbits the root
+            continue;
+        }
         const auto start = placeOf(bodies,body);
         if (!start) throw std::invalid_argument((id + " has no initial orbit").toStdString());
         axes.insert(id, surfaceAxes(axisIn(body), *start * -1, t, t ? require("day","hour") : 0));
@@ -142,6 +145,7 @@ static Sky around(const QJsonArray& bodies, const QString& id, const Vec& here, 
     const auto body = find(bodies, id);
     Sky out;
     const auto origin = snapshot && itself ? placeOf(bodies,body,snapshot).value() : here;
+    if (snapshot && itself) out.focusOriginM = origin;
     out.sun = along(unit(origin * -1));
     out.axes = {along({1, 0, 0}), along({0, 1, 0}), along({0, 0, 1})};
     out.about = body["parent"].toString();

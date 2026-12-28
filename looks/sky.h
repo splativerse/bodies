@@ -18,6 +18,7 @@ using places::Vec;
 // parent-relative paths for Spatial and system-frame axes for rendering.
 struct Snapshot {
     double seconds;
+    bool primaryRelative = false; // the primary moves in a multiple-star system
     QHash<QString, places::Path> paths;
     QHash<QString, std::array<Vec,3>> axes;
     Snapshot(const QJsonArray& bodies, double seconds);
@@ -65,6 +66,7 @@ struct Sky {
     std::array<Vec, 3> axes;     // x, y and z of the system (places.h), along those of the body
     bool fixed = false;          // it always turns the same side to what it circles
     QString about;               // and that is this
+    std::optional<Vec> focusOriginM; // physical centre in the system frame, before projection
 };
 // Of a body that has turned so far that the sun stands over longitude 0. Nothing if the data do not say where it stands.
 enum class Projection { EarthSize, Physical };

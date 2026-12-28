@@ -434,6 +434,38 @@ and epoch against the rendered camera before transferring the pose.
 
 The field is absent for authored lighting, ground views, unresolved
 orientations and renderers without epoch, ground-off or focus support.
+
+### Relate the globe to the system
+
+Each explicit focus frame also offers a `reference` object. Its
+`id` is `system` for a single star and `primary` for an accepted
+stellar companion. Both names are scoped to the selected system and
+generation revision. The binary model follows the moving primary. Its
+origin supports relative translation and cannot anchor an inertial pose.
+`originM` is the physical centre of the focus at the enclosing
+`epochSeconds`, in metres from the system root. This includes each
+parent orbit. For a moon the centre includes the planet's displacement
+as well as the moon's parent-relative `place`.
+
+The three columns of `reference.axes` map system directions into Ray
+world directions, including the globe's framing rotation. The outer
+`axes` still map directions fixed to the spinning body. To project a
+physical system point into the current scene, use the following transform
+with the columns arranged as a matrix.
+
+~~~text
+deltaM = systemPointM - reference.originM
+worldPoint = center + (reference.axes * deltaM) / metresPerUnit
+systemDirection = transpose(reference.axes) * worldDirection
+~~~
+
+Keep the displacement in metres until projection and use double precision
+for the physical centre. Ray rounds each distant centre to a whole scene
+unit. Recompute the transform for each epoch and framing, including when
+switching between a globe and its moon family. A quick `previewFocus`
+uses the globe projection. Earlier providers can omit `reference`. In
+that case the body frame remains usable and the system transform is
+unavailable. The provider leaves camera movement to the client.
 The observer host decides whether to follow this frame. Producing the
 record leaves the scene and the camera unchanged.
 

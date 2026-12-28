@@ -107,12 +107,12 @@ def cross(a, b):
     return [a[i-2]*b[i-1]-a[i-1]*b[i-2] for i in range(3)]
 
 
+capability = (forms + "\nepoch").replace("focus track", "focus track epoch-focus")
 for seconds in (0, host["day"]["value"] * 900, -12345.125):
     result = focus(seconds)
     records = result["render"]
     assert [name for name in records if "focusFrame" in records[name]] == ["p3"]
     frame = records["p3"]["focusFrame"]
-    capability = (forms + "\nepoch").replace("focus track", "focus track epoch-focus")
     offer = view(seconds, "--quick", source=giant, body="p3", capabilities=capability)
     live = focus(seconds, capabilities=capability)
     preview = offer["previewFocus"]
@@ -139,6 +139,57 @@ for seconds in (0, host["day"]["value"] * 900, -12345.125):
 for result in (focus(None), focus(0, capabilities=forms),
                focus(0, capabilities=forms.replace(" ground", "") + "\nepoch"), view(0, "--place", "orbit")):
     assert all("focusFrame" not in record for record in result.get("render", {}).values())
+
+# Resolve the physical centre independently through the sampled graph.
+# Reference columns rotate system directions into Ray, including the final
+# picture rotation. The geographic columns still follow the spinning body.
+def reference(seconds, body, place="globe"):
+    result = view(seconds, "--place", place, body=body, capabilities=capability)
+    frame = result["render"][body]["focusFrame"]
+    if place == "globe":
+        offer = view(seconds, "--quick", "--preview-only", body, body=body, capabilities=capability)
+        assert offer["previewFocus"] == frame
+    ref = frame["reference"]
+    assert ref["id"] == "system" and frame["epochSeconds"] == seconds
+    assert math.dist(ref["originM"], offset(seconds, "star", body)) < .001
+    x, y, z = ref["axes"]
+    assert all(abs(math.hypot(*v) - 1) < 1e-12 for v in (x, y, z))
+    assert math.dist(cross(x, y), z) < 1e-12
+    sun = [dot(v, frame["lightTowardWorld"]) for v in (x, y, z)]
+    assert math.dist(sun, [-x / math.hypot(*ref["originM"]) for x in ref["originM"]]) < 1e-8
+    return frame, result["scene"]
+
+
+start, _ = reference(0, "p12")
+turned, _ = reference(quarter, "p12")
+assert start["reference"]["originM"] != turned["reference"]["originM"]
+assert math.dist([dot(v, start["axes"][0]) for v in start["reference"]["axes"]],
+                 [dot(v, turned["axes"][2]) for v in turned["reference"]["axes"]]) < 2e-6
+for body, other, place in (("p4.m1", "p4", "globe"), ("p4", "p4.m1", "moons")):
+    seconds = -12345.125
+    frame, scene = reference(seconds, body, place)
+    ref = frame["reference"]
+    delta = [x-y for x, y in zip(offset(seconds, "star", other), ref["originM"])]
+    projected = [c + dot(row, delta) / frame["metresPerUnit"]
+                 for c, row in zip(frame["center"], zip(*ref["axes"]))]
+    sphere = next(line for line in scene.splitlines() if line.startswith(f'(distant "{other}" '))
+    # Each scene centre is rounded separately to the nearest render unit.
+    assert max(abs(x-y) for x, y in zip(projected, vector(sphere, "at"))) <= 1.01
+
+# A binary uses a moving primary, even for a moon orbiting one of its planets.
+binary = subprocess.check_output([system, "406", "--with", "companions", "--with", "climate", "--with", "places"])
+def companion_frame(source):
+    options = dict(source=source, body="p1.m1", capabilities=capability)
+    frame = view(123, "--place", "globe", **options)["render"]["p1.m1"]["focusFrame"]
+    assert frame == view(123, "--quick", **options)["previewFocus"]
+    return frame["reference"]
+
+
+assert companion_frame(binary)["id"] == "primary"
+rejected = [json.loads(line) for line in binary.splitlines()]
+next(row for row in rejected if row.get("id") == "s1")["room"] = {"value": None}
+assert companion_frame("\n".join(map(json.dumps, rejected)).encode())["id"] == "system"
+
 host.pop("day")
 bad = "\n".join(map(json.dumps, catalog)).encode()
 view(1, "--place", "orbit", source=bad, body="p3", error="day in hour")
