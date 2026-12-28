@@ -1,9 +1,11 @@
 #include "land_site.h"
 #include "../climate/site.h"
+#include "../climate/climate.h"
 #include "../modules/surface/shoreline.h"
 #include "../system/stars.h"
 #include "../system/places.h"
 #include <life/community.h>
+#include <life/stages.h>
 #include <soil.h>
 #include <QJsonArray>
 
@@ -17,6 +19,41 @@ std::shared_ptr<const life::Pool> candidates(graph::Sample& sample, graph::Entry
     // The generator key identifies the planet even when a route, catalogue
     // edit or observer clock changes the enclosing request digest.
     return std::make_shared<life::Pool>(life::Pool::generate(host.id,"1",host.seed));
+}
+
+const auto growthAssumptions = life::exampleGrowthScenario();
+
+Observation growth(graph::Sample& s, graph::Entry& e) {
+    const auto& cover = s.inspect(e.id,"life.cover");
+    if (!cover.value.is()) return cover;
+    const auto community = std::static_pointer_cast<const life::Community>(cover.value.whole);
+    if (!community) return Observation::absent(Status::Missing,"Missing resolved local community");
+
+    life::GrowthSite loads;
+    if (!community->members.empty()) {
+        const auto& pressure = s.graph.get(e,"climate-pressure"); // bar
+        const auto& molar = s.graph.get(e,"air-weight"); // g/mol
+        const auto& temp = community->site.temperatureK;
+        const auto positive = [](const graph::Value& v) {
+            return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number) && v.number > 0;
+        };
+        if (!positive(pressure) || !positive(molar) || !positive(temp.value))
+            return Observation::absent(Status::Unknown,"Need climate pressure, molar mass and liquid-season temperature");
+        loads.gravityMps2 = s.graph.get(e,"gravity");
+        loads.gasDensityKgM3 = (pressure.number * 1e5) * (molar.number / 1000.) / (climate::gas * temp.value.number);
+        loads.gasDensityKgM3.resolutionM = temp.resolutionM;
+        loads.availablePa = 800000.;
+        loads.windMps = 5.;
+        loads.gustMps = 15.;
+        loads.source = "Graph gravity and ideal gas density from modeled sea-level pressure, bulk air molar mass "
+                       "and seasonal ground temperature. Assumed water potential because soil fill does not "
+                       "determine pressure. Assumed steady wind and gust because local wind loads are unresolved.";
+    }
+    const auto report = std::make_shared<const life::GrowthReport>(
+        life::resolveGrowth(*community,loads,growthAssumptions));
+    auto result = report->viable;
+    if (result.value.is()) result.value.whole = report;
+    return result;
 }
 
 // Use the same declarations to publish the schema and to evaluate the
@@ -49,6 +86,8 @@ struct Fields {
                 site.moisture = s.inspect(e.id,"bodies.soil-moisture");
                 return site;
             });
+        local.add({"life.growth","1",stars::Planet,growth,true,true,"1",
+                   "Count of local lineages with a viable tested size under illustrative loading conditions"});
         return local;
     }
 };
@@ -99,7 +138,8 @@ Observation contact(graph::Sample& s, graph::Entry& e) {
 void registerProviders(graph::Module& module, graph::Providers& registry) {
     using R = graph::Requirement;
     module.extend("bodies.sample.land",{{R::Property,"planet","period","day"},{R::Property,"planet","biosphere"},
-        {R::Property,"planet","sea-of"},{R::Property,"planet","sea-phase"}},[](auto&){});
+        {R::Property,"planet","gravity","m/s2"},{R::Property,"planet","air-weight","g/mol"},
+        {R::Property,"planet","climate-pressure","bar"},{R::Property,"planet","sea-of"},{R::Property,"planet","sea-phase"}},[](auto&){});
     registry.add({contactKey,"m",stars::Planet,
         contact,true,true,"1","Body-fixed ground position on surveyed terrain"});
     const Fields schema{{0.,0.,0.,0.},{}};
@@ -134,5 +174,49 @@ void describe(QJsonObject& output, const graph::Value& cover) {
                                    {"form",life::nameOf(m.lineage.form)},{"fraction",m.fraction}});
     output["members"] = members;
     output["patchWidthM"] = community->patchWidthM();
+}
+
+void describeGrowth(QJsonObject& output, const graph::Value& growth) {
+    const auto report = std::static_pointer_cast<const life::GrowthReport>(growth.whole);
+    const auto budget = [](const life::Budget& b) {
+        return QJsonObject{{"liftPa",b.liftPa},{"flowLossPa",b.flowLossPa},{"remainingPa",b.remainingPa},
+                           {"steadyNm",b.steadyNm},{"gustNm",b.gustNm},{"stemRemainingNm",b.stemRemainingNm},
+                           {"anchorageRemainingNm",b.anchorageRemainingNm},{"heightRemainingM",b.heightRemainingM}};
+    };
+    QJsonArray shapes, rejected;
+    for (const auto& shape : report->shapes)
+        shapes.append(QJsonObject{{"id",QString::fromStdString(shape.lineageId)},{"form",life::nameOf(shape.form)},
+                                  {"stratum",life::nameOf(shape.stratum)},{"fraction",shape.fraction},
+                                  {"heightM",shape.heightM},{"crownRadiusM",shape.crownRadiusM},{"budget",budget(shape.budget)}});
+    for (const auto& trial : report->trials) if (!trial.exclusions.empty()) {
+        QJsonArray reasons;
+        for (const auto& reason : trial.exclusions) reasons.append(QString::fromStdString(reason));
+        QJsonObject row{{"id",QString::fromStdString(trial.check.lineageId)},{"heightM",trial.plant.heightM},
+                        {"reasons",reasons}};
+        if (trial.check.budget) row["budget"] = budget(*trial.check.budget);
+        rejected.append(row);
+    }
+    output["shapes"] = shapes;
+    output["rejected"] = rejected;
+    if (report->trials.empty()) return; // no loading assumptions needed for an empty community
+    const auto& loads = report->site;
+    output["loads"] = QJsonObject{{"gravityMps2",loads.gravityMps2.value.number},
+                                  {"gasDensityKgM3",loads.gasDensityKgM3.value.number},
+                                  {"source",QString::fromStdString(loads.source)}};
+    const auto& scenario = growthAssumptions;
+    QJsonArray fractions;
+    for (double f : scenario.heightFractions) fractions.append(f);
+    QJsonObject forms;
+    for (const auto& [kind,f] : scenario.forms)
+        forms[life::nameOf(kind)] = QJsonObject{{"crownRadiusRatio",f.crownRadiusRatio},
+            {"stemRadiusRatio",f.stemRadiusRatio},{"frontalFraction",f.frontalFraction},
+            {"crownLeverRatio",f.crownLeverRatio},{"crownDrag",f.crownDrag}};
+    output["assumptions"] = QJsonObject{{"source",QString::fromStdString(scenario.source)},
+        {"windMps",loads.windMps.value.number},{"gustMps",loads.gustMps.value.number},
+        {"availablePa",loads.availablePa.value.number},{"heightFractions",fractions},{"forms",forms},
+        {"liquidDensityKgM3",scenario.liquidDensityKgM3},{"flowM3sPerM2",scenario.flowM3sPerM2},
+        {"resistancePaSPerM2",scenario.resistancePaSPerM2},{"reservePa",scenario.reservePa},
+        {"stemStrengthPa",scenario.stemStrengthPa},{"stemDrag",scenario.stemDrag},
+        {"anchorageNmPerM2",scenario.anchorageNmPerM2}};
 }
 } // namespace land

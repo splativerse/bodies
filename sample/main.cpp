@@ -50,6 +50,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     if (!v.note.empty()) out["note"] = text(v.note);
     if (v.is()) out["origin"] = graph::nameOf(v.origin);
 #ifdef BODIES_HAS_LIFE
+    if (provider.name == "life.growth" && v.whole) land::describeGrowth(out, v);
     if (provider.name == "life.cover" && v.whole) land::describe(out, v);
 #endif
     return out;

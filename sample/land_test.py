@@ -9,13 +9,15 @@ from tempfile import TemporaryDirectory
 
 sample, system, enabled = sys.argv[1:]
 profile = [sample, "--with=biosphere"]
-assert "life.cover" not in check_output([sample, "--schema"], text=True)
+ordinary = check_output([sample, "--schema"], text=True)
+assert "life.cover" not in ordinary and "life.growth" not in ordinary
 if enabled == "0":
     absent = run([*profile, "--schema"], text=True, capture_output=True)
     assert absent.returncode and "Life" in absent.stderr
     sys.exit(0)
 
-assert "life.cover" in check_output([*profile, "--schema"], text=True)
+optional = check_output([*profile, "--schema"], text=True)
+assert "life.cover" in optional and "life.growth" in optional
 
 
 def site(seed=17305, body="p2", height=2, time=0, radius=8, mode="dry", setting=None):
@@ -27,7 +29,16 @@ def site(seed=17305, body="p2", height=2, time=0, radius=8, mode="dry", setting=
                                      input=catalog + json.dumps(anchor).encode(),
                                      env=dict(os.environ, PROBE_RESULT=mode or "", SPLATIVERSE_TERRAIN_PROBE=str(probe) if mode else "")))
     assert result["seconds"] == time and result["radius"] == radius
-    return result["targets"][0]
+    target = result["targets"][0]
+    growth = target["life.growth"]
+    if "loads" in growth:
+        world = next(row for row in map(json.loads,catalog.splitlines()) if row.get("id") == body)
+        assert growth["loads"]["gravityMps2"] == world["gravity"]["value"]
+        molar = world["air-weight"]["value"] / 1000
+        pressure = world["climate-pressure"]["value"] * 100000
+        density = pressure * molar / (8.314 * target["bodies.land-temperature"]["value"])
+        assert math.isclose(growth["loads"]["gasDensityKgM3"], density)
+    return target
 
 
 with TemporaryDirectory() as folder:
@@ -49,11 +60,29 @@ with TemporaryDirectory() as folder:
         assert math.isclose(total, sum(m["fraction"] for m in members))
         if members:
             assert members[0]["id"] == original["life." + layer + "-dominant"]["value"]
+    growth = original["life.growth"]
+    assert growth == higher["life.growth"] and growth["resolutionM"] == cover["resolutionM"]
+    assert growth["value"] == len(growth["shapes"]) > 1
+    assert growth["rejected"] and all(item["reasons"] and item["budget"] for item in growth["rejected"])
+    assumptions = growth["assumptions"]
+    assert assumptions["windMps"] < assumptions["gustMps"] and "Illustrative" in assumptions["source"]
+    assert "Assumed water potential" in growth["loads"]["source"]
+    for shape in growth["shapes"]:
+        member = next(m for m in cover["members"] if m["id"] == shape["id"])
+        assert all(member[key] == shape[key] for key in ("fraction","form","stratum"))
+        form = assumptions["forms"][shape["form"]]
+        assert math.isclose(shape["crownRadiusM"], shape["heightM"] * form["crownRadiusRatio"])
+        budget = shape["budget"]
+        assert min(budget["remainingPa"],budget["stemRemainingNm"],budget["anchorageRemainingNm"]) >= 0
+        assert math.isclose(budget["remainingPa"] + budget["liftPa"] + budget["flowLossPa"] +
+                            assumptions["reservePa"], assumptions["availablePa"])
     assert site(5158, "p3")["life.pool"] != original["life.pool"]
     sterile = site(setting="biosphere-fraction=0")
     assert sterile["bodies.soil-moisture"] == original["bodies.soil-moisture"]
     assert sterile["life.cover"]["value"] == [0, 0] and sterile["life.cover"]["members"] == []
-    assert site(setting="settled=no")["life.cover"]["status"] == "unknown"
-    assert site(radius=0)["life.cover"]["status"] == "unsupported"
-    assert site(mode="wet")["life.cover"]["status"] == "inapplicable"
-    assert site(mode=None)["life.cover"]["status"] == "missing"
+    assert sterile["life.growth"]["value"] == 0 and sterile["life.growth"]["shapes"] == []
+    assert "loads" not in sterile["life.growth"] and "assumptions" not in sterile["life.growth"]
+    for row, status in [(site(setting="settled=no"),"unknown"), (site(radius=0),"unsupported"),
+                        (site(mode="wet"),"inapplicable"), (site(mode=None),"missing")]:
+        assert row["life.cover"]["status"] == row["life.growth"]["status"] == status
+        assert row["life.growth"]["value"] is None and "shapes" not in row["life.growth"]
