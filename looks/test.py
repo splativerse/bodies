@@ -27,6 +27,23 @@ every = looks("--scenes", SCENES, "--quick")
 assert [e["id"] for e in every] == ids and all("scene" not in e for e in every)
 assert [e["id"] for e in every if "places" in e] == [i for i in ids if i not in ("star", "p4")]
 
+# Whole coverage needs no anchor from the legacy table of coast sites.
+for phase in ("frozen", "may be liquid"):
+    rows = [json.loads(s) for s in KEPT.splitlines() if s.strip()]
+    target = next(b for b in rows if b.get("id") == "p12")
+    target["water"]["value"] = phase
+    def ocean(fraction, *extra, fields="sea sea-full bare ice"):
+        target["sea"]["value"] = fraction
+        return looks("--scenes", SCENES, "--ray-forms", "planet " + fields, *extra,
+                     "p12", given="\n".join(map(json.dumps, rows)) + "\n")[0]
+    full = ocean(1, "--at", "12,-23")
+    assert "(sea 1 water)" in full["scene"] and "(camera (at 0 3 0)" in full["scene"]
+    assert ("(ice " in full["scene"]) == (phase == "frozen")
+    assert full["ground"] == "continuous sea" and "coast" not in full["places"]
+    assert "surface" in ocean(1, "--quick")["places"]
+    assert "(sea 0.95 water)" in ocean(.999)["scene"]
+    assert "(sea 0.95 water)" in ocean(1, fields="sea bare ice")["scene"]
+
 # Register optional adapters from the engine's actual forms. A missing
 # capability leaves the old scene intact. A giant never gets a local surface.
 forms = "planet bare ice air\nsun toward\ndistant light\nfar-lights"

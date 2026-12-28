@@ -260,9 +260,7 @@ int run(int count, char** argument) {
         reasons << "The portrait and this map use the same dry relief. Material strength and gravity bound the estimated elevation.";
         if (!known) reasons << "No climate is known: " + QString::fromStdString(c.outside) + ".";
     } else if (allSea) {
-        const auto proxy = QString("The sea covers the whole body. Ray uses a %1% sea proxy with artificial coasts.").arg(looks::mostSea);
-        limitations << proxy;
-        says << proxy;
+        says << "The sea covers the whole body.";
     } else if (mode == Heights) reasons << "The supplied height grid sets the elevations and coasts.";
     else reasons << "Ray's seed 1 terrain supplies heights and coasts for this map.";
     if (known) {

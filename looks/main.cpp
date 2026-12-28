@@ -102,6 +102,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.guides = has("distant", "track") && has("distant", "focus");
     wish.air = has("planet", "air");
     wish.zeroCover = has("planet", "cover-zero");
+    wish.fullSea = has("planet", "sea") && has("planet", "sea-full");
     if (wish.air) wish.airColumn = surface::registerAirColumn(graph);
     if (has("planet", "height-map")) wish.heightMap = surface::registerHeightMap(graph);
     wish.bare = has("planet", "bare") && has("planet", "ice");
@@ -205,7 +206,8 @@ int main(int argc, char** argv) {
             out["ground"] = made.ground, out["places"] = QJsonArray::fromStringList(places);
             if (made.home) {
                 QJsonObject notes;
-                const auto note = !made.terrain.isEmpty() ? "generated relief on Earth-size sphere" :
+                const auto note = made.ground == "continuous sea" ? "complete sea on Earth-size sphere" :
+                    !made.terrain.isEmpty() ? "generated relief on Earth-size sphere" :
                     wish.names && wish.heightMap && made.ground == "mountains" ? "terrain resolved on visit" : "substitute terrain";
                 for (const auto& place : places)
                     if (place != "globe" && place != "moons") notes[place] = note;

@@ -76,7 +76,7 @@ assert ocean["standpoint"]["facts"]["sea"]["value"] == 1
 only, = ocean["classes"]
 assert only["phase"] == "solid" and only["letters"] == "sea" and only["words"] == "frozen sea" and only["share"] == 1
 assert "coasts" not in ocean["standpoint"]["layers"] and not ocean["coasts"]["fine"]
-assert "95%" in " ".join(ocean["standpoint"]["limitations"])
+assert "95%" not in " ".join(ocean["standpoint"]["limitations"])
 
 # Mutate one resolved fact in an otherwise usable wet-world catalogue.
 kept = Path(__file__).resolve().parents[1] / "system" / "kept-190.jsonl"

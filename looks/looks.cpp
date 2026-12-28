@@ -387,8 +387,14 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         map.metadata["renderScale"] = scale.toDouble();
         form = " (height-map \"" + map.file + "\" \"" + source + "\" " + scale + ")";
     }
-    const int percent = seaPercent(body);
-    const auto& own = shareOf(percent); // the start and a coast of the planet with that much sea
+    // A global ocean has no surveyed coast. Never round partial inventory
+    // up to a full ocean or invent ice support on a legacy renderer.
+    const bool continuous = wet && wish.fullSea && seaFraction(body) == 1. &&
+                            (ground != Ground::Frozen || wish.bare);
+    const int percent = continuous ? 100 : seaPercent(body);
+    // Ray's full-sea tangent frame is at the equator on the prime meridian.
+    static constexpr Share ocean{{0, 0, planetRadius}, 0, 0, 1.2}; // 3 m including eye height
+    const auto& own = continuous ? ocean : shareOf(percent);
     const auto frame = wet ? Frame({own.start[0], own.start[1], own.start[2]}) : mapped ? Frame({0, 0, 1}) : mountains;
     using places::operator*;
     // The initial named view clears all mapped relief until Ray probes the
@@ -398,7 +404,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const auto here = spotOf(shore);
     const auto share = QString::number(percent / 100., 'g', 2);
     const QString terrain = mapped ? "1-map-" + source : !wet ? "1" : percent == usualSea ? "1-plates" : "1-plates-sea" + share;
-    const QString surface = wet ? "coast" : "surface";
+    const QString surface = wet && !continuous ? "coast" : "surface";
     // The orbits tab says over which latitude the sun stands. The hour is chosen: a
     // low sun in the morning, or the night that has most to see.
     constexpr double low = 10.4 * degree;
@@ -454,6 +460,11 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     constexpr const char *white = "snow 2 2 1000\n1 1\n1 1\n", *none = "snow 2 2 1000\n0 0\n0 0\n";
     bool bareSurface = false;
     if (wet) {
+        if (continuous) {
+            static const QRegularExpression home(R"(\(camera .*\))");
+            if (!home.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "Missing initial camera in continents.scene."};
+            text.replace(home, "(camera (at 0 3 0) (target 0 3 -1000))");
+        }
         // A Ray that reads tables of snow has one in this scene, by a name that counts from its folder.
         static const QRegularExpression named(R"re(\(snow "([^"]+)"\))re");
         const auto snowy = named.match(text);
@@ -462,7 +473,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         static const QRegularExpression sea(R"(\(sea 0\.71 water\))");
         if (!sea.match(text).hasMatch()) return {{}, {}, {}, {}, {}, "The sea in continents.scene is written in another way than looks knows."};
         text.replace(sea, "(sea " + share + " water)" + (!snowy.hasMatch() ? medium : QString()));
-        bareSurface = snowy.hasMatch() && !open;
+        bareSurface = continuous || (snowy.hasMatch() && !open);
         if (snowy.hasMatch()) text.replace(snowy.captured(0), "(snow \"" + (table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile) + "\")" + weather + (open ? QString() : bare + " (ice 0.62 0.7 0.78)"));
     } else {
         static const QRegularExpression planet(R"(\(planet .*\))"), home(R"(\(camera .*\))");
@@ -487,6 +498,11 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         : wish.place == "orbit" ? "in orbit, where the sun stands " + plain(over / degree, 0) + " degrees high over the ground below."
         : wish.place == "home" ? "a valley, at the hour when the sun stands low at the " + surface + "."
         : (wet ? "a coast in the morning, with the sun " : "a summit in the morning, with the sun ") + plain(sky::seen(now.sun, here).height / degree, 0) + " degrees high.")};
+    if (continuous) {
+        said[0] = "The sea covers all of " + id + ". Ray uses an Earth-radius sphere with an estimated seabed.";
+        if (!wish.at && wish.place != "orbit")
+            said[1] = "The surface view is 3 m above sea level at the equator and prime meridian. " + sunHigh(here);
+    }
     if (mapped) {
         said[0] = "Generated dry relief for " + id + ". Ray uses an Earth-radius sphere and adds local detail.";
         if (landing && !wish.at)
@@ -520,10 +536,11 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     if (ground == Ground::Ice) said << (water == "frozen" ? "Water is classified as frozen. Ray approximates ice cover with a white surface." : "Its ground is of ice and rock, drawn white.");
     else if (ground == Ground::Rock) said << QString(water.startsWith("boils") ? "Its water boils away, so the ground is bare." : "Its ground is bare rock.") + (wish.bare ? "" : " This Ray gives it the colors of the Earth.");
     else {
-        if (!table.isEmpty()) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";
+        if (!continuous && !table.isEmpty()) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";
         if (ground == Ground::Frozen) said << (open ? "Its water is frozen. In Ray the sea stays open." : "Its water is frozen, and the sea too.");
         const double states = value(body, "sea").toDouble(-1);
-        if (states * 100 > mostSea + .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 95 %, the most there is.";
+        if (continuous) said << "There is no coastline.";
+        else if (states * 100 > mostSea + .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 95 %, the most there is.";
         else if (states >= 0 && states * 100 < leastSea - .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 3 %, the least there is.";
         else if (states >= 0) said << "Its sea covers " + percentOf(states) + " of the ground, but the coasts are Ray's own.";
     }
@@ -549,6 +566,6 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     }
     for (auto adapt : wish.adapters) adapt(body, text, said);
     said << render.notices;
-    return {text, table, lights, wet ? "coasts " + share : mapped ? terrain : "mountains",
+    return {text, table, lights, continuous ? "continuous sea" : wet ? "coasts " + share : mapped ? terrain : "mountains",
             said, {}, stand, true, sky::illumination(bodies,id,now), render.records, map.metadata};
 }

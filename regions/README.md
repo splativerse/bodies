@@ -61,8 +61,8 @@ empty. For example, system 685713's `p2` has frozen water but unknown
 methane coverage. A sea fraction of 1 yields one sea class and no
 coastlines. On system 10's `p13`, this is a frozen sea. The class
 retains `letters = sea` for boundary matching, carries the label
-`phase = solid`, `words = frozen sea` and uses an ice color. The profile records the
-95% cap that creates artificial coasts in Ray's landscape.
+`phase = solid`, `words = frozen sea` and uses an ice color. The profile is independent of the selected renderer.
+The scene adapter reports any substitute terrain on older engines.
 
 An explicit unknown ground reference suppresses ground layers. A
 temperature missing its value or expressed outside kelvin, or a pressure

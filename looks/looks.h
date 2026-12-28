@@ -40,6 +40,7 @@ struct Wish {
     bool bareResource = false; // Ray can load bare ground without plant models
     bool air = false;    // whether Ray can take the air away, and the clouds with it
     bool zeroCover = false;
+    bool fullSea = false; // continuous surface without a surveyed coast
     std::optional<double> (*airColumn)(const QJsonObject&) = nullptr;
     bool toward = false; // whether Ray takes the way to the sun along the axes of the planet
     bool space = false;  // Ray can remove the proxy landscape

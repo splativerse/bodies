@@ -117,7 +117,7 @@ existing terrain and coastline rules.
 | Ice, and no sea | Dry relief or fallback mountains | White all year, steep rock shows |
 | Only rock, or the water boils away | Dry relief or fallback mountains | Bare rock without snow |
 
-**Sea coverage** in the Ray landscape is a visual approximation. The adapter rounds positive fractions to whole percentages and limits them to 3–95%. A fully covered world therefore has artificial coastlines in Ray. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
+**Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` view opens 3 m above the equator at longitude zero. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.
 
