@@ -56,6 +56,7 @@ inline QJsonObject standpoint(const QJsonObject& body, const QJsonObject& map, b
             copy("sea-density", "kg/m3");
             copy("sea-tension", "N/m");
             copy("sea-index");
+            copy("sea-rms-slope");
             copy("heat-below", "W/m2");
             copy("ice-shell", "km");
             copy("warmth", "K");

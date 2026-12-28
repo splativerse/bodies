@@ -84,6 +84,32 @@ assert math.isclose(density(changed()), expected, rel_tol=1e-7)
 target["pressure"]["unit"] = "Pa"
 assert "(air " not in changed()["scene"]
 
+# A complete solid sea can supply optical facets independently of liquid
+# properties, the renderer's wave model and the condensate name.
+facets = "planet sea sea-full bare ice solid-facets"
+world = subprocess.check_output([system, "10", "--with", "climate"], timeout=10)
+sheet = scene(world, facets, "p13")
+diffuse = scene(world, facets.removesuffix(" solid-facets"), "p13")
+assert "(ice " in sheet["scene"] and "(solid-facets 1.309 0.06)" in sheet["scene"]
+assert sheet["scene"].replace(" (solid-facets 1.309 0.06)", "") == diffuse["scene"]
+assert any("assumption" in s for s in sheet["said"])
+assert any("lacks solid-facets" in s for s in diffuse["said"])
+for absent in ("sea", "sea-full", "bare", "ice", "solid-facets"):
+    offer = " ".join(k for k in facets.split() if k != absent)
+    schema = json.loads(subprocess.check_output([looks, "--schema", "--ray-forms", offer]))
+    assert not any(e["name"] == "bodies.surface.solid-facets" for e in schema["extensions"])
+control = subprocess.check_output([system, "10", "--with", "climate", "--set", "p13.sea-index=1",
+                                   "--set", "p13.sea-rms-slope=0.125"], timeout=10)
+assert "(solid-facets 1 0.125)" in scene(control, facets, "p13")["scene"]
+for key, fact in (("sea-index", {"value": 3.1}), ("sea-rms-slope", {"value": .06, "unit": "m"}),
+                  ("sea-rms-slope", {"value": None}), ("sea-rms-slope", {"value": 0}),
+                  ("sea", {"value": .999}), ("sea-phase", {"value": "liquid"})):
+    changed_rows = [dict(r, **{key: fact}) if r["id"] == "p13" else r for r in map(json.loads, world.splitlines())]
+    rejected = scene(b"\n".join(json.dumps(r).encode() for r in changed_rows), facets, "p13")
+    assert "(solid-facets " not in rejected["scene"]
+    if key in ("sea-index", "sea-rms-slope"):
+        assert any("stays diffuse" in s for s in rejected["said"])
+
 # Emission and reflection can change independently on the same body.
 thermal = forms.replace(" air", " air thermal")
 raw = subprocess.check_output([system, "109", "--with", "climate"], timeout=10)

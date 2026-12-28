@@ -122,6 +122,7 @@ directly from the generator.
 build/bin/system --schema | jq '.extensions[] | select(.name == "bodies.surface.material")'
 build/bin/system - --with climate --inspect p12.sea-tension < system/kept-190.jsonl
 build/bin/system 10 --with climate --inspect p13.sea-index
+build/bin/system 10 --with climate --inspect p13.sea-rms-slope
 build/bin/system 685713 --with climate --inspect p2.sea-phase
 ```
 
@@ -145,6 +146,13 @@ These estimates ignore salinity, local pressure, temperature gradients and
 seasonal phase changes. The graph reports the approximation in `note` and
 the derivation in `--inspect`. Query a [point](../sample/README.md#surface-at-a-point)
 separately to determine whether the sea covers a location.
+
+For a continuous solid sea, `sea-rms-slope` supplies a dimensionless
+optical roughness. The provider assumes a root mean square slope of 0.06
+along each tangent axis, with no preferred direction. This preview value
+has no local measurements behind it. The graph records the assumption in
+`note`. An author can state a different value independently of `sea-index`.
+Partial coverage and unresolved phase leave the estimate unavailable.
 
 ## Molecular atmosphere
 

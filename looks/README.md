@@ -28,7 +28,7 @@ It prints one JSON object on a line for each body that was asked about, in that 
 - **`--at LATITUDE,LONGITUDE`** wishes for any place on the ground, or with `,orbit` high above it. The answer then has a **`stand`**: the planet as Ray names it in its addresses, the place, the heading and the pitch in degrees, and the height in meters, or none for on the ground. The scene has a viewpoint `there` near it.
 - **`--plate PROGRAM --maps FOLDER`** draws maps of the bodies in the sky into that folder. A map that is there is not drawn again.
 
-**Snow:** the climate of the body is worked out again from the values that were read, and gives the share of the year under snow by latitude and height as a table of plain numbers, `body.snow`. This happens only with a Ray whose own `continents.scene` names such a table. The sea stays open, and the forest gives way only where snow lies all year.
+**Snow:** the climate of the body is worked out again from the values that were read, and gives the share of the year under snow by latitude and height as a table of plain numbers, `body.snow`. This happens only with a Ray whose own `continents.scene` names such a table. Snow cover and sea phase are separate. The forest gives way where snow lies all year.
 
 - **Color and strength** follow from the temperature of the star after Planck, at three wavelengths, and from the light that reaches the body. A cool star sends much of its light as infrared, so less of it can be seen.
 - **Size** follows from the radius of the star and the distance.
@@ -181,6 +181,21 @@ The optional form applies to local terrain. A distant mapped globe
 still shows reflected light only. The display scale for emission and the
 existing limit on stellar brightness prevent a direct brightness comparison
 between the rendered sky and the physical spectrum.
+
+### Reflections on a solid sea
+
+For a continuous sea with known ground and an explicit solid phase, the
+`bodies.surface.solid-facets` adapter reads [two dimensionless values](../system/README.md#sea-material).
+It requires Ray to advertise `sea`, `sea-full`, `bare`, `ice` and
+`solid-facets` on `planet`. The graph's refractive index must be in
+[1, 3] and its per-axis RMS slope in [0.001, 0.5]. An index of 1 matches
+the exterior medium. A missing or unsupported coefficient leaves the
+existing diffuse ice and adds an explanation to `said`.
+
+System 10's p13 supplies `(solid-facets 1.309 0.06)` alongside its ice
+colour. The roughness estimate changes reflections only. The surface has
+no liquid waves, floating ice or simulated fracture. For a comparison
+with the same phase, use `--set p13.sea-index=1` in `system`.
 
 ### Liquid materials
 

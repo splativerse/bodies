@@ -64,6 +64,20 @@ inline Value coefficient(Ask& a, Reference ref) {
     return ref.water;
 }
 
+// An optical preview assumption. The graph can substitute a stated slope
+// without changing either the phase or the refractive index.
+inline Value rmsSlope(Ask& a) {
+    const auto fraction = coverage(a.value("ground"), a.value("sea"));
+    if (!fraction.is()) return fraction;
+    if (fraction.number == 0) return Value::nothing("no sea");
+    if (fraction.number != 1) return Value::nothing("solid slope unresolved for a partial sea");
+    const auto state = a.value("sea-phase");
+    if (!state.is()) return Value::nothing(state.none);
+    if (state.text != "solid") return Value::nothing("solid slope requires a solid sea");
+    a.note(true, "Preview assumption of isotropic RMS slope per axis. No measured local roughness.");
+    return .06;
+}
+
 inline void install(graph::Module& module) {
     using R = graph::Requirement;
     std::vector<R> needs;
@@ -76,6 +90,9 @@ inline void install(graph::Module& module) {
             if (kind.name == "planet" || kind.name == "moon") bodies |= kind.bit;
         m.rules.push_back({"sea-phase", "", bodies,
             "Whole-body sea reference phase from coverage, condensate and possible surface water", phase});
+        m.rules.push_back({"sea-rms-slope", "", bodies,
+            "Assumed dimensionless RMS slope per axis for a continuous solid sea", rmsSlope});
+        m.ranges["sea-rms-slope"] = {0, HUGE_VAL};
         for (const auto ref : references) {
             m.rules.push_back({ref.name, ref.unit, bodies, ref.source,
                                [ref](Ask& a) { return coefficient(a, ref); }});

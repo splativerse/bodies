@@ -14,6 +14,11 @@ struct Liquid {
 };
 using SeaMaterial = std::optional<Liquid> (*)(const QJsonObject&);
 SeaMaterial registerSeaMaterial(graph::Module& module);
+struct Facets {
+    double index, rmsSlope;
+};
+using SolidFacets = std::optional<Facets> (*)(const QJsonObject&);
+SolidFacets registerSolidFacets(graph::Module& module);
 using AirColumn = std::optional<double> (*)(const QJsonObject&);
 AirColumn registerAirColumn(graph::Module& module);
 } // namespace surface

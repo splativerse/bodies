@@ -626,6 +626,7 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     constexpr const char *white = "snow 2 2 1000\n1 1\n1 1\n", *none = "snow 2 2 1000\n0 0\n0 0\n";
     const auto material = ground == Ground::Sea && wish.seaMaterial ? wish.seaMaterial(body) : std::nullopt;
     QStringList thermalNotes;
+    QString facetNote;
     bool bareSurface = false;
     if (wet) {
         if (continuous) {
@@ -651,8 +652,18 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
         if (snowy.hasMatch()) {
             const auto file = table.isEmpty() ? scenes + "/planet/" + snowy.captured(1) : snowFile;
             const auto land = bareSurface ? bare : QString();
-            text.replace(snowy.captured(0), "(snow \"" + file + "\")" + weather + land +
-                         (open ? QString() : " (ice 0.62 0.7 0.78)"));
+            QString ice = open ? QString() : " (ice 0.62 0.7 0.78)";
+            if (!open && continuous) {
+                if (!wish.solidFacets) {
+                    facetNote = "This renderer lacks solid-facets. The solid sea stays diffuse.";
+                } else if (const auto facets = wish.solidFacets(body)) {
+                    ice += QString(" (solid-facets %1 %2)").arg(facets->index, 0, 'g', 15).arg(facets->rmsSlope, 0, 'g', 15);
+                    facetNote = "Solid sea reflections use sea-index and sea-rms-slope. " + body["sea-rms-slope"].toObject()["note"].toString();
+                } else {
+                    facetNote = "Missing or unsupported solid sea index or slope. The solid sea stays diffuse.";
+                }
+            }
+            text.replace(snowy.captured(0), "(snow \"" + file + "\")" + weather + land + ice);
         }
     } else {
         static const QRegularExpression planet(R"(\(planet .*\))"), home(R"(\(camera .*\))");
@@ -741,8 +752,9 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     else if (ground == Ground::Rock) said << QString(water.startsWith("boils") ? "Its water boils away, so the ground is bare." : "Its ground is bare rock.") + (bareSurface ? "" : " This Ray gives it the colors of the Earth.");
     else {
         if (!continuous && !table.isEmpty() && table != none) said << "Snow lies where the climate of " + id + " puts it, for more than half of the year.";
-        if (ground == Ground::Frozen) said << (open ? "Its water is frozen. In Ray the sea stays open." : "Its water is frozen, and the sea too.");
+        if (ground == Ground::Frozen) said << (open ? "The sea is solid. In this renderer the sea stays open." : "The sea is solid.");
         const double states = value(body, "sea").toDouble(-1);
+        if (!facetNote.isEmpty()) said << facetNote.trimmed();
         if (continuous) said << "There is no coastline.";
         else if (states * 100 > mostSea + .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 95 %, the most there is.";
         else if (states >= 0 && states * 100 < leastSea - .5) said << "Its sea covers " + percentOf(states) + " of the ground. In Ray it is 3 %, the least there is.";

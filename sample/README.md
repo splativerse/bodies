@@ -78,9 +78,10 @@ cat system/kept-190.jsonl sample/examples.jsonl | build/bin/sample harbour 0 0 0
 
 The first surface has complete ice coverage. `bodies.sea-covered` is 1,
 `bodies.sea-phase` is `solid`, and `bodies.sea-density` and `bodies.sea-index`
-report ice reference values. `bodies.sea-tension` is unavailable for a solid.
+report ice reference values. `bodies.sea-rms-slope` carries the assumed
+per-axis optical roughness for a continuous solid sea. `bodies.sea-tension` is unavailable for a solid.
 The second body has partial coverage. A scene named `harbour` gives no evidence
-of a shoreline. All five values remain null with an explanation. For a known
+of a shoreline. Coverage and material properties remain null with an explanation. For a known
 dry body the sampler returns 0 for coverage and null material properties.
 
 A host can supply its own point coverage before calling

@@ -34,6 +34,7 @@ inline void registerSea(graph::Providers& p) {
         }, false, false, "1", "Reference material at a covered surface point"});
     };
     add("sea-phase", "");
+    add("sea-rms-slope", "");
     for (const auto& ref : stars::material::references) add(ref.name, ref.unit);
 }
 } // namespace frames

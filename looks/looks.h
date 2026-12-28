@@ -63,6 +63,7 @@ struct Wish {
     surface::Radius radius = nullptr;
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
+    surface::SolidFacets solidFacets = nullptr;
     QString (*thermal)(const QJsonObject&, QStringList&) = nullptr;
     QString (*gas)(const QJsonObject&, QStringList&) = nullptr;
     QString (*directionalCheck)(const QJsonObject&, const QJsonObject&, const QJsonObject&) = nullptr;

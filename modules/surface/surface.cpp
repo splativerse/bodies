@@ -36,6 +36,19 @@ std::optional<Liquid> liquid(const QJsonObject& body) {
     return Liquid{*density, *tension, *index};
 }
 
+// Never apply a whole-surface estimate to a partial sea or dry terrain.
+// Authored inputs can replace either coefficient, including IOR 1.
+std::optional<Facets> solidFacets(const QJsonObject& body) {
+    const auto fact = [&](const char* key) {
+        const auto field = body[key].toObject();
+        return field.contains("unit") ? QJsonValue{} : field.value("value");
+    };
+    if (fact("ground") != "yes" || fact("sea") != 1 || fact("sea-phase") != "solid") return {};
+    const double index = fact("sea-index").toDouble(), slope = fact("sea-rms-slope").toDouble();
+    if (!(index >= 1 && index <= 3 && slope >= .001 && slope <= .5)) return {};
+    return Facets{index, slope};
+}
+
 void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
     const auto fact = body["gravity"].toObject();
     const auto value = fact["value"];
@@ -61,6 +74,17 @@ SeaMaterial registerSeaMaterial(graph::Module& module) {
     }
     module.extend("bodies.surface.liquid", needs, [](auto&) {});
     return liquid;
+}
+
+SolidFacets registerSolidFacets(graph::Module& module) {
+    using Need = graph::Requirement;
+    std::vector<Need> needs{{Need::Capability, "ray", "planet", {}, {"sea", "sea-full", "bare", "ice", "solid-facets"}}};
+    if (!offered(module, needs)) return nullptr;
+    for (auto kind : {"planet", "moon"})
+        for (auto key : {"ground", "sea", "sea-phase", "sea-index", "sea-rms-slope"})
+            needs.push_back({Need::Property, kind, key});
+    module.extend("bodies.surface.solid-facets", needs, [](auto&) {});
+    return solidFacets;
 }
 
 void omitGravity(const QJsonObject&, QString&, QStringList& said) {
