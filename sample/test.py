@@ -69,7 +69,9 @@ one = query("harbour", "p12")
 assert math.isclose(-value(one, "p12", "gravity")[1], rows["p12"]["gravity"]["value"])
 assert value(query("p12", "p12"), "p12", "gravity") is None
 for key, prop in query("gallery", moon, radius=5)[moon].items():
-    if isinstance(prop, dict):
+    if key.startswith("bodies.substrate-"):
+        assert prop["status"] == "available", prop
+    elif isinstance(prop, dict):
         reason = "no provider" if key == "bodies.irradiance" else "point"
         assert prop["value"] is None and reason in prop["none"]
 
@@ -98,10 +100,11 @@ assert schema["module"] == "sample" and "scene" in schema["kinds"]
 assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "height", "offset", "gravity", "distance", "irradiance", "sea-covered", "sea-phase", "sea-density", "sea-solid-density", "sea-index", "sea-tension", "sea-rms-slope",
     "thermal-incidence", "thermal-flux", "thermal-temperature",
+    "substrate-material", "substrate-phase", "substrate-slope", "substrate-cover",
     "envelope-level", "envelope-radius", "envelope-rotation", "envelope-wind", "envelope-latitude",
     "envelope-beta", "envelope-jet-spacing")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
-assert all(not p["footprints"] for p in schema["providers"])
+assert all(p["footprints"] == p["name"].startswith("bodies.substrate-") for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]
 assert any(r["type"] == "edge" and r["kind"] == "planet" and r["name"] == "moon" for r in scenes["requires"])
 

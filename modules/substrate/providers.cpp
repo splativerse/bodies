@@ -1,0 +1,145 @@
+#include "providers.h"
+#include "distribution.h"
+#include "../../system/sea_material.h"
+#include "../../system/stars.h"
+
+namespace substrate {
+namespace {
+using graph::Entry, graph::Observation, graph::Sample, graph::Status, graph::Value;
+using surface::relief::Shape, surface::relief::Odds;
+constexpr auto hosts = stars::Planet | stars::Moon;
+constexpr auto materialKey = "bodies.substrate-material", phaseKey = "bodies.substrate-phase",
+               slopeKey = "bodies.substrate-slope";
+
+bool scalar(const Value& v) {
+    return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number);
+}
+
+Observation material(Sample& s, Entry& e, Project project) {
+    const auto& ground = s.graph.get(e,"ground");
+    if (ground.text == "no") return Observation::absent(Status::Inapplicable,"no ground");
+    const auto at = project(s,e);
+    if (!at.value.is()) return at;
+    const auto fraction = stars::material::coverage(ground,s.graph.get(e,"sea"));
+    if (!fraction.is()) return fraction;
+    if (fraction.number == 1.) {
+        const auto& water = s.graph.get(e,"sea-of");
+        if (!water.is() || water.text != "water")
+            return Observation::absent(Status::Unknown,"unknown or unmodelled sea constituent");
+        Observation out = water;
+        out.validity = "Whole-body sea estimate. Underlying material and local coatings unresolved.";
+        return out;
+    }
+    if (fraction.number > 0)
+        return Observation::absent(Status::Unknown,"partial sea coverage needs local ground evidence");
+
+    const auto& kind = s.graph.get(e,"class").text;
+    const auto& ice = s.graph.get(e,"ice");
+    const auto& rock = s.graph.get(e,"rock");
+    const auto& kelvin = s.graph.get(e,"balance");
+    if ((kind != "rock" && kind != "ice and rock") ||
+        !scalar(ice) || ice.number < 0 || ice.number > 1 ||
+        !scalar(rock) || rock.number < 0 || rock.number > 1 ||
+        ice.number + rock.number > 1.00001 || // allow rounded saved fractions
+        !scalar(kelvin) || kelvin.number < 0)
+        return Observation::absent(Status::Unknown,"requires dry terrain class, rock and ice fractions and balance temperature");
+    const bool icy = surface::relief::icySurface(kind,ice.number,kelvin.number);
+    if ((icy ? ice : rock).number <= 0)
+        return Observation::absent(Status::Unknown,"dry terrain estimate conflicts with constituent inventory");
+    Observation out = icy ? "ice" : "mineral";
+    out.validity = "Dry relief material estimate from bulk inventory and balance temperature. Local composition unresolved.";
+    return out;
+}
+
+Observation phase(Sample& s, Entry& e) {
+    const auto& type = s.inspect(e.id,materialKey);
+    if (!type.value.is()) return type;
+    if (type.value.text == "water") {
+        const auto& state = s.graph.get(e,"sea-phase");
+        if (state.text != "solid" && state.text != "liquid")
+            return Observation::absent(Status::Unknown,"sea phase unresolved");
+        Observation out = state;
+        out.validity = "Whole-body water phase estimate. Local transitions unresolved.";
+        return out;
+    }
+    Observation out = "solid";
+    out.validity = "Dry relief assumes solid support. No local melting or volatile stability model.";
+    return out;
+}
+
+Observation estimate(Sample& s, Entry& e, Project project, bool slopeOnly) {
+    const auto& state = s.inspect(e.id,phaseKey);
+    if (!state.value.is()) return state;
+    if (state.value.text != "solid")
+        return Observation::absent(Status::Inapplicable,"requires solid support");
+    const auto& type = s.get(e.id,materialKey).text;
+    const bool sea = type == "water";
+    if (slopeOnly && sea)
+        return Observation::absent(Status::Unknown,"frozen sea has no resolved height field");
+
+    const auto& radius = s.graph.get(e,"radius");
+    const double radiusM = radius.number * stars::physics::earthRadius;
+    if (!scalar(radius) || !(radiusM > 0) || !std::isfinite(radiusM))
+        return Observation::absent(Status::Unknown,"requires positive radius");
+    const double filter = s.point.resolutionM.value_or(1.);
+    if (radiusM > 1e10 || s.point.radius > std::min(128.,radiusM * .01) || filter > 128.)
+        return Observation::absent(Status::Unsupported,"outside the local substrate model domain");
+    const auto at = project(s,e);
+    if (!at.value.is()) return at;
+    const auto& ll = at.value.list;
+    if (ll.size() != 2 || !(std::abs(ll[0]) <= 90 && std::abs(ll[1]) <= 180))
+        return Observation::absent(Status::Unsupported,"requires radial latitude and longitude in degrees");
+    const auto here = site(ll[0],ll[1],radiusM,surface::relief::bodySeed(s.graph.seed,e.id));
+    if (slopeOnly) {
+        const auto& gravity = s.graph.get(e,"gravity");
+        const auto& age = s.graph.get(s.graph.root(),"age");
+        const auto& air = s.graph.get(e,"air").text;
+        if (!scalar(gravity) || gravity.number <= 0 || !scalar(age) || age.number < 0 ||
+            (air != "lost" && air != "frozen" && air != "can stay"))
+            return Observation::absent(Status::Unknown,"dry relief needs gravity, stellar age and air retention");
+        const Shape shape{Odds{here.seed}, air == "can stay", type == "ice", age.number};
+        Observation out = grade(here,shape,shape.limitM(radiusM,gravity.number));
+        out.resolutionM = radiusM * (M_PI / 360.);
+        out.validity = "Centre grade over half a degree of dry relief. Local contact and small slopes unresolved.";
+        return out;
+    }
+    double referenceGrade = 0;
+    if (!sea) {
+        const auto& slope = s.inspect(e.id,slopeKey);
+        if (!slope.value.is()) return slope;
+        referenceGrade = slope.value.number;
+    }
+    const auto areas = cover(here,type != "mineral",referenceGrade,s.point.radius,filter);
+    Observation out = std::vector<double>(areas.begin(),areas.end());
+    out.resolutionM = filter;
+    out.validity = sea ? "Estimated ice cover assuming a level frozen sea. No measured slope, transport or sublimation."
+                       : "Estimated dry cover at broad centre grade. No measured fractures, transport or weathering.";
+    return out;
+}
+} // namespace
+
+void registerProviders(graph::Module& m, graph::Providers& p, Project project) {
+    if (!project) throw std::invalid_argument("substrate needs a surface projection");
+    using R = graph::Requirement;
+    std::vector<R> needs{{R::Edge,"star","planet"}, {R::Edge,"planet","moon"}, {R::Edge,"scene","scene"},
+                         {R::Property,"star","age","Gyr"}, {R::Property,"scene","latitude","degree"},
+                         {R::Property,"scene","longitude","degree"}};
+    for (auto key : {"height","x","y","z"}) needs.push_back({R::Property,"scene",key,"m"});
+    for (auto kind : {"planet","moon"}) {
+        needs.push_back({R::Edge,kind,"scene"});
+        needs.push_back({R::Property,kind,"radius","earth"});
+        needs.push_back({R::Property,kind,"gravity","m/s2"});
+        needs.push_back({R::Property,kind,"balance","K"});
+        for (auto key : {"ground","sea","sea-of","sea-phase","class","ice","rock","air"})
+            needs.push_back({R::Property,kind,key});
+    }
+    m.extend("bodies.sample.substrate",needs,[](auto&){});
+    p.add({materialKey,"",hosts,[project](Sample& s, Entry& e){return material(s,e,project);},true,true,"1",
+           "Uniform sea constituent or estimated dry relief material"});
+    p.add({phaseKey,"",hosts,phase,true,true,"1","Reference sea phase or assumed dry support"});
+    p.add({slopeKey,"",hosts,[project](Sample& s, Entry& e){return estimate(s,e,project,true);},true,true,"1",
+           "Centre rise over run from the dry relief model at fixed half-degree resolution"});
+    p.add({"bodies.substrate-cover","",hosts,[project](Sample& s, Entry& e){return estimate(s,e,project,false);},true,true,"1",
+           "Estimated area shares [exposed, outcrops, blocks, chips, fines] at a point or over a 32-sample disk"});
+}
+} // namespace substrate

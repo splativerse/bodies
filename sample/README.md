@@ -44,7 +44,7 @@ scene ID may refer to more than one selection.
 
 Every property reports a unit, a status and a value. An unavailable property reports a null value and a reason under `none`. The request can include both reality and generation revision. Each result can independently state its provider revision and method.
 The top-level `resolutionM` echoes a requested filter width. The property reports the width actually used. A null `uncertainty` means there is no numerical error estimate.
-These built-in providers require radius zero. Unknown entries and malformed requests fail on stderr with nonzero status.
+The five frame and force providers below require radius zero. [Substrate](#sample-the-surface-material-and-cover) also supports local disks. Unknown entries and malformed requests fail on stderr with nonzero status.
 
 | Property | Meaning |
 | --- | --- |
@@ -131,6 +131,57 @@ a dimensionless 0, 1 or a missing value. It receives the same frame,
 displacement, time and footprint as the material query. Reference values at
 covered points retain the limitations in `note`. They cannot establish a
 local melt, salinity, temperature or wave field.
+
+## Sample the surface material and cover
+
+The `bodies.sample.substrate` extension estimates what covers a patch of
+ground. It runs without Life, a terrain probe or a renderer. Compare a mineral
+planet and a dry icy moon from the kept system with a continuous frozen sea
+from the generator.
+
+```sh
+for body in p5 p4.m1; do
+    build/bin/sample "$body" 0 0 1 0 8 --resolution=1 --reality=kept-190 --revision=1 "$body" < system/kept-190.jsonl
+done
+echo '{"id":"star","seed":10}' | build/bin/sample p13 0 0 1 0 8 --resolution=1 --reality=generated-10 --revision=1 p13
+```
+
+Use the body or an attached scene as the frame. The examples project the
+positive Z direction onto the surface at epoch zero. The radius of each
+disk is 8 m and the requested filter width is 1 m. Set radius to zero for
+a point. Inspect the returned identity, provider revision, status and
+validity before comparing values.
+
+| Property | Meaning |
+| --- | --- |
+| `bodies.substrate-material` | `mineral` or `ice` from the dry relief estimate, or `water` on a continuous water sea |
+| `bodies.substrate-phase` | Assumed `solid` on dry terrain. On water, the estimated `solid` or `liquid` phase |
+| `bodies.substrate-slope` | Dimensionless rise over run at the centre, from differences across half a degree of dry relief. The field reports that baseline in metres |
+| `bodies.substrate-cover` | Dimensionless estimated area fractions in the order **exposed base, outcrops, blocks, chips, fines**. They sum to one |
+
+The dry estimate uses [the terrain source](../modules/surface/relief.h)
+and the host's composition and balance temperature. The ice label leaves
+its chemistry unresolved. The continuous frozen sea instead has a known
+constituent. Its grade remains unknown and its cover estimate explicitly
+assumes level support. Liquid water and gas envelopes have no applicable
+solid cover. Partial sea coverage leaves the local substrate unknown, even
+on a body with a named coast. Missing physical inputs leave dependent
+values unavailable. A null uncertainty means no error bound has been established.
+
+The [distribution model](../modules/substrate/distribution.h) partitions
+area once. Steeper ground carries less loose material and the ice estimate
+favours larger pieces. These are adjustable assumptions. Two static fields
+vary the loose share and fragmentation at 32 m and 2 m scales in body
+coordinates. A wider filter attenuates the local variation. A disk averages
+32 equal-weight samples using the broad centre grade. Changing the epoch
+or viewing distance leaves a body-fixed site unchanged. The default filter
+is 1 m. The model supports filter widths through 128 m, disk radii through
+the smaller of 128 m and 1% of body radius, and body radii through 10¹⁰ m.
+
+Use the estimates for comparison. They provide no measured rock sizes,
+individual placements, collision surface, sublimation, or wind transport.
+The point queries below report independent thermal and illumination
+evidence where available.
 
 ## Sample emitted heat at a point
 
