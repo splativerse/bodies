@@ -1,6 +1,7 @@
 // Which ground of Ray stands in for that of a body. Whoever draws a map of it has to
 // ask here too, or the map and Ray show two different worlds (regions).
 #pragma once
+#include "../modules/surface/plates.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -46,10 +47,9 @@ inline Ground groundOf(const QJsonObject& body) {
 // How many percent of the ground lie under the sea in Ray. Each has a planet of its own there, with
 // other coasts (shares.h). Above 95 Ray may find no dry place to start,
 // and below 3 the sea lies deeper than an address there can say, so no place could be found on the ground.
-constexpr int usualSea = 71, leastSea = 3, mostSea = 95;
+using surface::usualSea, surface::leastSea, surface::mostSea;
 inline int seaPercent(const QJsonObject& body) {
-    const auto sea = seaFraction(body);
-    return sea ? std::clamp(int(std::lround(100 * *sea)), leastSea, mostSea) : usualSea;
+    return surface::plateSea(seaFraction(body)).percent;
 }
 
 // What bare ground sends back of red, green and blue. This is the place to say so for any kind of body.

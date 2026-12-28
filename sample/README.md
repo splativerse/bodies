@@ -76,6 +76,45 @@ displacement, time and footprint as the material query. Reference values at
 covered points retain the limitations in `note`. They cannot establish a
 local melt, salinity, temperature or wave field.
 
+## Compare a shoreline with Ray's terrain
+
+When Ray is available, build its CPU probe and configure the sampler with
+the executable's absolute path. The world file has no control over the
+choice of executable. Run these commands from the Bodies checkout with
+Ray beside it.
+
+```sh
+cmake --build ../ray/build --target wind_fetch
+export SPLATIVERSE_TERRAIN_PROBE="$(realpath ../ray/build/wind_fetch)"
+build/bin/sample --schema | jq '.providers[] | select(.name=="ray.terrain.sea-covered")'
+{
+  cat system/kept-190.jsonl
+  echo '{"id":"site","kind":"scene","parent":"p12","asset":"survey/reference","latitude":27.697865396337683,"longitude":-86.86737370363295,"height":0}'
+} | build/bin/sample site 0 0 0 0 0 p12 |
+    jq '{shoreline, prior:.targets[0]["bodies.sea-covered"], rendered:.targets[0]["ray.terrain.sea-covered"]}'
+unset SPLATIVERSE_TERRAIN_PROBE
+```
+
+The [optional shoreline adapter](../modules/surface/shoreline.cpp) registers
+`bodies.surface.shoreline` with the `ray.terrain` point protocol. It accepts a
+geographic scene on the queried body, zero displacement, zero footprint and
+known partial sea coverage with a compatible phase. It projects radially
+onto the same [plate terrain variant](../modules/surface/plates.h) as
+`looks`. The 2 m filter matches the centre of Ray's `site-sample`. The
+static model ignores lakes and local clearing overrides.
+
+On 190 p12 the physical sea fraction is 0.111434. The terrain variant
+`1-plates-sea0.11` uses 11% and a 6,371,000 m reference radius. At the
+example point the probe returns 1 with 18.68 m of water. Try latitude
+27.6936909 and longitude −86.8752053 for a dry point. Both leave the
+physical `bodies.sea-covered` and local material properties unresolved.
+
+The `shoreline` object records the body, epoch, both fractions, filter,
+terrain, probe revision, coordinates, heights and depth. An unavailable
+probe, a mismatch or an unsupported point gives a null value with a
+reason. The adapter accepts at most 16 KiB within two seconds. With the
+variable unset there is no process, provider or additional output.
+
 ## Generated candidates
 
 [offer.cpp](offer.cpp) exercises a test-only module that offers a dust cloud around a star.

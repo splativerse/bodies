@@ -33,7 +33,7 @@ QJsonObject around(QJsonObject body, const QJsonArray& bodies) {
 
 // A scene counts from its start, a valley of Ray's planet, where y points up and z to
 // the south. This is the way there and back from the middle of the planet.
-constexpr double planetRadius = 6371000, degree = places::pi / 180;
+constexpr double planetRadius = surface::terrainRadiusM, degree = places::pi / 180;
 struct Frame {
     places::Vec east, up, south;
     explicit Frame(const places::Vec& start) : east(places::unit(places::cross({0, 1, 0}, start))), up(places::unit(start)), south(places::cross(east, up)) {}
@@ -396,7 +396,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const bool waterCycle = value(body, "water") == "may be liquid" &&
         (!body.contains("sea-of") || value(body, "sea-of") == "water");
     const bool coastalPlants = !continuous && ground == Ground::Sea && waterCycle;
-    const int percent = continuous ? 100 : seaPercent(body);
+    const auto plates = surface::plateSea(seaFraction(body), continuous);
+    const int percent = plates.percent;
     // Ray's full-sea tangent frame is at the equator on the prime meridian.
     static constexpr Share ocean{{0, 0, planetRadius}, 0, 0, 1.2}; // 3 m including eye height
     const auto& own = continuous ? ocean : shareOf(percent);
@@ -407,8 +408,8 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     constexpr double approach = 9000.;
     const places::Vec shore = wet ? sky::up({own.latitude * degree, own.longitude * degree}) * (planetRadius + own.height + 1.8) : sky::up({23.6675 * degree, -156.03979 * degree}) * (planetRadius + (mapped ? approach : 2413.9));
     const auto here = spotOf(shore);
-    const auto share = QString::number(percent / 100., 'g', 2);
-    const QString terrain = mapped ? "1-map-" + source : !wet ? "1" : percent == usualSea ? "1-plates" : "1-plates-sea" + share;
+    const auto share = plates.share();
+    const QString terrain = mapped ? "1-map-" + source : !wet ? "1" : plates.terrain();
     const QString surface = wet && !continuous ? "coast" : "surface";
     // The orbits tab says over which latitude the sun stands. The hour is chosen: a
     // low sun in the morning, or the night that has most to see.
