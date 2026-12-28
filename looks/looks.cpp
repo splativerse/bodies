@@ -305,15 +305,20 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     const bool globe = (wish.space && wish.place == "globe" && !wish.at) || cls.isEmpty();
     const auto round = around(body, bodies);
     const auto star = find(bodies, round["parent"].toString());
-    const auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), floats || globe || family);
+    const bool fromSpace = floats || globe || family;
+    const auto light = lightOf(star, value(round, "orbit").toDouble(), value(body, "light").toDouble(), fromSpace);
     if (!light.known) return {{}, {}, {}, {}, {}, "Nothing says how much light reaches " + id + "."};
 
     QFile file(scenes + "/planet/continents.scene");
     if (!file.open(QIODevice::ReadOnly)) return {{}, {}, {}, {}, {}, "Cannot read " + file.fileName() + "."};
     auto text = QString::fromUtf8(file.readAll());
-    text.replace("\"plants.inc\"", "\"" + scenes + "/planet/plants.inc\"");
+    // Only a frame explicitly marked ground off can omit the terrain models.
+    // Older Ray resource sets combine the defaults and the models in plants.inc.
+    const auto frameFile = scenes + "/planet/frame.inc";
+    const auto defaults = fromSpace && wish.space && QFile::exists(frameFile) ? frameFile : scenes + "/planet/plants.inc";
+    text.replace("\"plants.inc\"", "\"" + defaults + "\"");
     Render render;
-    if (floats || globe || family) {
+    if (fromSpace) {
         const auto out = space(bodies, id, family);
         if (!out && family) return {{}, {}, {}, {}, {}, "No moon system can be drawn for " + id + "."};
         if (!out) return {{}, {}, {}, {}, {}, "Nothing says where " + id + " stands."};

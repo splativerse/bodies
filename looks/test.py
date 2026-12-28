@@ -78,6 +78,23 @@ for body, place in (("p12", "globe"), ("p4", "moons"), ("p4", "orbit")):
     if place == "moons":
         assert "(track (center " in text and ") (u " in text and ") (v " in text
 
+# A frame without ground can omit terrain assets when the resource set allows it.
+with tempfile.TemporaryDirectory() as folder:
+    planet_dir = Path(folder) / "planet"
+    planet_dir.mkdir()
+    (planet_dir / "continents.scene").write_text((Path(SCENES) / "planet/continents.scene").read_text())
+    def resource(body, place, capabilities=spatial):
+        result, = looks("--scenes", folder, "--ray-forms", capabilities, "--place", place, body)
+        return result["scene"]
+    old_scene = resource("p4", "orbit")
+    assert "/planet/plants.inc" in old_scene
+    (planet_dir / "frame.inc").write_text("(physics off)\n")
+    assert resource("p4", "orbit") == old_scene.replace("/plants.inc", "/frame.inc")
+    assert "/planet/frame.inc" in resource("p4", "moons")
+    assert "/planet/frame.inc" in resource("p12", "globe")
+    assert "/planet/plants.inc" in resource("p8", "orbit")
+    assert "/planet/plants.inc" in resource("p4", "orbit", gravity)
+
 def incomplete(field):
     return "\n".join(json.dumps(dict(row, **{field: {"value": None}}) if row.get("id") == "p12" else row) for row in rows)
 

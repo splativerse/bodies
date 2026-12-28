@@ -20,7 +20,7 @@ It prints one JSON object on a line for each body that was asked about, in that 
 - **`said`** holds plain sentences about what the picture does not show, and **`refused`** says why there is none.
 - **`--quick`** leaves out scene, files and sentences. More keys may come, and a reader skips those that it does not know.
 
-`--scenes` names the folder `scenes` of Ray, since the scene is made from its `planet/continents.scene`. The rest is for a Ray that can do more than the first one:
+`--scenes` names the folder `scenes` shipped with the selected Ray. The adapter starts from `planet/continents.scene`. When the scene explicitly sets `(ground off)`, the adapter uses `planet/frame.inc` if available to load the same camera and flight settings without reading terrain meshes. Grounded scenes and older resource sets continue to use `planet/plants.inc`.
 
 - **`--ray-forms FORMS`** takes the output of `ray --forms`. Use it with `--schema` to inspect the [registered adapters](../modules/README.md) without loading a system. The surface adapter supplies gravity when the engine supports it.
 - **`--can sky,bare,air,toward`** is the older alternative. It selects other bodies and stars, ground of one color with a frozen sea, a planet without air, and a sun that stands along the axes of the planet. `ray --forms` tells.
