@@ -61,8 +61,12 @@ def registered(forms, *ids, given=KEPT):
     return looks("--scenes", SCENES, "--ray-forms", forms, *ids, given=given)
 
 planet, satellite, giant = registered(gravity, "p12", "p4.m1", "p4")
-old, = registered(forms, "p12")
+old, old_giant = registered(forms, "p12", "p4")
 assert "surface-gravity" not in old["scene"] and "surface-gravity" not in giant["scene"]
+for view in (old, one, registered("", "p12")[0]):
+    assert sum("default gravity" in note for note in view["said"]) == 1
+for view in (planet, satellite, giant, old_giant):
+    assert not any("default gravity" in note for note in view["said"])
 rows = [json.loads(row) for row in KEPT.splitlines() if row.strip()]
 for item in (planet, satellite):
     fact = next(row for row in rows if row.get("id") == item["id"])["gravity"]

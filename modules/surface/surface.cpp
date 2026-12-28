@@ -61,6 +61,10 @@ SeaMaterial registerSeaMaterial(graph::Module& module) {
     return liquid;
 }
 
+void omitGravity(const QJsonObject&, QString&, QStringList& said) {
+    said << "The renderer did not advertise surface-gravity. Ray uses its default gravity.";
+}
+
 Adapter registerGravity(graph::Module& module) {
     using Need = graph::Requirement;
     // This adapter consumes existing facts and contributes no new world rules.

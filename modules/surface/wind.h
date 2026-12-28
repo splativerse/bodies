@@ -5,9 +5,19 @@
 #include "../../system/wind.h"
 
 namespace surface {
-inline void seaWind(const QJsonObject& body, QString& scene, QStringList& said) {
+inline bool hasWindObservation(const QJsonObject& body) {
     const auto& fields = stars::wind::fields;
-    if (std::none_of(fields.begin(), fields.end(), [&](auto f) { return body.contains(f.name); })) return;
+    return std::any_of(fields.begin(), fields.end(), [&](auto f) { return body.contains(f.name); });
+}
+
+inline void omitSeaWind(const QJsonObject& body, QString&, QStringList& said) {
+    if (hasWindObservation(body))
+        said << "Sea wind omitted. The renderer did not advertise all required planet and sea-wind fields.";
+}
+
+inline void seaWind(const QJsonObject& body, QString& scene, QStringList& said) {
+    if (!hasWindObservation(body)) return;
+    const auto& fields = stars::wind::fields;
     if (body["ground"].toObject()["value"] != "yes" || body["sea-phase"].toObject()["value"] != "liquid" ||
         !(body["sea"].toObject()["value"].toDouble() > 0)) {
         said << "Sea wind requires an exposed liquid surface.";

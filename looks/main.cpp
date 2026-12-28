@@ -91,7 +91,10 @@ looks::Map mapOf(const QString& plate, const QDir& maps, const QJsonArray& bodie
 // understand which combinations of fields the landscape template uses.
 static void configure(graph::Module& graph, const QString& declarations, looks::Wish& wish) {
     auto forms = graph::readForms(declarations.toUtf8().constData());
-    if (forms.empty()) return;
+    if (forms.empty()) {
+        wish.adapters = {surface::omitGravity, surface::omitSeaWind};
+        return;
+    }
     graph.registerCapabilities("ray", std::move(forms));
     // Registering an adapter replaces the graph and its capability table.
     const auto ray = graph.capabilities.at("ray");
@@ -119,10 +122,10 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.bareResource = has("include", "planet/bare.inc");
     wish.toward = has("sun", "toward");
     if (wish.zeroCover && wish.toward && has("planet", "gas")) wish.gas = surface::registerGas(graph);
-    if (ray.count("surface-gravity")) wish.adapters.push_back(surface::registerGravity(graph));
-    if (has("planet", "sea") && has("sea-wind", "at") && has("sea-wind", "offset") &&
-        has("sea-wind", "toward") && has("sea-wind", "speed"))
-        wish.adapters.push_back(surface::registerSeaWind(graph));
+    const bool wind = has("planet", "sea") && has("sea-wind", "at") && has("sea-wind", "offset") &&
+                      has("sea-wind", "toward") && has("sea-wind", "speed");
+    wish.adapters.push_back(ray.count("surface-gravity") ? surface::registerGravity(graph) : surface::omitGravity);
+    wish.adapters.push_back(wind ? surface::registerSeaWind(graph) : surface::omitSeaWind);
 }
 
 int main(int argc, char** argv) {
@@ -152,7 +155,7 @@ int main(int argc, char** argv) {
     bool bindsEpoch = false;
     looks::Wish wish;
     if (options.isSet("ray-forms") && options.isSet("can")) return fail("Choose either --ray-forms or --can.");
-    if (options.isSet("ray-forms") || options.isSet("schema")) {
+    {
         auto module = stars::systems();
         try {
             configure(module, options.value("ray-forms"), wish);

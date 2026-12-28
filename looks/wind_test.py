@@ -21,10 +21,19 @@ def scene(rows, declarations=forms):
         [looks, "--ray-forms", declarations, "--scenes", scenes, "p4"], text=True, input=data))
 
 
-assert "(sea-wind " not in scene(resolve({}))["scene"]
+def omitted(view):
+    return any("Sea wind omitted" in note for note in view["said"])
+
+
+absent = resolve({})
+assert "(sea-wind " not in scene(absent)["scene"]
+assert not omitted(scene(absent, forms.removesuffix(" speed")))
 rows = resolve(fields)
-assert "(offset 0 0) (toward 65) (speed 0)" in scene(rows)["scene"]
-assert "(sea-wind " not in scene(rows, forms.removesuffix(" speed"))["scene"]
+calm = scene(rows)
+assert "(offset 0 0) (toward 65) (speed 0)" in calm["scene"] and not omitted(calm)
+for partial in (forms.removesuffix(" speed"), forms.replace("planet sea", "planet"), ""):
+    fallback = scene(rows, partial)
+    assert "(sea-wind " not in fallback["scene"] and omitted(fallback)
 incomplete = scene(resolve(dict(fields, **{"wind-east": 900})))
 assert "(sea-wind " not in incomplete["scene"] and "wind-north" in str(incomplete["said"])
 rows = resolve(dict(fields, **{"wind-east": 900, "wind-north": 0, "wind-speed": 9}))
