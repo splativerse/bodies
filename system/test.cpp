@@ -2,6 +2,7 @@
 #include "checks.h"
 #include "places.h"
 #include "stars.h"
+#include "thermal.h"
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -142,6 +143,39 @@ static void keepsRules(uint64_t seed) {
     check(solids + left <= number(star, "solids") * 1.0001, at + "planets and belts hold more solid matter than there was");
     check(double(belts.size()) == number(star, "belts"), at + "the star counts its belts wrong");
     ++found.systems, found.planets += long(planets.size()), found.bare += planets.empty(), found.giants += giant, found.withMoons += moons;
+}
+
+// Generated vacuum rock. Vary temperature and reflectance independently.
+static void thermalTest() {
+    check(systems().extensions.count("bodies.surface.thermal"), "missing thermal provider");
+    const auto get = [](const char* property, const char* edit = nullptr) {
+        Read data;
+        if (edit) state(data, edit);
+        System graph(109, data.statements);
+        return graph.get(*graph.find("p4"), property);
+    };
+    check(!get("surface-temperature").is() && get("thermal-model").text == "vacuum-equilibrium",
+          "vacuum equilibrium must leave the actual temperature unknown");
+    check(get("thermal-base").number == get("heat-below").number && get("thermal-solar").number == 1600450,
+          "dry ground uses internal and absorbed flux");
+    check(get("thermal-solar", "p4.albedo=1").number == 0 && get("thermal-peak").number == 2304.98,
+          "albedo controls absorbed flux");
+    const auto spectrum = get("thermal-spectrum").list;
+    check(spectrum.size() == 3 && std::abs(spectrum[0]-64.4614) < .001 &&
+          std::abs(spectrum[1]-27.8768) < .001 && std::abs(spectrum[2]-4.9839) < .001, "Planck bands per nm");
+    const auto uniform = "p4.surface-temperature=1500 K";
+    check(get("thermal-base", uniform).number == 287063 && get("thermal-solar", uniform).number == 0 &&
+          get("ground-color", uniform).same(get("ground-color")), "uniform emission cannot change reflected color or count sunlight twice");
+    check(get("thermal-spectrum", "p4.surface-temperature=0 K").list == std::vector<double>{0,0,0}, "known zero emission");
+    for (const auto edit : {"p4.ground=no", "p4.sea=1", "p4.pressure=1 bar", "p4.air=unknown", "p4.thermal-model=uniform-temperature"})
+        check(!get("thermal-spectrum", edit).is(), std::string("invalid thermal input ") + edit);
+    Module missing;
+    missing.kinds = systems().kinds;
+    missing.rules = rules();
+    bool rejected = false;
+    try { thermal::install(missing); }
+    catch (const std::invalid_argument& e) { rejected = std::string(e.what()).find("heat-below") != std::string::npos; }
+    check(rejected && !missing.extensions.count("bodies.surface.thermal"), "requires a provider of internal heat");
 }
 
 // Our own system: masses, orbits, matter and days are stated, the rest is compared.
@@ -638,6 +672,7 @@ static void searches() {
 }
 
 int main(int count, char** given) try {
+    thermalTest();
     const long many = count > 1 ? std::atol(given[1]) : 10000;
     for (long k = 1; k <= many; ++k) keepsRules(uint64_t(k));
     for (long k = 1; k <= std::max(1l, many / 20); ++k) any(bare, uint64_t(k), {"p2.mass=2 jupiter", "p1.room=none", "home.orbit=1", "home.mass=1", "p2.m3.mass=.01", "p3.albedo=.5", "p4.tilt=10", "star.age=.2"}, "fits", {"ice", "iron", "albedo", "tilt", "carbon-dioxide", "methane", "eccentricity"}),

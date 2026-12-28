@@ -71,6 +71,46 @@ seasonal phase changes. The graph reports the approximation in `note` and
 the derivation in `--inspect`. Query a [point](../sample/README.md#surface-at-a-point)
 separately to determine whether the sea covers a location.
 
+## Thermal emission from dry ground
+
+Find a candidate, inspect the physical inputs and replace the estimate
+with an independently supplied ground temperature.
+
+```sh
+build/bin/system --find 'air=lost sea=0 balance>1450' --seeds 109
+build/bin/system 109 --why p4.thermal-peak
+build/bin/system 109 --inspect p4.thermal-spectrum
+build/bin/system 109 --set 'p4.surface-temperature=1500 K' --inspect p4.thermal-spectrum
+```
+
+For 109 p4 the annual equilibrium temperature is 1629.83 K. The actual
+`surface-temperature` remains unknown. The [thermal provider](thermal.h)
+requires exposed ground, a lost atmosphere, no contradicting pressure and
+zero sea coverage. These conditions can hold for planets and moons.
+
+| Resolved row | Vacuum equilibrium | Uniform temperature supplied |
+|---|---:|---:|
+| `thermal-base` (W/m²) | 140.77 from [internal heat](geology.md) | 287063 |
+| `thermal-solar` (W/m²) | 1600450 | 0 |
+| `thermal-peak` (K) | 2304.98 | 1500 |
+| `thermal-spectrum` (W/m²/sr/nm) | 64.4614, 27.8768, 4.9839 | 0.343672, 0.0631161, 0.00246148 |
+
+The sphere intercepts sunlight over a disk one quarter of its surface area.
+This gives a normal absorbed flux of `4 σ balance⁴`. At zenith angle θ the
+emitted power per unit area is `thermal-base + thermal-solar × max(0, cos θ)`.
+The [local equilibrium approximation](https://doi.org/10.1051/0004-6361/201117054)
+uses annual mean irradiance, unit emissivity and zero thermal inertia.
+Only internal heat remains on the night side. A stated temperature instead
+supplies the full emitted power `σT⁴` at every point.
+
+With [SI constants](https://physics.nist.gov/cuu/pdf/JPCRD2022CODATA.pdf)
+and [Planck's law](https://docs.astropy.org/en/stable/modeling/physical_models.html),
+the spectrum samples emission at normal incidence at 640, 550 and 440 nm.
+The reflected fractions in `ground-color` stay independent. These are
+blackbody estimates. They omit heat transport, time-varying illumination,
+material emissivity, melting and vapor loss. An incandescent spectrum
+by itself cannot identify a magma ocean.
+
 ## The data
 
 One body stands on each line, as JSON: the star, then each planet from the inside out, each with its ring and moons behind it.

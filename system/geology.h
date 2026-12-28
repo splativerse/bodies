@@ -40,8 +40,8 @@ inline Value shell(Ask& a) {
 
     // Thin conductive shell with k = 651/T and a linear approximation to the
     // ice Ih melting curve between the two triple points (see geology.md).
-    constexpr double sigma = 5.670374419e-8, low = 611.657, high = 208.566e6;
-    const double surface = std::pow(std::pow(a("balance"), 4) + heat.number / sigma, .25);
+    constexpr double low = 611.657, high = 208.566e6;
+    const double surface = std::pow(std::pow(a("balance"), 4) + heat.number / stefanBoltzmann, .25);
     const auto air = a.value("pressure");
     const double p0 = air.is() ? air.number * 1e5 : 0., gradient = density * a("gravity");
     if (p0 >= high) return Value::nothing("surface pressure beyond ice Ih");
