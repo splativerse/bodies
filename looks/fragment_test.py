@@ -10,6 +10,7 @@ import tempfile
 system, looks, scenes = sys.argv[1:]
 forms = ("planet fragment-v1 ground bare height-map radius air cover-zero thermal ice sea sea-full solid-facets\n"
          "sun toward\ndistant light track focus\nfar-lights\nsurface-gravity\nepoch")
+fine_forms = forms.replace("fragment-v1", "fragment-v1 fragment-fines")
 kept = (Path(__file__).resolve().parents[1] / "system/kept-190.jsonl").read_bytes()
 file = "site.fragments.json"
 operator = "-7.3377269,-28.3366886"
@@ -34,7 +35,7 @@ def tile(lat, lon):
                                   for v in p))
 
 
-def check(result, support, centre, width=40):
+def check(result, support, centre, width=40, *, fines=False):
     assert '(fragments "' + file + '")' in result["scene"], result.get("said")
     report = result["fragments"]
     patch = json.loads(result["files"][file])
@@ -66,6 +67,13 @@ def check(result, support, centre, width=40):
         assert len(sizes) > 1
     assert min(report["residualCover"]) >= 0
     assert math.isclose(sum(report["residualCover"]) + area/width**2, 1.)
+    if fines:
+        assert patch["fines"] == report["fines"] == {
+            "latitudeDeg": centre[0], "longitudeDeg": centre[1], "widthM": width,
+            "diameterM": .0015, "share": report["residualCover"][4]}
+        assert 0 < patch["fines"]["share"] < 1
+    else:
+        assert "fines" not in patch and "fines" not in report
     return patch
 
 
@@ -78,27 +86,38 @@ with tempfile.TemporaryDirectory() as cache:
     rock = generate("-")
     frozen = generate("10")
     first = scene(rock, "p5", "--at="+operator)
-    check(first, "ground", [-7.3377269,-28.3366886])
+    legacy = check(first, "ground", [-7.3377269,-28.3366886])
+    detail = scene(rock, "p5", "--at="+operator, caps=fine_forms)
+    mineral = check(detail, "ground", [-7.3377269,-28.3366886], fines=True)
+    assert mineral["id"] != legacy["id"] and mineral["instances"] == legacy["instances"]
+    assert detail["fragments"]["residualCover"] == first["fragments"]["residualCover"]
     assert first["fragments"]["referenceRadiusM"] == first["terrain"]["referenceRadiusM"] == 2095517
     # Navigator may omit the kept file's header when forwarding the same catalogue.
     bare_rows = b"\n".join(row for row in rock.splitlines() if "id" in json.loads(row))
     again = scene(bare_rows, "p5", "--place", "orbit", "--epoch=-100")
     assert first["files"][file] == again["files"][file]
+    assert detail["files"][file] == scene(bare_rows, "p5", "--place", "orbit", "--epoch=-100",
+                                          caps=fine_forms)["files"][file]
     assert first["fragments"]["id"] != scene(rock, "p5", site="0,0")["fragments"]["id"]
     water = scene(frozen, "p13", "--at=0,0", site="0,0")
-    check(water, "frozen-sea", [0,0])
+    legacy_ice = check(water, "frozen-sea", [0,0])
+    ice = check(scene(frozen, "p13", "--at=0,0", site="0,0", caps=fine_forms),
+                "frozen-sea", [0,0], fines=True)
+    assert ice["instances"] == legacy_ice["instances"]
+    assert ice["fines"]["share"] != mineral["fines"]["share"]
     assert water["fragments"]["referenceRadiusM"] == 6371000 != water["fragments"]["physicalRadiusM"]
     # A 40 m survey on this moon used to exceed fragment-v1's 64 L0 tiles.
     small = generate("6")
     for mark in ("0,0", "0,45", "35.264389682754654,45"):  # cube face, seam, corner
-        moon = scene(small, "p12.m1", "--at="+mark, site=mark)
-        check(moon, "ground", list(map(float,mark.split(","))), width=6)
+        moon = scene(small, "p12.m1", "--at="+mark, site=mark, caps=fine_forms)
+        check(moon, "ground", list(map(float,mark.split(","))), width=6, fines=True)
     unknown = [json.loads(row) for row in frozen.splitlines()]
     next(b for b in unknown if b.get("id") == "p13")["sea-of"]["value"] = None
     absent(scene("\n".join(map(json.dumps, unknown)).encode(), "p13"))
     absent(scene(rock, "p5", site=""))
     absent(scene(rock, "p5", "--quick"))
     absent(scene(rock, "p5", caps=forms.replace(" fragment-v1","")))
+    absent(scene(rock, "p5", caps=fine_forms.replace(" fragment-v1","")))
     absent(scene(rock, "p5", caps=forms.replace(" radius","")))
     absent(scene(rock, "p12"))  # partial sea
     absent(scene(generate("10","--set","p13.water=may be liquid"), "p13"))

@@ -2,7 +2,8 @@
 #include "looks.h"
 
 namespace looks {
-bool registerFragments(graph::Module&);
+enum class Fragments { Unsupported, Instances, WithFines };
+Fragments registerFragments(graph::Module&);
 void attachFragments(const QJsonArray& catalogue, const QJsonObject& body, double seconds,
-                     bool supported, Scene& scene, QJsonObject& files, QJsonObject& report);
+                     Fragments supported, Scene& scene, QJsonObject& files, QJsonObject& report);
 }

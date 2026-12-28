@@ -250,12 +250,22 @@ block footprints vary uniformly in area by ±70% around that of a 1.2 m
 disk, giving equivalent diameters of about 0.66 to 1.56 m. Chips use a
 12 cm disk. A fixed 1 m circle around the centre stays clear. The
 `fragments` receipt reports width, counts, both radii and mean
-area shares left unresolved, including all fine grains. Ray receives
+area shares left after placing the explicit instances. Ray receives
 linear reflectance from `ground-color` on dry ground. The frozen case
 shares the assumed surface ice reflectance and displays local metre
 offsets on the Earth-size substitute. The physical survey uses the body
 radius. A failed survey leaves the entire patch out and reports the reason.
 Quick queries skip the patch. The ordinary terrain address stays unchanged.
+
+When the renderer also advertises `planet fragment-fines`, the file
+and receipt include a `fines` object. Its `latitudeDeg`, `longitudeDeg`
+and `widthM` describe the same tangent square as the fragment patch.
+`diameterM` comes from the substrate scenario, currently an illustrative
+1.5 mm. `share` is the mean residual grain area fraction across equal
+cells, already included in `residualCover[4]`. The estimate describes the
+whole patch. It gives neither cell-by-cell variation nor the positions
+of individual grains. Including it changes the resource ID while keeping
+the same blocks and chips. Older consumers get the original file and ID.
 
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 

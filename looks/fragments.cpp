@@ -8,10 +8,12 @@
 #include <QJsonDocument>
 
 namespace looks {
-bool registerFragments(graph::Module& module) {
+Fragments registerFragments(graph::Module& module) {
     using R = graph::Requirement;
-    const std::vector<std::string> forms{"bare","fragment-v1"};
-    if (!module.supports("ray","planet",forms)) return false;
+    std::vector<std::string> forms{"bare","fragment-v1"};
+    if (!module.supports("ray","planet",forms)) return Fragments::Unsupported;
+    const bool fines = module.supports("ray","planet",{"fragment-fines"});
+    if (fines) forms.emplace_back("fragment-fines");
     std::vector<R> needs{{R::Capability,"ray","planet",{},forms}};
     for (auto kind : {"planet","moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
@@ -19,7 +21,7 @@ bool registerFragments(graph::Module& module) {
             needs.push_back({R::Property,kind,field});
     }
     module.extend("bodies.surface.fragments",needs,[](auto&){});
-    return true;
+    return fines ? Fragments::WithFines : Fragments::Instances;
 }
 
 namespace {
@@ -33,7 +35,7 @@ QJsonArray array(const auto& values) {
 }
 
 QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double seconds, const QString& location,
-                  const Scene& scene, bool frozen, QJsonObject& evidence) {
+                  const Scene& scene, bool frozen, Fragments supported, QJsonObject& evidence) {
     const auto parts = location.split(',');
     bool a, b;
     double latitude = parts.value(0).toDouble(&a), longitude = parts.value(1).toDouble(&b);
@@ -135,19 +137,28 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
         }
     }
     for (auto& value : residual) value /= cells;
+    const double widthM = width*(2*reach+1);
     QJsonObject resource{{"version",1},{"support",support},{"instances",instances}};
+    if (supported == Fragments::WithFines) {
+        // Equal-area cells. This single mean describes the uninstanced grain
+        // layer over the patch, without assigning locations to individual grains.
+        constexpr auto grain = size_t(substrate::Layer::Grain);
+        resource["fines"] = QJsonObject{{"latitudeDeg",latitude},{"longitudeDeg",longitude},{"widthM",widthM},
+                                        {"diameterM",scenario.diameterM[grain]},{"share",residual[2+grain]}};
+    }
     const auto bytes = QJsonDocument(resource).toJson(QJsonDocument::Compact);
     const auto id = "fragments-1-" + QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
     resource["id"] = id;
     evidence = {{"id",id},{"support",support},{"centre",QJsonArray{latitude,longitude}},
-        {"widthM",width*(2*reach+1)},{"physicalRadiusM",physical},{"referenceRadiusM",displayed},
+        {"widthM",widthM},{"physicalRadiusM",physical},{"referenceRadiusM",displayed},
         {"reserved",reserved},{"blocks",blocks},{"chips",instances.size()-blocks},{"residualCover",array(residual)}};
+    if (resource.contains("fines")) evidence["fines"] = resource["fines"];
     return resource;
 }
 } // namespace
 
 void attachFragments(const QJsonArray& catalogue, const QJsonObject& body, double seconds,
-                     bool supported, Scene& scene, QJsonObject& files, QJsonObject& report) {
+                     Fragments supported, Scene& scene, QJsonObject& files, QJsonObject& report) {
     const auto location = qEnvironmentVariable("SPLATIVERSE_FRAGMENT_SITE");
     if (location.isEmpty()) return;
     const bool frozen = scene.ground=="continuous sea" && groundOf(body)==Ground::Frozen && seaFraction(body)==1.;
@@ -157,19 +168,21 @@ void attachFragments(const QJsonArray& catalogue, const QJsonObject& body, doubl
         scene.said << "Fragments require a confirmed water constituent on a frozen sea.";
         return;
     }
-    if (!supported || !scene.text.contains("(bare ") || !scene.text.contains("(planet (seed 1)") ||
+    if (supported == Fragments::Unsupported || !scene.text.contains("(bare ") || !scene.text.contains("(planet (seed 1)") ||
         (frozen && !scene.text.contains("(ice "))) {
         scene.said << "Fragments require fragment-v1 support and a bare solid surface.";
         return;
     }
     try {
         QJsonObject evidence;
-        const auto resource = build(catalogue,body,seconds,location,scene,frozen,evidence);
+        const auto resource = build(catalogue,body,seconds,location,scene,frozen,supported,evidence);
         files[fileName] = QString::fromUtf8(QJsonDocument(resource).toJson(QJsonDocument::Compact));
         scene.text.replace("(planet (seed 1)", "(planet (seed 1) (fragments \"site.fragments.json\")");
         report["fragments"] = evidence;
-        scene.said << QString("The %1 m survey uses %2 blocks and %3 chips with illustrative sizes. Fines remain unresolved.")
-            .arg(evidence["widthM"].toDouble()).arg(evidence["blocks"].toInt()).arg(evidence["chips"].toInt());
+        scene.said << QString("The %1 m survey uses %2 blocks and %3 chips with illustrative sizes. %4")
+            .arg(evidence["widthM"].toDouble()).arg(evidence["blocks"].toInt()).arg(evidence["chips"].toInt())
+            .arg(resource.contains("fines") ? "Fines use a mean area share across the patch. Individual grains are unresolved."
+                                            : "Fines remain unresolved.");
         if (frozen) scene.said << "Level ice and its RGB reflectance are assumed. The patch keeps local distances on the Earth-size sphere.";
     } catch (const std::exception& e) {
         scene.said << "Fragment placement unavailable. " + QString::fromUtf8(e.what());

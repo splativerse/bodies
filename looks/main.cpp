@@ -191,7 +191,8 @@ int main(int argc, char** argv) {
     const auto preview = options.value("preview-only");
     if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
         return fail("Use --preview-only ID with --quick and --epoch.");
-    bool beltView = false, fragments = false;
+    bool beltView = false;
+    auto fragments = looks::Fragments::Unsupported;
 #ifdef BODIES_HAS_PLACEMENT
     auto scatter = looks::Scatter::Unsupported;
 #endif
