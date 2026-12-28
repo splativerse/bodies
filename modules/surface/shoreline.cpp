@@ -1,56 +1,153 @@
 #include "shoreline.h"
 #include "plates.h"
+#include "../../system/places.h"
+#include "../../system/sea_material.h"
 #include <QDeadlineTimer>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
 
 namespace surface {
 namespace {
-using graph::Value;
-constexpr int cellM = 2; // Match the filter used at the centre of Ray's site-sample.
+using graph::Observation, graph::Status;
+constexpr double degree = places::pi / 180;
+constexpr double defaultCellM = 2; // Ray's site-sample filter.
 
-Value measure(const QString& executable, const PlateSea& plates, double latitude, double longitude,
-              QJsonObject& evidence) {
-    const QFileInfo file(executable);
-    if (!file.isAbsolute() || !file.isFile() || !file.isExecutable())
-        return Value::nothing("terrain probe requires an absolute executable path");
+// Check each returned radial direction in Cartesian coordinates so signed
+// longitudes, antimeridian crossings and the pole itself remain unambiguous.
+places::Vec radial(double latitude, double longitude) {
+    const double a = latitude * degree, o = longitude * degree;
+    return {std::cos(a)*std::sin(o), std::sin(a), std::cos(a)*std::cos(o)};
+}
+struct Site {
+    const char* name;
+    places::Vec up;
+};
+std::array<Site,5> sites(double latitude, double longitude, double radiusM) {
+    using namespace places;
+    const double o = longitude * degree, angle = radiusM / terrainRadiusM;
+    const Vec up = radial(latitude,longitude), east{std::cos(o), 0, -std::sin(o)}, north = cross(up,east);
+    const auto at = [&](const char* name, const Vec& axis, double sign) {
+        return Site{name,up * std::cos(angle) + axis * (sign*std::sin(angle))};
+    };
+    return {Site{"center",up}, at("east",east,1), at("west",east,-1), at("north",north,1), at("south",north,-1)};
+}
+
+// One subprocess for one point or an entire footprint. Bound startup,
+// execution and accepted output independently of the requested radius.
+Observation measure(const QString& probe, const PlateSea& plates, double latitude, double longitude,
+                    double radius, double cell, QJsonObject& evidence) {
+    const auto decimal = [](double x) { return QString::number(x,'g',17); };
+    QStringList arguments{radius ? "--footprint" : "--point", plates.terrain(), decimal(latitude), decimal(longitude)};
+    if (radius) arguments << decimal(radius);
+    arguments << decimal(cell);
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
     QDeadlineTimer deadline(2000);
-    process.start(executable, {"--point", plates.terrain(), QString::number(latitude,'g',17),
-                              QString::number(longitude,'g',17), QString::number(cellM)});
+    process.start(probe, arguments);
     if (!process.waitForStarted(int(deadline.remainingTime())))
-        return Value::nothing("terrain probe unavailable");
+        return Observation::absent(Status::Missing, "terrain probe unavailable");
     constexpr int limit = 16384;
-    while (process.state() != QProcess::NotRunning) {
-        if (deadline.hasExpired() || process.bytesAvailable() > limit) {
-            process.kill();
-            process.waitForFinished(200);
-            return Value::nothing("terrain probe exceeded time or output limit");
-        }
+    for (int reads = 0; reads <= limit && process.state() != QProcess::NotRunning; ++reads) {
+        if (deadline.hasExpired() || process.bytesAvailable() > limit) break;
         process.waitForReadyRead(int(deadline.remainingTime()));
     }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() || process.bytesAvailable() > limit)
-        return Value::nothing("terrain probe failed or returned excess output");
+    if (process.state() != QProcess::NotRunning || deadline.hasExpired() || process.bytesAvailable() > limit) {
+        process.kill();
+        process.waitForFinished(200);
+        return Observation::absent(Status::Unknown, "terrain probe exceeded time or output limit");
+    }
+    if (process.exitStatus() != QProcess::NormalExit)
+        return Observation::absent(Status::Unknown, "terrain probe terminated unexpectedly");
+    if (process.exitCode())
+        return Observation::absent(Status::Unsupported, radius ? "terrain probe did not accept --footprint" :
+                                                              "terrain probe did not accept --point");
     const auto data = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
-    if (data["provider"] != "ray.terrain" || data["revision"] != 1 || data["terrain"] != plates.terrain() ||
-        data["latitudeDeg"] != latitude || data["longitudeDeg"] != longitude ||
-        data["radiusM"] != 0 || data["cellM"] != cellM || data["referenceRadiusM"] != terrainRadiusM ||
-        data["seaFraction"] != plates.percent / 100.)
-        return Value::nothing("terrain probe returned a different projection or location");
-    const double ground = data["groundM"].toDouble(NAN), level = data["seaLevelM"].toDouble(NAN);
-    const double depth = data["depthM"].toDouble(-1);
-    if (!std::isfinite(ground) || !std::isfinite(level) || !std::isfinite(depth) || depth < 0 ||
-        !data["seaCovered"].isBool() || data["seaCovered"].toBool() != (ground <= level) ||
-        std::abs(depth - std::max(0., level - ground)) > 1e-6)
-        return Value::nothing("terrain probe returned inconsistent height and coverage");
-    for (const auto key : {"provider","revision","terrain","latitudeDeg","longitudeDeg","radiusM","cellM",
-                           "referenceRadiusM","seaFraction","groundM","seaLevelM","depthM","seaCovered"})
-        evidence[key] = data[key];
-    Value out(data["seaCovered"].toBool() ? 1. : 0.);
-    out.note = "Static Ray terrain proxy at a 2 m filter. No lakes, clearing overrides or local phase.";
+    const auto matches = [&](const QJsonObject& row, double expectedRadius) {
+        return row["provider"] == "ray.terrain" && row["revision"] == 1 && row["terrain"] == plates.terrain() &&
+               row["radiusM"] == expectedRadius && row["cellM"] == cell && row["referenceRadiusM"] == terrainRadiusM &&
+               row["seaFraction"] == plates.percent / 100.;
+    };
+    if (!matches(data,radius) || data["latitudeDeg"] != latitude || data["longitudeDeg"] != longitude)
+        return Observation::absent(Status::Unsupported, "terrain probe returned a different projection, filter or location");
+
+    const auto expected = sites(latitude,longitude,radius);
+    const auto rows = radius ? data["points"].toArray() : QJsonArray{data};
+    if (rows.size() != (radius ? 5 : 1))
+        return Observation::absent(Status::Unsupported, "terrain footprint requires five points");
+    const auto metadata = [](const QJsonObject& row) {
+        QJsonObject out;
+        for (const auto key : {"provider","revision","terrain","latitudeDeg","longitudeDeg",
+                               "radiusM","cellM","referenceRadiusM","seaFraction"}) out[key] = row[key];
+        return out;
+    };
+    QJsonArray points;
+    int wet = 0;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        const auto point = rows[i].toObject();
+        const double lat = point["latitudeDeg"].toDouble(NAN), lon = point["longitudeDeg"].toDouble(NAN);
+        if (!matches(point,0) || (radius && point["name"] != expected[i].name) ||
+            !(std::abs(lat) <= 90 && std::abs(lon) <= 180) ||
+            places::length(places::operator-(radial(lat,lon), expected[i].up)) * terrainRadiusM > 1e-5)
+            return Observation::absent(Status::Unsupported, "terrain probe returned a mismatched sample point");
+        const double ground = point["groundM"].toDouble(NAN), level = point["seaLevelM"].toDouble(NAN);
+        const double depth = point["depthM"].toDouble(-1);
+        if (!std::isfinite(ground) || !std::isfinite(level) || !std::isfinite(depth) || depth < 0 ||
+            !point["seaCovered"].isBool() || point["seaCovered"].toBool() != (ground <= level) ||
+            std::abs(depth - std::max(0., level - ground)) > 1e-6 ||
+            (i && level != points.first().toObject()["seaLevelM"].toDouble()))
+            return Observation::absent(Status::Unknown, "terrain probe returned inconsistent height and coverage");
+        wet += point["seaCovered"].toBool();
+        auto checked = metadata(point);
+        if (radius) checked["name"] = expected[i].name;
+        for (const auto key : {"groundM","seaLevelM","depthM","seaCovered"}) checked[key] = point[key];
+        points.append(checked);
+    }
+    // No partial results or unconfirmed filters.
+    evidence = radius ? metadata(data) : points.first().toObject();
+    if (radius) evidence["points"] = points;
+    Observation out(double(wet) / rows.size());
+    out.resolutionM = cell;
+    out.validity = "Static Ray plate terrain only. Excludes lakes, clearing overrides and local phase.";
+    out.value.note = radius ? "Fraction of five observations at or below sea level. Areal coverage remains unknown."
+                            : "Static Ray terrain proxy.";
+    return out;
+}
+
+Observation survey(graph::Sample& sample, graph::Entry& target, const QString& probe, QJsonObject& evidence) {
+    auto& frame = sample.frame;
+    const double radius = sample.point.radius, cell = sample.point.resolutionM.value_or(defaultCellM);
+    if (frame.parent != &target || !frame.stated.count("latitude") || !frame.stated.count("longitude") ||
+        sample.point.metres != std::array<double,3>{})
+        return Observation::absent(Status::Inapplicable, "requires a geographic anchor on this body with zero displacement");
+    if (radius > terrainRadiusM * places::pi / 2)
+        return Observation::absent(Status::Unsupported, "footprint extends beyond the local hemisphere");
+    if (cell < .01 || cell > 100000)
+        return Observation::absent(Status::Unsupported, "terrain filter width must be between 0.01 and 100000 m");
+    auto& g = sample.graph;
+    const auto& ground = g.get(target,"ground");
+    const auto fraction = stars::material::coverage(ground, g.get(target,"sea"));
+    if (!fraction.is())
+        return Observation::absent(ground.text == "no" ? Status::Inapplicable : Status::Unknown, fraction.none);
+    if (fraction.number == 0 || fraction.number == 1)
+        return Observation::absent(Status::Inapplicable, "the body has no partial sea");
+    const auto& phase = g.get(target,"sea-phase");
+    if (phase.text != "liquid" && phase.text != "solid")
+        return Observation::absent(phase.is() ? Status::Unsupported : Status::Unknown,
+                                   "no compatible sea phase for the terrain projection");
+    const QFileInfo file(probe);
+    if (!file.isAbsolute() || !file.isFile() || !file.isExecutable())
+        return Observation::absent(Status::Missing, "terrain probe requires an absolute executable path");
+
+    auto out = measure(probe, plateSea(fraction.number), g.get(frame,"latitude").number,
+                       g.get(frame,"longitude").number, radius, cell, evidence);
+    if (out.value.is()) {
+        evidence["body"] = QString::fromStdString(target.id);
+        evidence["bodySeaFraction"] = fraction.number;
+        evidence["seconds"] = sample.point.seconds;
+    }
     return out;
 }
 }
@@ -67,27 +164,18 @@ void registerShoreline(graph::Module& module, graph::Providers& providers, const
         for (const auto key : {"ground","sea","sea-phase"}) needs.push_back({R::Property,kind,key});
     }
     module.extend("bodies.surface.shoreline", needs, [](auto&) {});
-    providers.add({"ray.terrain.sea-covered", "", hosts, [probe,&evidence](graph::Sample& sample, graph::Entry& target) {
-        auto& frame = sample.frame;
-        if (frame.parent != &target || !frame.stated.count("latitude") || !frame.stated.count("longitude") ||
-            sample.point.metres != std::array<double,3>{})
-            return Value::nothing("requires a geographic anchor on this body with zero displacement");
-        auto& g = sample.graph;
-        const auto& fraction = g.get(target,"sea");
-        if (g.get(target,"ground").text != "yes" || !fraction.is() || fraction.isText || !fraction.list.empty() ||
-            !(fraction.number > 0 && fraction.number < 1))
-            return Value::nothing("requires a known partial sea on exposed ground");
-        const auto& phase = g.get(target,"sea-phase");
-        if (phase.text != "liquid" && phase.text != "solid")
-            return Value::nothing("no compatible sea phase for the terrain projection");
-        auto out = measure(probe, plateSea(fraction.number), g.get(frame,"latitude").number,
-                           g.get(frame,"longitude").number, evidence);
-        if (out.is()) {
-            evidence["body"] = QString::fromStdString(target.id);
-            evidence["bodySeaFraction"] = fraction.number;
-            evidence["seconds"] = sample.point.seconds;
-        }
-        return out;
-    }});
+    const auto measureSite = [probe,&evidence](graph::Sample& sample, graph::Entry& target) {
+        return survey(sample, target, probe, evidence);
+    };
+    providers.add({"ray.terrain.sea-covered", "", hosts, measureSite, false, true, "1",
+                   "Radial sea coverage at the anchor on Ray plate terrain"});
+    if (!module.supports("ray.terrain", "footprint", {"1"})) return;
+    needs.front().name = "footprint";
+    module.extend("bodies.surface.footprint", needs, [](auto&) {});
+    providers.add({"ray.terrain.wet-share", "", hosts, [measureSite](graph::Sample& sample, graph::Entry& target) {
+        if (!(sample.point.radius > 0))
+            return Observation::absent(Status::Inapplicable, "wet share requires a positive footprint radius");
+        return measureSite(sample, target);
+    }, true, true, "1", "Fraction covered at the center and four cardinal points on Ray plate terrain"});
 }
 } // namespace surface

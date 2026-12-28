@@ -28,13 +28,14 @@ Give it one asset ID or one generator ID and a complete coordinate triple. Use s
 ## Request and result
 
 ```text
-sample FRAME X Y Z SECONDS RADIUS TARGET... < world.jsonl
+sample FRAME X Y Z SECONDS RADIUS [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl
 ```
 
 The point is a local displacement from FRAME in metres. Time is signed simulation seconds since the generated snapshot. RADIUS is the nonnegative footprint radius in metres.
 One JSON object echoes the request, identifies the frame's source for a scene, and lists targets in the requested order.
-Every property reports a unit and a value. When unavailable it reports a null value and a reason under `none`.
-The built-in providers require radius zero. Unknown entries and malformed requests fail on stderr with nonzero status.
+Every property reports a unit, a status and a value. An unavailable property reports a null value and a reason under `none`. The request can include both reality and generation revision. Each result can independently state its provider revision and method.
+The top-level `resolutionM` echoes a requested filter width. The property reports the width actually used. A null `uncertainty` means there is no numerical error estimate.
+These built-in providers require radius zero. Unknown entries and malformed requests fail on stderr with nonzero status.
 
 | Property | Meaning |
 | --- | --- |
@@ -91,22 +92,29 @@ Ray beside it.
 ```sh
 cmake --build ../ray/build --target wind_fetch
 export SPLATIVERSE_TERRAIN_PROBE="$(realpath ../ray/build/wind_fetch)"
-build/bin/sample --schema | jq '.providers[] | select(.name=="ray.terrain.sea-covered")'
+build/bin/sample --schema | jq '.providers[] | select(.name|startswith("ray.terrain."))'
 {
   cat system/kept-190.jsonl
   echo '{"id":"site","kind":"scene","parent":"p12","asset":"survey/reference","latitude":27.697865396337683,"longitude":-86.86737370363295,"height":0}'
 } | build/bin/sample site 0 0 0 0 0 p12 |
     jq '{shoreline, prior:.targets[0]["bodies.sea-covered"], rendered:.targets[0]["ray.terrain.sea-covered"]}'
+{
+  cat system/kept-190.jsonl
+  echo '{"id":"site","kind":"scene","parent":"p12","asset":"survey/reference","latitude":27.694,"longitude":-86.873,"height":0}'
+} | build/bin/sample site 0 0 0 43 100 --resolution=16 --reality=showcase --revision=one p12 |
+    jq '{reality,revision,seconds,radius,resolutionM,share:.targets[0]["ray.terrain.wet-share"],points:.shoreline.points}'
 unset SPLATIVERSE_TERRAIN_PROBE
 ```
 
 The [optional shoreline adapter](../modules/surface/shoreline.cpp) registers
-`bodies.surface.shoreline` with the `ray.terrain` point protocol. It accepts a
-geographic scene on the queried body, zero displacement, zero footprint and
-known partial sea coverage with a compatible phase. It projects radially
-onto the same [plate terrain variant](../modules/surface/plates.h) as
-`looks`. The 2 m filter matches the centre of Ray's `site-sample`. The
-static model ignores lakes and local clearing overrides.
+`bodies.surface.shoreline` and `bodies.surface.footprint` with the `ray.terrain`
+point and footprint protocols. Both require a geographic scene on the
+queried body, zero displacement and known partial sea coverage with a
+compatible phase. The adapter projects radially onto the same
+[plate terrain variant](../modules/surface/plates.h) as
+`looks`. The default 2 m filter and a 100 m radius match Ray's `site-sample`.
+Use `--resolution` to request a filter width from 0.01 to 100000 m.
+This static model ignores lakes and local clearing overrides.
 
 On 190 p12 the physical sea fraction is 0.111434. The terrain variant
 `1-plates-sea0.11` uses 11% and a 6,371,000 m reference radius. At the
@@ -114,11 +122,23 @@ example point the probe returns 1 with 18.68 m of water. Try latitude
 27.6936909 and longitude −86.8752053 for a dry point. Both leave the
 physical `bodies.sea-covered` and local material properties unresolved.
 
+At radius zero, `ray.terrain.sea-covered` reports a single measurement.
+For positive radii up to a quarter circumference, `ray.terrain.wet-share`
+counts the fraction of five points at or below sea level. The second
+example identifies the supplied catalog as `showcase` revision `one` and
+samples a 100 m radius at 43 seconds with a 16 m filter. It returns 0.2
+because only the eastern point is wet. The area covered within the circle
+remains unknown. The identity labels travel with the query. The JSONL
+input determines which world is sampled.
+
 The `shoreline` object records the body, epoch, both fractions, filter,
-terrain, probe revision, coordinates, heights and depth. An unavailable
-probe, a mismatch or an unsupported point gives a null value with a
-reason. The adapter accepts at most 16 KiB within two seconds. With the
-variable unset there is no process, provider or additional output.
+terrain, probe revision, coordinates, heights and depth. For a footprint,
+`shoreline.points` lists individual observations in center, east, west,
+north and south order. Offsets follow great circles from the anchor.
+Each request uses one probe process with a two-second and 16 KiB limit.
+A missing executable, incompatible protocol, mismatched location or
+incomplete set of measurements gives a null value and a reason. With
+the variable unset there is no probe process, provider or evidence.
 
 ## Generated candidates
 

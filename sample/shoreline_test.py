@@ -10,6 +10,7 @@ sample, system, looks = sys.argv[1:]
 root = Path(__file__).resolve().parents[1]
 kept = (root / "system/kept-190.jsonl").read_bytes()
 key = "ray.terrain.sea-covered"
+area = "ray.terrain.wet-share"
 frame = dict(id="site", kind="scene", parent="p12", asset="survey/reference",
              latitude=27.697865396337683, longitude=-86.86737370363295, height=0)
 
@@ -19,43 +20,82 @@ def read(command, data=b"", probe="", mode=""):
     return json.loads(subprocess.check_output(command, input=data, env=env, timeout=5))
 
 
-def query(probe="", mode="", world=kept, offset=0, radius=0):
-    return read([sample, "site", str(offset), "0", "0", "43", str(radius), "p12", "p4"],
-                world + b"\n" + json.dumps(frame).encode(), probe, mode)
+def query(probe="", mode="", world=kept, offset=0, radius=0, resolution=None):
+    options = [] if resolution is None else [f"--resolution={resolution}"]
+    site = dict(frame, latitude=0, longitude=179.9999) if radius else frame
+    return read([sample, "site", str(offset), "0", "0", "43", str(radius), *options, "p12", "p4"],
+                world + b"\n" + json.dumps(site).encode(), probe, mode)
 
 
 with TemporaryDirectory() as folder:
     probe = Path(folder) / "point probe"
     probe.write_text("""#!/usr/bin/env python3
-import json, os, sys, time
-_, flag, terrain, lat, lon, cell = sys.argv
-assert flag == "--point" and cell == "2"
-if os.environ["PROBE_RESULT"] == "hang":
+import json, math, os, sys, time
+_, flag, terrain, lat, lon, *radius, cell = sys.argv
+assert flag == ("--footprint" if radius else "--point")
+mode = os.environ["PROBE_RESULT"]
+if mode == "hang":
     time.sleep(15)
-if os.environ["PROBE_RESULT"] == "flood":
+if mode == "flood":
     print(" " * 30000)
-result = dict(provider="ray.terrain", revision=1, terrain=terrain,
-              latitudeDeg=float(lat), longitudeDeg=float(lon), radiusM=0, cellM=2,
-              referenceRadiusM=6371000, seaFraction=.71 if terrain=="1-plates" else float(terrain.split("-sea")[1]),
-              groundM=-15, seaLevelM=-3, depthM=12, seaCovered=True)
-result.update(json.loads(os.environ["PROBE_RESULT"] or "{}"))
+base = dict(provider="ray.terrain", revision=1, terrain=terrain,
+            latitudeDeg=float(lat), longitudeDeg=float(lon), radiusM=0, cellM=float(cell),
+            referenceRadiusM=6371000, seaFraction=.71 if terrain=="1-plates" else float(terrain.split("-sea")[1]))
+result = dict(base, groundM=-15, seaLevelM=-3, depthM=12, seaCovered=True)
+if radius:
+    if mode == "old": sys.exit(1)
+    assert float(lat) == 0
+    arc = math.degrees(float(radius[0])/6371000)
+    points = [dict(result, name="center")]
+    for name, east, north in [("east",1,0),("west",-1,0),("north",0,1),("south",0,-1)]:
+        covered = east + north > 0
+        points.append(dict(result, name=name, latitudeDeg=arc*north,
+                           longitudeDeg=math.remainder(float(lon)+arc*east,360), groundM=-15 if covered else 1,
+                           depthM=12 if covered else 0, seaCovered=covered))
+    result = dict(base, radiusM=float(radius[0]), points=points)
+    if mode == "short": points.pop()
+    elif mode == "reordered": points.reverse()
+    elif mode == "extra": points.append(points[0])
+    elif mode.startswith("point:"): points[-1].update(json.loads(mode[6:]))
+    elif mode == "level": points[-1]["seaLevelM"] = -4
+    elif mode.startswith("{"): result.update(json.loads(mode))
+elif mode.startswith("{"): result.update(json.loads(mode))
 print(json.dumps(result))
 """)
     probe.chmod(0o700)
-    assert key not in {p["name"] for p in read([sample, "--schema"])["providers"]}
+    assert {key, area}.isdisjoint(p["name"] for p in read([sample, "--schema"])["providers"])
     schema = read([sample, "--schema"], probe=probe)
-    assert key in {p["name"] for p in schema["providers"]}
+    providers = {p["name"]: p for p in schema["providers"]}
+    for name in (key, area):
+        assert providers[name]["revision"] == "1" and providers[name]["method"]
+        assert providers[name]["acceptsResolution"] and providers[name]["footprints"] == (name == area)
     extension, = [m for m in schema["extensions"] if m["name"] == "bodies.surface.shoreline"]
     assert any(r["kind"] == "ray.terrain" and r["name"] == "point" for r in extension["requires"])
+    extension, = [m for m in schema["extensions"] if m["name"] == "bodies.surface.footprint"]
+    assert any(r["kind"] == "ray.terrain" and r["name"] == "footprint" for r in extension["requires"])
     original = query()
     wet = query(probe)
     measurement = wet.pop("shoreline")
     assert measurement["body"] == "p12" and measurement["seconds"] == 43
     assert measurement["latitudeDeg"] == frame["latitude"] and measurement["longitudeDeg"] == frame["longitude"]
+    assert measurement["cellM"] == wet["targets"][0][key]["resolutionM"] == 2
+    for target in wet["targets"]:
+        assert target.pop(area)["status"] == "inapplicable"
     assert wet["targets"][0].pop(key)["value"] == 1 and wet["targets"][1].pop(key)["value"] is None
     assert wet == original and wet["targets"][0]["bodies.sea-covered"]["value"] is None
     dry = query(probe, '{"groundM":2,"depthM":0,"seaCovered":false}')
     assert dry["targets"][0][key]["value"] == 0
+    assert query(probe, resolution=16)["shoreline"]["cellM"] == 16
+    result = query(probe, radius=100, resolution=3.25)
+    evidence, target = result["shoreline"], result["targets"][0]
+    assert evidence["body"] == "p12" and evidence["seconds"] == 43 and evidence["referenceRadiusM"] == 6371000
+    assert evidence["radiusM"] == 100 and evidence["cellM"] == target[area]["resolutionM"] == 3.25
+    assert target[area]["value"] == .6 and target[area]["status"] == "available"
+    assert target[area]["uncertainty"] is None and target[area]["validity"]
+    assert target[key]["status"] == "unsupported" and result["targets"][1][area]["status"] == "inapplicable"
+    assert [p["name"] for p in evidence["points"]] == ["center","east","west","north","south"]
+    assert evidence["points"][1]["longitudeDeg"] < -179 and "seaCovered" not in evidence
+    assert all(p["cellM"] == 3.25 and p["radiusM"] == 0 for p in evidence["points"])
 
     for share in (.001, .71, .999):
         world = subprocess.check_output([system, "-", "--with", "climate", "--set", f"p12.sea={share}"], input=kept)
@@ -63,14 +103,23 @@ print(json.dumps(result))
                      "--at", "12,18", "p12"], world)
         assert query(probe, world=world)["shoreline"]["terrain"] == view["stand"]["planet"]
 
-    def unavailable(answer):
+    def unavailable(answer, field=key):
         assert "shoreline" not in answer
-        local = answer["targets"][0][key]
+        local = answer["targets"][0][field]
         assert local["value"] is None and local["none"]
+        assert local["resolutionM"] is None and local["uncertainty"] is None
+        return local["status"]
 
-    unavailable(query(probe, offset=1))
-    unavailable(query(probe, radius=1))
-    unavailable(query(probe.parent / "absent"))
+    assert unavailable(query(probe, offset=1)) == "inapplicable"
+    assert unavailable(query(probe, resolution=.001)) == "unsupported"
+    assert unavailable(query(probe, radius=11000000), area) == "unsupported"
+    assert unavailable(query(probe.parent / "absent")) == "missing"
+    assert unavailable(query(probe, "old", radius=100), area) == "unsupported"
+    assert unavailable(query(probe, "level", radius=100), area) == "unknown"
+    assert unavailable(query(probe, 'point:{"depthM":1}', radius=100), area) == "unknown"
+    for mode in ("short", "extra", "reordered", '{"radiusM":30}', 'point:{"latitudeDeg":0}',
+                 'point:{"cellM":5}', 'point:{"radiusM":100}', 'point:{"revision":2}'):
+        assert unavailable(query(probe, mode, radius=100), area) == "unsupported"
     for mode in ('{"latitudeDeg":0}', '{"referenceRadiusM":1}', '{"revision":2}', '{"terrain":"1"}',
                  '{"seaCovered":false}', '{"cellM":16}', "flood", "hang"):
         unavailable(query(probe, mode))
