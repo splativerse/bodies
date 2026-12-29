@@ -270,8 +270,8 @@ positive peak depth and zero depth at this probe. Supplying any parcel
 inputs alongside the latitude is unsupported. Missing steps stay absent.
 
 The band runs 5° either side of the selected latitude, clipped at the
-poles. Its mean vertical optical depth on the coarse map equals retained
-mass per area times stated extinction. Integrate the quantised, bilinearly
+poles. The band mass is the supply before additional loss. Its coarse
+map mean equals the optical provider's depth after loss. Integrate the quantised, bilinearly
 filtered mask with spherical area weights. The margins allow the filter
 to reach zero at each boundary. The mask has 1,024 rows and 2,048 columns,
 falling to 1,024 columns from 60° and 512 from 80° in either hemisphere.
@@ -329,13 +329,37 @@ mass. The carrier alone supplies heat capacity and sets the pressure
 scale. All particles are retained. There is no nucleation delay,
 entrainment, precipitation or exchange with the surface.
 
-For a supplied parcel, the [sheet provider](sheet.h) requires positive ice in both cases
-to draw a layer. Two zeroes give zero depth. One zero leaves the field
-unknown. For positive stock, supply `level-ice-extinction` in m²/kg.
-Zero is transparent. For a visible layer also supply `level-east-wind`
-in m/s, measured at the equator relative to the host. Zero is stationary.
-The lower ice mass times extinction sets the area mean vertical optical
-depth at that parcel's ice centroid.
+The [supply provider](supply.h) selects the lesser suspended mass of
+the two trials, or the parcel at a selected seasonal latitude. Two dry
+trials give zero. If only one forms ice, supply remains unknown.
+`bodies.column-ice-supply` records the source, pressure reference radius
+and nine samples before any additional loss.
+
+The [optics provider](ice_optics.h) returns the mean vertical optical
+depth over the source area in `bodies.column-ice-optics`. It needs no
+wind. For positive supply choose one of two assumptions.
+
+* State `level-ice-extinction` in m²/kg to retain all ice and prescribe
+  extinction. Zero makes the ice transparent.
+* State `level-ice-retained` between 0 and 1 and `level-ice-particles`
+  in `1/m2` after loss. Zero retention removes the entire supply. Omit
+  the count or set it to zero in that case. A positive count with no
+  remaining mass is inconsistent. Mixing both methods is unsupported.
+
+For suspended mass M in kg/m² and count N per m², assume equal solid
+water ice spheres of density ρ = 916.7 kg/m³. Their radius is
+r = (3M / (4πρN))^(1/3). The [geometric optics estimate, equation 1](https://acp.copernicus.org/articles/24/8085/2024/)
+integrated through the column gives depth 3M / (2ρr), equivalently
+2πr²N. The [visible-band study](../modules/weather/particles.h)
+rejects radii below 20 µm. This is our cutoff. Neither the particle
+count nor survival fraction follows from the climate trial. The single
+fraction applies equally to every pressure sample, preserving the
+centroid and relative profile. The model omits nucleation, size
+distributions and settling.
+
+To distribute positive depth, the [sheet provider](sheet.h) also needs
+`level-east-wind` in m/s at the equator relative to the host. Zero is
+stationary. Absent wind leaves the map unknown even with measured depth.
 
 When the lesser trial retains ice at two or more heights, use the same
 trapezoid mass contributions to estimate the height variance about the
@@ -373,7 +397,9 @@ sampled interval puts about 4%, 22%, 35% and 39% of the depth in its bins.
 The [spherical field](../modules/weather/sheet.h) distributes this mean
 over a 512 × 256 global mask. The seed and host select the pattern. Rotation
 and wind set a characteristic band spacing when both are available.
-Normalisation weights each row by its area after quantisation.
+Revision 6 integrates each quantised row's linear interpolation weight
+over the sphere and gives each pole a single value at all longitudes.
+This conserves the coarse mean before fine detail and GPU compression.
 `bodies.column-ice-sheet` gives the peak vertical depth of the coarse
 mask. Its `probe.opticalDepth` reports that depth along the direction of the
 sample point in the rotating body frame. For instance,

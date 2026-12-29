@@ -1,6 +1,8 @@
 #include "sheet.h"
 #include "../sample/lift.h"
 #include "../sample/stock.h"
+#include "../sample/supply.h"
+#include "../sample/ice_optics.h"
 #include "../sample/sheet.h"
 #include <QDir>
 #include <QFileInfo>
@@ -25,6 +27,8 @@ looks::Sheets looks::registerSheet(graph::Module& module) {
     for (auto kind : {"planet", "moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"level-ice-latitude","degree"});
+        needs.push_back({R::Property,kind,"level-ice-retained",""});
+        needs.push_back({R::Property,kind,"level-ice-particles","1/m2"});
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
     }
@@ -43,6 +47,8 @@ graph::Observation observe(const QJsonArray& catalogue, const QJsonObject& kept,
     frames::registerLift(module,providers);
     frames::registerStock(module,providers);
     frames::registerEpochIce(module,providers);
+    frames::registerSupply(module,providers);
+    frames::registerIceOptics(module,providers);
     frames::registerSheet(module,providers);
     const auto& rule = providers.registered().at("bodies.column-ice-sheet");
     detail["provider"] = QString::fromStdString(rule.name);

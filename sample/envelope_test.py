@@ -89,7 +89,8 @@ def column(seed, name, *settings, radius=0, replay=False, seconds=0):
     target = json.loads(data)["targets"][0]
     units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2",
              "temperature": "K", "water-fraction": "", "water-pressure": "Pa",
-             "ice-equilibrium": "Pa", "ice-ratio": "", "ice-lift": "", "ice-stock": "kg/m2", "ice-sheet": ""}
+             "ice-equilibrium": "Pa", "ice-ratio": "", "ice-lift": "", "ice-stock": "kg/m2", "ice-supply": "kg/m2",
+             "ice-optics": "", "ice-sheet": ""}
     result = {key: target["bodies.column-" + key] for key in units}
     for key, obs in result.items():
         assert obs["unit"] == units[key] and obs["uncertainty"] is None
@@ -189,6 +190,8 @@ for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
                 "level-temperature-min=0 K", "level-temperature-max=245 Pa",
                 "level-molar-mass=0 g/mol", "level-molar-mass=2.3 Pa",
                 "level-dry-exponent=0", "level-dry-exponent=1",
+                "level-ice-retained=1.01", "level-ice-retained=-0.1",
+                "level-ice-particles=-1 1/m2", "level-ice-particles=3 kg/m2",
                 "level-east-wind=10 m", "level-ice-extinction=1 kg/m2", "level-ice-extinction=-1 m2/kg",
                 "level-water-fraction-min=-0.1", "level-water-fraction-max=1.01"):
     rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
@@ -225,8 +228,10 @@ assert math.isclose(high, 200/27.26684, rel_tol=1.e-6)
 # properties from equilibrium temperature, cloud cover or bulk hydrogen.
 schema = json.loads(run(sample, "--schema"))
 carrier = {"level-molar-mass": "g/mol", "level-dry-exponent": ""}
-optics = {"level-east-wind": "m/s", "level-ice-extinction": "m2/kg", "radius": "earth", "day": "hour"}
-for key, unit, needs in (("lift", "", carrier), ("stock", "kg/m2", carrier), ("sheet", "", optics)):
+optics = {"level-ice-retained": "", "level-ice-particles": "1/m2", "level-ice-extinction": "m2/kg"}
+mask = {"level-east-wind": "m/s", "radius": "earth", "day": "hour"}
+for key, unit, needs in (("lift", "", carrier), ("stock", "kg/m2", carrier),
+                         ("optics", "", optics), ("sheet", "", mask)):
     module, = [m for m in schema["extensions"] if m["name"] == "bodies.atmosphere.ice-" + key]
     provider, = [p for p in schema["providers"] if p["name"] == "bodies.column-ice-" + key]
     assert provider["unit"] == unit and set(provider["kinds"]) == {"planet", "moon"}
@@ -381,6 +386,43 @@ assert giant(*parcel, "level-ice-extinction=0 m2/kg")["ice-sheet"]["value"] == 0
 assert giant(*parcel, east, "level-ice-extinction=10000 m2/kg")["ice-sheet"]["status"] == "unsupported"
 
 
+# The optical provider does not require a wind or a map. Doubling depth
+# by subdividing the same mass leaves the drift and mask unchanged.
+half, none = "level-ice-retained=0.5", "level-ice-retained=0"
+few, many = "level-ice-particles=1000000 1/m2", "level-ice-particles=8000000 1/m2"
+zero = "level-ice-particles=0 1/m2"
+dry = giant(*temperature, *trace(0, 0), molar, exponent, half, few)
+assert dry["ice-supply"]["value"] == 0 and dry["ice-optics"]["status"] == "unsupported"
+for given in ([half], [few]):
+    assert giant(*parcel, *given)["ice-optics"]["status"] == "unknown"
+for given in ([none], [none, zero]):
+    empty = giant(*parcel, *given)
+    assert empty["ice-optics"]["value"] == empty["ice-sheet"]["value"] == 0
+    assert "optics" not in empty["ice-optics"]
+for given in ([half, zero], [none, few], [half, extinction], [few, extinction],
+              [half, "level-ice-particles=1e18 1/m2"]):
+    invalid = giant(*parcel, east, *given)
+    assert invalid["ice-optics"]["status"] == invalid["ice-sheet"]["status"] == "unsupported"
+calibrated = giant(*parcel, extinction)["ice-optics"]
+assert calibrated["optics"]["method"] == "stated"
+assert "radiusM" not in calibrated["optics"] and calibrated["optics"]["lostKgM2"] == 0
+no_wind = giant(*parcel, half, few)
+assert no_wind["ice-optics"]["value"] > 0 and no_wind["ice-sheet"]["status"] == "unknown"
+coarse, fine = (giant(*parcel, east, half, count) for count in (few, many))
+for trial, count in [(coarse, 1e6), (fine, 8e6)]:
+    mass = trial["ice-supply"]["value"]
+    field = trial["ice-optics"]
+    ice = field["optics"]
+    assert ice["method"] == "spheres" and ice["particlesPerM2"] == count
+    assert ice["retainedKgM2"] == ice["lostKgM2"] == mass/2
+    r = ice["radiusM"]
+    assert math.isclose(4*math.pi/3 * r**3 * 916.7 * count, mass/2)
+    assert math.isclose(field["value"], 2*math.pi * r**2 * count)
+    assert math.isclose(field["value"], mass/2 * ice["extinctionM2Kg"])
+assert math.isclose(fine["ice-sheet"]["value"], 2*coarse["ice-sheet"]["value"])
+assert coarse["ice-sheet"]["rgbaSha256"] == fine["ice-sheet"]["rgbaSha256"]
+
+
 def sheet_at(seconds, wind=east, coefficient=extinction):
     fields = giant(*parcel, wind, coefficient, seconds=seconds)
     assert fields["ice-stock"] == lifted["ice-stock"]
@@ -416,7 +458,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "5" and sheet["value"] > 0
+    assert sheet["revision"] == "6" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324

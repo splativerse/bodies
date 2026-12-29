@@ -31,7 +31,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   paused-epoch tests. Compare the independent sky and seasonal clocks
   with the application's `tests/epoch_ice.py`. Preserve rejected steps
   and verify unknown orbital inputs before solving.
-  For climate-driven optics run `sheet-mask` and `looks-sheet`. Check
+  For climate-driven optics run `ice-supply`, `envelope`, `sheet-mask` and
+  `looks-sheet`. Use `./splat journey particles` in the application to
+  separate ice mass from particle count. Check
   conservation after filtering, both poles, the source latitude and
   a distant probe. Preserve the supplied parcel path independently.
 

@@ -108,7 +108,8 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "envelope-beta", "envelope-jet-spacing",
     "column-pressure", "column-radius", "column-gravity", "column-mass",
     "column-temperature", "column-water-fraction", "column-water-pressure",
-    "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock", "column-ice-sheet",
+    "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock",
+    "column-ice-supply", "column-ice-optics", "column-ice-sheet",
     "column-seasonal-ice", "column-epoch-ice", "column-band-ice")}
 season, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.seasonal-ice"]
 assert {(r["name"], r["unit"]) for r in season["requires"]} >= {

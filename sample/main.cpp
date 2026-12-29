@@ -8,6 +8,8 @@
 #include "lift.h"
 #include "stock.h"
 #include "epoch_ice.h"
+#include "supply.h"
+#include "ice_optics.h"
 #include "sheet.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
@@ -40,6 +42,16 @@ QJsonValue optionalText(const std::string& value) {
 }
 QJsonValue optionalNumber(std::optional<double> value) {
     return value ? QJsonValue(*value) : QJsonValue(QJsonValue::Null);
+}
+QJsonObject describeParcel(const weather::Parcel& c) {
+    QJsonArray levels;
+    for (const auto& level : c.levels)
+        levels.append(QJsonObject{{"pressurePa",checked(level.pressurePa)},{"riseM",checked(level.riseM)},
+            {"temperatureK",checked(level.temperatureK)},{"iceMassFraction",checked(level.iceMassFraction)},
+            {"iceKgM2",checked(level.iceKgM2)}});
+    return {{"startK",c.startK},{"startMoleFraction",c.startMoleFraction},
+        {"topK",c.topK},{"waterKgM2",c.waterKgM2},{"iceKgM2",c.iceKgM2},
+        {"vapourKgM2",c.waterKgM2-c.iceKgM2},{"centroidM",c.centroidM},{"levels",levels}};
 }
 QJsonObject answer(const graph::Observation& sample, const graph::Provider& provider) {
     const auto& v = sample.value;
@@ -94,18 +106,20 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     }
     if (provider.name == "bodies.column-ice-stock" && v.whole) {
         QJsonArray cases;
-        for (const auto& c : *std::static_pointer_cast<const weather::Stock>(v.whole)) {
-            QJsonArray levels;
-            for (const auto& level : c.levels)
-                levels.append(QJsonObject{{"pressurePa",checked(level.pressurePa)},{"riseM",checked(level.riseM)},
-                    {"temperatureK",checked(level.temperatureK)},{"iceMassFraction",checked(level.iceMassFraction)},
-                    {"iceKgM2",checked(level.iceKgM2)}});
-            cases.append(QJsonObject{{"startK",c.startK},{"startMoleFraction",c.startMoleFraction},
-                {"topK",c.topK},{"waterKgM2",c.waterKgM2},{"iceKgM2",c.iceKgM2},
-                {"vapourKgM2",c.waterKgM2-c.iceKgM2},{"centroidM",c.centroidM},{"levels",levels}});
-        }
+        for (const auto& c : *std::static_pointer_cast<const weather::Stock>(v.whole))
+            cases.append(describeParcel(c));
         out["cases"] = cases;
     }
+    if (provider.name == "bodies.column-ice-supply" && v.whole) {
+        const auto supply = std::static_pointer_cast<const frames::IceSupply>(v.whole);
+        out["source"] = text(supply->source);
+        out["referenceM"] = checked(supply->referenceM);
+        out["parcel"] = describeParcel(supply->parcel);
+        if (supply->otherIceKgM2) out["otherIceKgM2"] = checked(*supply->otherIceKgM2);
+        if (const auto& band = supply->band)
+            out["band"] = weather::describeBand({band->latitudeDeg,band->step,band->parcel.iceKgM2});
+    }
+    if (provider.name == "bodies.column-ice-optics" && v.whole) out["optics"] = frames::describeIceOptics(v);
     if (provider.name == "bodies.column-ice-sheet" && v.whole) {
         const auto field = std::static_pointer_cast<const weather::Sheet>(v.whole);
         if (field->band) out["band"] = weather::describeBand(*field->band);
@@ -194,6 +208,8 @@ int main(int argc, char** argv) try {
     frames::registerStock(module,providers);
     frames::registerSeasonalIce(module,providers);
     frames::registerEpochIce(module,providers);
+    frames::registerSupply(module,providers);
+    frames::registerIceOptics(module,providers);
     frames::registerSheet(module,providers);
     frames::registerThermal(module,providers);
     substrate::registerProviders(module,providers,frames::radialSite);

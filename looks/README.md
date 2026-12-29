@@ -488,8 +488,8 @@ clouds stay fixed in that frame.
 ### A drifting ice sheet
 
 For a hydrogen planet's `orbit` or a solid body's `globe`, a stated
-`level-east-wind` or `level-ice-extinction` requests a separate atmospheric
-sheet. Looks queries the same `bodies.column-ice-sheet` provider as
+wind or any ice control requests a separate atmospheric sheet.
+The same adapter handles prescribed extinction and particle estimates. Looks queries the same `bodies.column-ice-sheet` provider as
 [`sample`](../sample/README.md). It checks the physical radius against the
 scaled sphere. Supply `--plate`, `--maps` and a renderer advertising
 `distant light picture sheet`. The sheet supplements the base map, so cloud

@@ -168,7 +168,8 @@ inline double rowArea(int j, int height) {
 }
 } // namespace pattern
 
-// Conserve the area mean vertical optical depth after 8-bit quantisation.
+// Conserve the area mean vertical optical depth of the bilinearly sampled
+// 8-bit mask, over either the full sphere or the supplied climate cell.
 // A quantised maximum is always 255 so depth is also the field peak.
 inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
                        std::optional<int> latitudeDeg = {}) {
@@ -186,7 +187,7 @@ inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
         // Each texel contributes up to one row pitch either side of its centre.
         if (latitudeDeg && std::abs(180*y-*latitudeDeg) + 180./h > 5) continue;
         // Every longitude samples the same point where the map clamps to a pole.
-        const bool pole = latitudeDeg && (j == 0 || j == h-1);
+        const bool pole = j == 0 || j == h-1;
         const double lat = pattern::pi*(pole ? std::copysign(.5,y) : y);
         for (int i=0; i<w; ++i) {
             const double lon = pole ? 0 : 2*pattern::pi*((i+.5)/w-.5);
@@ -197,16 +198,15 @@ inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
         }
     }
     if (!(peak > 0)) return false;
-    double sum = 0, area = 0;
+    double sum = 0, area = 2*w;
     out.pixels.resize(w*h);
     for (int j=0; j<h; ++j) {
-        const double weight = latitudeDeg ? pattern::rowArea(j,h) : std::sin(pattern::pi*(j+.5)/h);
+        const double weight = pattern::rowArea(j,h);
         for (int i=0; i<w; ++i) {
             const int index = j*w+i;
             out.pixels[index] = static_cast<unsigned char>(std::lround(255*density[index]/peak));
             sum += out.pixels[index]*weight;
         }
-        area += w*weight;
     }
     if (latitudeDeg) {
         // The supplied column is a mean over the full climate cell, including

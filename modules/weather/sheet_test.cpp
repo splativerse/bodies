@@ -35,24 +35,31 @@ double integral(const Sheet& field) {
 int main() try {
     constexpr double mean = 1.125;
     Sheet field;
-    // The original whole-sphere control keeps its pixel-centre weighting.
-    CHECK(weather::distribute(field,859,12,mean));
-    const int w = field.width, h = field.height;
-    double pixels = 0, area = 0;
-    for (int j=0; j<h; ++j) {
-        const double weight = std::cos((90-180*(j+.5)/h)*degree);
-        for (int i=0; i<w; ++i) pixels += field.pixels[j*w+i]*weight;
-        area += w*weight;
-    }
-    CHECK(std::abs(field.depth*pixels/(255*area)-mean) < 1e-11);
     for (int lat : {-100,-37,1,95,100})
         CHECK(!weather::distribute(field,859,12,mean,lat));
 
     field.thicknessRatio = .001;
     weather::addDetail(field,317);
     CHECK(field.detail.repeats > 0);
+    // The supplied parcel covers the whole sphere. At either pole the
+    // clamped row represents one point, even when the pattern has moved.
+    field.phaseRad = .37;
+    CHECK(weather::distribute(field,859,12,mean));
+    CHECK(field.width == 512 && field.height == 256);
+    CHECK(*std::max_element(field.pixels.begin(),field.pixels.end()) == 255);
+    for (int pole : {-90,90}) {
+        const double depth = depthAt(field,pole,0);
+        for (int i=0; i<field.width; ++i) {
+            const double lon = 360*(i+.5)/field.width-180;
+            CHECK(depthAt(field,pole,lon) == depth);
+            CHECK(depthAt(field,pole,lon,true) == depth);
+        }
+    }
+    CHECK(std::abs(integral(field)/2-mean) < 1e-11);
+    for (int lat=-90; lat<=90; lat+=10)
+        CHECK(std::abs(depthAt(field,lat,-180,true)-depthAt(field,lat,180,true)) < 1e-10);
+
     for (int lat=-90; lat<=90; lat+=10) {
-        field.phaseRad = .37;
         CHECK(weather::distribute(field,859,12,mean,lat));
         const int w = field.width, h = field.height;
         CHECK(*std::max_element(field.pixels.begin(),field.pixels.end()) == 255);
@@ -74,14 +81,18 @@ int main() try {
         }
         CHECK(std::abs(depthAt(field,lat,-180,true)-depthAt(field,lat,180,true)) < 1e-10);
     }
-    field.phaseRad = 0;
-    CHECK(weather::distribute(field,859,12,mean,0));
-    const auto stationary = field;
-    field.phaseRad = 45*degree;
-    CHECK(weather::distribute(field,859,12,mean,0));
-    CHECK(field.pixels == stationary.pixels && field.depth == stationary.depth);
-    CHECK(depthAt(field,0,45,true) == depthAt(stationary,0,0,true));
-    CHECK(depthAt(field,0,45,true) != depthAt(stationary,0,45,true));
+    for (auto latitude : {std::optional<int>{},std::optional<int>{0}}) {
+        field.phaseRad = 0;
+        CHECK(weather::distribute(field,859,12,mean,latitude));
+        const auto stationary = field;
+        for (int shift : {45,-45,0}) {
+            field.phaseRad = shift*degree;
+            CHECK(weather::distribute(field,859,12,mean,latitude));
+            CHECK(field.pixels == stationary.pixels && field.depth == stationary.depth);
+            CHECK(depthAt(field,0,shift,true) == depthAt(stationary,0,0,true));
+            if (shift) CHECK(depthAt(field,0,shift,true) != depthAt(stationary,0,shift,true));
+        }
+    }
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

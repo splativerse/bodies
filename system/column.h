@@ -29,6 +29,8 @@ inline void install(graph::Module& module) {
         input("level-dry-exponent","","Dry carrier gas constant divided by constant-pressure heat capacity",{0,1,true});
         input("level-east-wind","m/s","Equatorial eastward speed relative to the rotating host",{-HUGE_VAL,HUGE_VAL});
         input("level-ice-latitude","degree","Select a sea-level seasonal ascent on the 10 degree climate grid",{-90,90});
+        input("level-ice-retained","","Fraction of available ice remaining suspended",{0,1});
+        input("level-ice-particles","1/m2","Suspended particle count per square metre after loss",{0,HUGE_VAL});
         input("level-ice-extinction","m2/kg","Mass extinction of suspended ice in the visible band",{0,HUGE_VAL});
         input("level-temperature-min","K","Inclusive lower gas temperature at the pressure reference");
         input("level-temperature-max","K","Inclusive upper gas temperature at the pressure reference");

@@ -194,9 +194,12 @@ def test(seed, host, place, layer, maps, resolved):
             assert hashlib.sha256(rgba).hexdigest() == sheet["rgbaSha256"]
             # Each row spans equal latitude, with smaller area near the poles.
             w, h = image.size
-            weights = [math.sin(math.pi*(j+.5)/h) for j in range(h)]
+            d = math.pi/h
+            weights = [math.sin((j+.5)*d)*2*(1-math.cos(d))/d for j in range(h)]
+            weights[0] = weights[-1] = 1-2*math.sin(d/2)*math.cos(d)/d
+            assert all(len(set(rgba[j*4*w:(j+1)*4*w:4])) == 1 for j in (0,h-1))
             rows = [sum(rgba[j*4*w:(j+1)*4*w:4]) for j in range(h)]
-            mean = sum(a*b for a,b in zip(weights, rows))/(255*w*sum(weights))
+            mean = sum(a*b for a,b in zip(weights, rows))/(255*w*2)
             ice = target["bodies.column-ice-stock"]["value"][0]
             assert math.isclose(mean*sheet["depth"], ice*20, rel_tol=1e-10)
     initial = view(raw, details, seconds=0)["render"][host]["sheet"]
@@ -280,7 +283,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "5" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "6" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):

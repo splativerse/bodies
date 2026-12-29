@@ -284,9 +284,10 @@ dry carrier at that same reference. State them explicitly. A gas label,
 surface composition or bulk hydrogen content cannot fix both values.
 
 To distribute [suspended ice](../sample/README.md#suspended-ice-and-optical-depth)
-over a globe, state `level-ice-extinction` in m²/kg (unit token `m2/kg`)
-and `level-east-wind` in m/s. Extinction is nonnegative. Signed equatorial
-speed is relative to the rotating body. Neither has a generated default.
+over a globe, state `level-east-wind` in m/s relative to the rotating
+equator. Choose either nonnegative `level-ice-extinction` in `m2/kg`
+or a fraction `level-ice-retained` and a remaining particle count
+`level-ice-particles` in `1/m2`. These inputs have no generated defaults.
 
 To take the parcel from a planet's current orbital season, also set
 `level-ice-latitude` in degrees. Choose a multiple of 10 from −90 to 90.
