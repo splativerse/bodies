@@ -17,8 +17,14 @@ struct Season {
 // The caller supplies land coverage independently of this zonal model.
 Season landSeason(graph::Graph&, graph::Entry& host, double latitudeDeg, double groundM);
 
+// At higher eccentricity 24 equal time steps can miss the periapsis peak.
+inline constexpr double maxSeasonalEccentricity = .6;
+
 // Hypothetical low land at a native 10 degree latitude. No local land
 // coverage or instantaneous weather is implied.
-std::optional<ParcelSeason> parcelSeason(graph::Graph&, graph::Entry& host, double latitudeDeg, std::string& reason);
+// Supply spring's true anomaly in radians to replay the energy balance
+// with the sky's orbital orientation at fixed settled composition.
+std::optional<ParcelSeason> parcelSeason(graph::Graph&, graph::Entry& host, double latitudeDeg, std::string& reason,
+                                         std::optional<double> springRad = {});
 
 } // namespace climate

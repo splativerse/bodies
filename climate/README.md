@@ -113,7 +113,7 @@ also requires at most 1% water by mole and temperatures within 50–273.16 K.
 Both equators on 276/p1 and 704/p2 exceed the vapour limit at every step.
 That leaves the ice estimate unavailable.
 
-| World | Latitude | Supported steps | Step with most retained ice | Total water (kg/m²) | Retained ice (kg/m²) |
+| World | Latitude | Supported steps | Peak index (from 0) | Total water (kg/m²) | Retained ice (kg/m²) |
 |---|---|---|---|---|---|
 | 276/p1 | 70° N | 6 of 24 | 1 | 0.10606 | 0.06808 |
 | 704/p2 | 80° N | 24 of 24 | 8 | 0.50671 | 0.34780 |
@@ -127,6 +127,32 @@ latent heating and no fallout. The climate model supplies no evidence
 for actual ascent, nucleation, particle size, retention or extinction.
 This diagnostic leaves the stated atmospheric reference and rendered
 clouds unchanged.
+
+### Ice at a simulation time
+
+The [epoch provider](../sample/epoch_ice.h) runs a separate seasonal
+calculation on request for a planet orbiting its primary. It keeps the
+catalogue climate's pressure, carbon inventory and carrier properties.
+It places northern spring where the direction to the star crosses the
+equator northward. With zero obliquity or a reversed, untilted pole it
+uses periapsis as the origin. The mean anomaly difference from that
+origin, wrapped over one revolution, gives the fraction of the year.
+Equal time steps cover different arcs of an eccentric orbit.
+
+The climate solver expects irradiance at the semimajor axis. Multiply
+the graph's orbit average by √(1 − e²) before applying the model's
+changing distance factor. This adjustment and the orientation of
+periapsis can both change the result relative to the annual trial.
+
+Each interval uses midpoint illumination and end-of-step temperature
+and vapour. Solar declination describes the instant queried. The
+ascent uses the same half-pressure and full-retention assumptions as
+the annual trial. A rejected step stays unavailable even when another
+step succeeds. A missing orbital period cannot drive the climate solver.
+The orbital replay stops above eccentricity 0.6 because 24 samples
+can miss the short interval of strongest heating near periapsis.
+Moon orbits and manually supplied frame vectors require separate support.
+The provider never changes the annual solution or the visible sky.
 
 ## How it works
 

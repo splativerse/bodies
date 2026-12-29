@@ -37,6 +37,13 @@ constexpr Substance water{"water", .018015, 273.16, 611.7, 3.34e5, 2.50e6}, diox
     methane{"methane", .01604, 90.7, 1.17e4, 5.87e4, 5.3e5}, ammonia{"ammonia", .01703, 195.4, 6060, 3.32e5, 1.48e6},
     nitrogen{"nitrogen", .02801, 63.15, 12520, 2.57e4, 2.17e5}; // over ice as in tools/system
 
+// Elapsed orbital phase since periapsis for a true anomaly in radians.
+// Both the solar forcing and the clock must count equal intervals of time.
+inline double meanAnomaly(double place, double e) {
+    const double E = 2 * std::atan2(std::sqrt(1 - e) * std::sin(place / 2), std::sqrt(1 + e) * std::cos(place / 2));
+    return E - e * std::sin(E);
+}
+
 struct Causes {
     double light = 1361;       // of the star at the mean distance, W/m2
     double round = .0167;      // eccentricity
@@ -296,10 +303,7 @@ private:
     // Mean light of a day at the top of the air, and the mean height of the star over the part of the day it is up
     void light(const Result& r, std::vector<double>& sun, std::vector<double>& slant) const {
         const double e = c.round, obliquity = c.tilt * tau / 360, near = c.nearest * tau / 360;
-        const auto sweep = [&](double place) { // time since the nearest point, as an angle, for a place on the orbit
-            const double E = 2 * std::atan2(std::sqrt(1 - e) * std::sin(place / 2), std::sqrt(1 + e) * std::cos(place / 2)); return E - e * std::sin(E);
-        };
-        const double begins = sweep(-near); // spring of the north is time 0
+        const double begins = meanAnomaly(-near,e); // northern spring
         for (int s = 0; s < m; ++s) {
             const double M = begins + tau * (s + .5) / m; double E = M; for (int q = 0; q < 12; ++q) E -= (E - e * std::sin(E) - M) / (1 - e * std::cos(E));
             const double place = 2 * std::atan2(std::sqrt(1 + e) * std::sin(E / 2), std::sqrt(1 - e) * std::cos(E / 2)), away = 1 - e * std::cos(E);
@@ -358,8 +362,7 @@ struct Climate {
     struct SeasonalLand {
         Monthly pressurePa;
         std::array<std::array<float, 12>, places> incidentWm2;
-        double seaShare;
-        double basePa, carbonPa, molarMassG, heatJkgK;
+        Causes forcing; // settled carrier, greenhouse state and seasonal boundary conditions
         std::array<ParcelYear, places> parcels;
     };
     std::shared_ptr<const SeasonalLand> seasonal; // only for settled rotating worlds with water seas and exposed land
@@ -410,6 +413,8 @@ inline const char* missing(const Causes& c, const Result& r) {
 inline Climate workedOut(const Body& body) { // for any body. climateOf and climateFacing are the ways in
     constexpr int bands = 18, steps = ParcelYear{}.size(), years = 400; constexpr double most = 1e5, least = .1; // Pa of carbon dioxide between which it may move
     Climate out;
+    if (!(body.period > 0) || !std::isfinite(body.period*86400)) return nothing("orbital period must be finite and positive");
+    if (!(body.eccentricity >= 0 && body.eccentricity < 1)) return nothing("climate requires a bound elliptical orbit");
     if (!(body.gravity > 0) || !std::isfinite(body.gravity)) return nothing("surface gravity must be finite and positive");
     if (body.pressure > 2) return nothing("denser air than the model was tried on");
     if (body.pressure > 0 && !(body.airWeight > 0)) return nothing("a pressure is stated for an air that the body does not keep, so nothing says what it is made of");
@@ -467,11 +472,7 @@ inline Climate workedOut(const Body& body) { // for any body. climateOf and clim
     std::shared_ptr<Climate::SeasonalLand> seasonal;
     if (out.settled && !incident.empty()) {
         seasonal = std::make_shared<Climate::SeasonalLand>();
-        seasonal->seaShare = sea;
-        seasonal->basePa = c.pressure;
-        seasonal->carbonPa = c.carbon;
-        seasonal->molarMassG = c.molar * 1000;
-        seasonal->heatJkgK = c.heat;
+        seasonal->forcing = c;
     }
     for (int i = 0; i < Climate::places; ++i) { // each place lies on the edge of two bands
         const Band &a = r.bands[std::max(0, i - 1)], &b = r.bands[std::min(bands - 1, i)]; Band here = a; double sum = 0;

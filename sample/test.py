@@ -74,7 +74,7 @@ for key, prop in query("gallery", moon, radius=5)[moon].items():
     elif key.startswith("bodies.site-"):
         assert prop["status"] == ("available" if key == "bodies.site-elevation" else "unsupported"), prop
     elif isinstance(prop, dict):
-        reason = "no provider" if key == "bodies.irradiance" else "point"
+        reason = "no provider" if key in ("bodies.irradiance","bodies.column-epoch-ice") else "point"
         assert prop["value"] is None and reason in prop["none"]
 
 circular = """{"id":"star","candidates":0}
@@ -109,7 +109,7 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "column-pressure", "column-radius", "column-gravity", "column-mass",
     "column-temperature", "column-water-fraction", "column-water-pressure",
     "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock", "column-ice-sheet",
-    "column-seasonal-ice")}
+    "column-seasonal-ice", "column-epoch-ice")}
 season, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.seasonal-ice"]
 assert {(r["name"], r["unit"]) for r in season["requires"]} >= {
     ("settled",""), ("gas-column","molecule/m2"), ("climate-pressure","bar"), ("gravity","m/s2")}
@@ -137,6 +137,39 @@ for seed, body, lat, status in [(704,"p2",None,"unsupported"), (704,"p2",0,"unsu
                                 (5775,"p5",70,"inapplicable"), (685713,"p2",70,"unknown")]:
     result = trial(seed, body, lat)
     assert result["status"] == status and result["value"] is None and "trials" not in result, result
+
+epoch, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.epoch-ice"]
+assert {(r["name"], r["unit"]) for r in epoch["requires"] if r["type"] == "property"} >= {
+    ("period","day"), ("eccentricity",""), ("tilt","degree"), ("light","earth"), ("settled","")}
+key = "bodies.column-epoch-ice"
+def current(data, seconds=0, frame="p2", xyz=None):
+    direction = (0,math.sin(math.radians(80)),math.cos(math.radians(80)))
+    return query(frame,"p2",t=seconds,xyz=xyz or direction,data=data)["p2"][key]
+
+source = subprocess.check_output([system, "704"], text=True)
+origin = current(source)
+assert origin["step"] == 9 and math.isclose(origin["solarDeclinationDeg"],7.45439549,abs_tol=1e-7)
+assert 0 < origin["value"] < origin["waterKgM2"]
+year = origin["yearSeconds"]
+assert current(source,year) == current(source,-year) == origin
+opposite = current(source,year/2)
+assert opposite["step"] == 21 and opposite["solarDeclinationDeg"] < 0 and opposite["value"] < origin["value"]
+attached = dict(id="probe",kind="scene",asset="survey/reference",parent="p2",latitude=80,longitude=56,height=400)
+assert current(source+"\n"+json.dumps(attached)+"\n",year/2,"probe",(0,0,0)) == opposite
+data = list(map(json.loads,source.splitlines()))
+next(r for r in data if r["id"]=="p2")["eccentricity"] = .65
+assert current("\n".join(map(json.dumps,data)))["status"] == "unsupported"
+for field,status in [("period","unknown"),("tilt","unknown"),("eccentricity","unknown"),("axis","unsupported")]:
+    data = list(map(json.loads,source.splitlines()))
+    host = next(r for r in data if r["id"]=="p2")
+    host[field] = {"origin":"stated","value":None,"none":"unresolved measurement"}
+    result = current("\n".join(map(json.dumps,data)))
+    assert result["status"] == status and result["value"] is None and "step" not in result, result
+for seed,body,status in [(5775,"p5","inapplicable"),(10,"p9","inapplicable"),(685713,"p2","unknown")]:
+    data = subprocess.check_output([system,str(seed)],text=True)
+    result = query(body,body,xyz=(0,1,0),data=data)[body][key]
+    assert result["status"] == status and result["value"] is None and "step" not in result, result
+
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(p["footprints"] == p["name"].startswith(("bodies.substrate-", "bodies.site-")) for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]

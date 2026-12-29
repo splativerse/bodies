@@ -5,7 +5,7 @@
 #include "thermal.h"
 #include "lift.h"
 #include "stock.h"
-#include "season.h"
+#include "epoch_ice.h"
 #include "sheet.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
@@ -55,6 +55,17 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["value"] = a;
     }
     landscape::describe(out,sample,provider);
+    if (provider.name == "bodies.column-epoch-ice" && v.whole) {
+        const auto trial = std::static_pointer_cast<const frames::EpochIce>(v.whole);
+        out["latitudeDeg"] = trial->latitudeDeg;
+        out["step"] = trial->step;
+        out["yearFraction"] = checked(trial->yearFraction);
+        out["yearSeconds"] = checked(trial->yearSeconds);
+        out["solarDeclinationDeg"] = checked(trial->solarDeclinationDeg);
+        out["pressurePa"] = checked(trial->pressurePa);
+        out["startK"] = checked(trial->startK);
+        out["waterKgM2"] = checked(trial->waterKgM2);
+    }
     if (provider.name == "bodies.column-seasonal-ice" && v.whole) {
         const auto data = std::static_pointer_cast<const frames::SeasonalIce>(v.whole);
         out["latitudeDeg"] = data->season.latitudeDeg;
@@ -167,6 +178,7 @@ int main(int argc, char** argv) try {
     frames::registerLift(module,providers);
     frames::registerStock(module,providers);
     frames::registerSeasonalIce(module,providers);
+    frames::registerEpochIce(module,providers);
     frames::registerSheet(module,providers);
     frames::registerThermal(module,providers);
     substrate::registerProviders(module,providers,frames::radialSite);

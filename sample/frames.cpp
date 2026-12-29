@@ -162,6 +162,12 @@ Value offset(Sample& s, Entry& target) {
 }
 } // namespace
 
+places::Path planetaryOrbit(Graph& g, Entry& planet, double seconds) {
+    if (planet.kind != Planet || !planet.parent || planet.parent->kind != Star)
+        throw Unavailable(graph::Status::Unsupported,"Requires a direct circumstellar orbit");
+    return orbit(g,planet,seconds);
+}
+
 graph::Module world(graph::Module base) { return withScenes(std::move(base)); }
 
 const graph::Module& world() {

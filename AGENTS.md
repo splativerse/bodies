@@ -19,6 +19,11 @@ different responsibilities. Keep each usable with its declared dependencies.
 - Keep companion phase properties independent of observed phase and
   coverage. Resolve requested physical sources from registered graph
   relationships, even when no scene adapter is installed.
+- For orbital climate changes run the climate, scene-anchors and
+  paused-epoch tests. Compare the independent sky and seasonal clocks
+  with the application's `tests/epoch_ice.py`. Preserve rejected steps
+  and verify unknown orbital inputs before solving.
+
 - Model causes before adding a classification. Hold a seed fixed, vary
   one physical input and inspect the resulting graph explanation. Keep
   interior estimates separate from visible surface state.

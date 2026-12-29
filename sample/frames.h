@@ -16,6 +16,8 @@ constexpr graph::Kinds Scene = 32;
 const graph::Module& world();
 graph::Module world(graph::Module base);
 void validate(graph::Graph& graph, const std::string& id);
+// Primary-centric orbital state used by both frame transforms and climate.
+places::Path planetaryOrbit(graph::Graph&, graph::Entry& planet, double seconds);
 // Latitude and longitude in degrees at the radial centre of a surface query.
 graph::Observation radialSite(graph::Sample&, graph::Entry& body);
 void registerProviders(graph::Providers& providers);

@@ -114,6 +114,24 @@ establishes neither local cloud cover nor optical depth. Its pressure
 comes from the climate solver. The independent reference below uses
 its own inputs.
 
+### Ice at the query epoch
+
+At 80° north on 704/p2, compare the same direction half a year apart.
+
+```sh
+for seconds in 0 12957624; do
+  build/bin/system 704 |
+    build/bin/sample p2 0 0.984807753012208 0.1736481776669304 "$seconds" 0 p2 |
+    jq '.targets[0]["bodies.column-epoch-ice"]'
+done
+```
+
+The [orbital replay](../climate/README.md#ice-at-a-simulation-time)
+reports retained ice in kg/m². The zero-based `step` changes from
+9 to 21. `yearFraction` measures elapsed time since northern spring.
+`solarDeclinationDeg` follows the sky at the sample time. The trial
+uses the nearest 10° band. It supplies no particle count or opacity.
+
 ### Atmospheric pressure reference
 
 Supply a spherical pressure level in the host frame. This example uses

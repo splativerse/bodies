@@ -15,6 +15,12 @@ Value workedOut(Ask& a) {
     // A moon has the year of its planet, and light comes from the star.
     const Entry* planet = &a.self();
     while (planet->parent->parent) planet = planet->parent;
+    // Ask::number maps missing to zero. Zero tilt and circularity are
+    // physical inputs, while a missing period cannot define a model step.
+    for (const auto* name : {"period","eccentricity"})
+        if (!a.valueOf(*planet,name).is()) return Value::nothing(a.valueOf(*planet,name).none);
+    for (const auto* name : {"tilt","light","day"})
+        if (!a.value(name).is()) return Value::nothing(a.value(name).none);
     b.period = a.of(*planet, "period");
     b.light = a("light"), b.eccentricity = a.of(*planet, "eccentricity"), b.tilt = a("tilt"), b.day = a("day"), b.gravity = a("gravity");
     b.faces = !a.value("sun-day").is(), b.star = a.root("temperature");
@@ -113,7 +119,8 @@ const climate::Climate* landSolution(Graph& graph, Entry& host, double& radiusM,
 
 } // namespace
 
-std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& host, double latitudeDeg, std::string& reason) {
+std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& host, double latitudeDeg, std::string& reason,
+                                                           std::optional<double> springRad) {
     reason.clear();
     if (!(latitudeDeg >= -90 && latitudeDeg <= 90) || std::fmod(latitudeDeg, 10) != 0) {
         reason = "Need a latitude on the 10 degree climate grid";
@@ -130,7 +137,7 @@ std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& 
         return std::nullopt;
     }
     const auto& state = graph.get(host, "water").text;
-    if (graph.get(host, "air").text != "can stay" || !(land.seaShare > 0 && land.seaShare < 1) ||
+    if (graph.get(host, "air").text != "can stay" || !(land.forcing.sea > 0 && land.forcing.sea < 1) ||
         (state != "frozen" && state != "may be liquid")) {
         reason = "Need retained air, exposed land and a water reservoir";
         return std::nullopt;
@@ -143,8 +150,34 @@ std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& 
         return std::nullopt;
     }
     const auto& gravity = graph.get(host, "gravity");
-    return ParcelSeason{int(latitudeDeg), radiusM, gravity.number, radiusM * stars::physics::pi / (Climate::places - 1),
-                        land.basePa, land.carbonPa, land.molarMassG, land.heatJkgK, land.parcels[(int(latitudeDeg)+90)/10]};
+    const int i = (int(latitudeDeg)+90)/10;
+    auto forcing = land.forcing;
+    ParcelSeason season{int(latitudeDeg), radiusM, gravity.number, radiusM * stars::physics::pi / (Climate::places - 1),
+                        forcing.pressure, forcing.carbon, forcing.molar*1000, forcing.heat, land.parcels[i]};
+    if (!springRad) return season;
+
+    // Preserve the catalogue's carbon balance and vary the seasonal forcing
+    // only. Graph light is the annual mean. Model::light needs flux at a.
+    if (!std::isfinite(*springRad) || !(forcing.round >= 0 && forcing.round <= maxSeasonalEccentricity)) {
+        reason = "No supported orbital season";
+        return std::nullopt;
+    }
+    forcing.nearest = -*springRad * 360/tau;
+    forcing.light *= std::sqrt(1 - forcing.round*forcing.round);
+    constexpr int bands = Climate::places-1;
+    Model model(forcing,{},bands,ParcelYear{}.size());
+    const auto result = model.run();
+    if (!result.settled || !std::isfinite(result.mean) || result.mean > 330) {
+        reason = "No converged seasonal solution within the sea model at this orbital orientation";
+        return std::nullopt;
+    }
+    const Band& a = result.bands[std::max(0,i-1)];
+    const Band& b = result.bands[std::min(bands-1,i)];
+    for (size_t step=0; step<season.starts.size(); ++step) {
+        const double temperature = (a.land[step]+b.land[step])/2;
+        season.starts[step] = {temperature,model.initialVaporPa(temperature),(a.frost[step]+b.frost[step])/2 > 1};
+    }
+    return season;
 }
 
 climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDeg, double groundM) {
@@ -176,7 +209,7 @@ climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDe
         ++months;
         heat += t;
         light += flux;
-        falls += potentialFalls(water.full(t), land.seaShare, Constants{}.falls);
+        falls += potentialFalls(water.full(t), land.forcing.sea, Constants{}.falls);
     }
     const auto estimate = [&](double value, const char* meaning) {
         Observation obs(value);

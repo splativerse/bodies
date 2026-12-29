@@ -103,6 +103,11 @@ void solverIdentity() {
 
 int main() {
     solverIdentity();
+    for (double period : {0., -1., double(INFINITY), double(NAN)}) {
+        climate::Body invalid;
+        invalid.period = period;
+        check(!climate::climateOf(invalid).outside.empty(), "Reject invalid orbital period before numerical integration");
+    }
     survey(276, "p1", 70, 6, 8, 1, .06808477);
     survey(276, "p1", 0, 0, 0, 0, 0);
     survey(704, "p2", 80, 24, 0, 0, .347795);
