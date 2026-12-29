@@ -10,6 +10,12 @@ struct Parcel {
     double startK, startMoleFraction;
     double waterKgM2 = 0, iceKgM2 = 0, topK = 0, centroidM = 0;
     double slabM = 0; // Zero when the pressure samples cannot resolve a width.
+    struct Level {
+        double pressurePa, riseM, temperatureK;
+        double iceMassFraction; // Local ice per unit mass of carrier and all water.
+        double iceKgM2 = 0; // This node's trapezoidal contribution to the column.
+    };
+    std::array<Level,std::tuple_size_v<decltype(Profile::levels)>> levels{};
 };
 using Stock = std::array<Parcel,2>;
 
@@ -51,14 +57,13 @@ inline bool inventory(const Profile& dry, double gravity, double radius, double 
     const double heat = latent*water*k/R;
     double ice = 0, height = 0, temperature = parcel.startK;
     const auto& levels = dry.levels;
-    struct Node { double riseM = 0, iceKgM2 = 0; };
-    std::array<Node,std::tuple_size_v<decltype(dry.levels)>> nodes{};
+    auto& nodes = parcel.levels;
     const double load = (levels.front().pressurePa-levels.back().pressurePa)/gravity;
     parcel.waterKgM2 = load*(total*water/mass);
     parcel.iceKgM2 = parcel.centroidM = parcel.slabM = 0;
     for (std::size_t i = 0; i < levels.size(); ++i) {
         const double p = levels[i].pressurePa;
-        const double previousIce = ice, previousHeight = height;
+        const double previousHeight = height;
         if (i) {
             // Expand to the next pressure before adjusting saturation there.
             const double change = k*std::log(p/levels[i-1].pressurePa);
@@ -67,14 +72,15 @@ inline bool inventory(const Profile& dry, double gravity, double radius, double 
             temperature *= std::exp(change);
         }
         if (!equilibrate(p,total,heat,temperature,ice)) return false;
+        nodes[i] = {p,height,temperature,ice*water/mass};
         if (i) {
             // Trapezoidal quadrature in pressure, using total column mass dp/g.
             const double half = (levels[i-1].pressurePa-p)/(2*gravity);
-            const double before = half*(previousIce*water/mass), after = half*(ice*water/mass);
+            const double before = half*nodes[i-1].iceMassFraction, after = half*nodes[i].iceMassFraction;
             parcel.iceKgM2 += before + after;
             parcel.centroidM += before*previousHeight + after*height;
             nodes[i-1].iceKgM2 += before;
-            nodes[i] = {height,after};
+            nodes[i].iceKgM2 = after;
         }
     }
     if (!std::isfinite(parcel.waterKgM2) || !std::isfinite(parcel.iceKgM2) ||

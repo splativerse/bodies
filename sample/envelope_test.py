@@ -313,7 +313,7 @@ def check_stock(fields, molar, k):
     # Convert the initial mole fraction to a mass fraction of the whole mixture.
     stock = fields["ice-stock"]
     cases = stock["cases"]
-    assert stock["origin"] == "follows" and len(cases) == 2
+    assert stock["revision"] == "2" and stock["origin"] == "follows" and len(cases) == 2
     assert stock["value"] == [c["iceKgM2"] for c in cases] == sorted(stock["value"])
     starts = zip(reversed(fields["temperature"]["value"]), fields["water-fraction"]["value"])
     assert sorted((c["startK"], c["startMoleFraction"]) for c in cases) == sorted(starts)
@@ -326,6 +326,20 @@ def check_stock(fields, molar, k):
         assert ice >= 0 and vapour >= 0
         assert math.isclose(c["waterKgM2"], load * fraction, rel_tol=1e-12)
         assert math.isclose(ice + vapour, c["waterKgM2"], rel_tol=1e-12)
+        levels = c["levels"]
+        pressure = [level["pressurePa"] for level in fields["ice-lift"]["levels"]]
+        assert [level["pressurePa"] for level in levels] == pressure
+        assert levels[0]["riseM"] == 0 and levels[-1]["temperatureK"] == c["topK"]
+        for i, level in enumerate(levels):
+            assert not i or level["riseM"] > levels[i-1]["riseM"]
+            assert 50 <= level["temperatureK"] <= 273.16
+            assert 0 <= level["iceMassFraction"] <= fraction * (1 + 1e-12)
+            dp = (pressure[max(0,i-1)] - pressure[min(i+1,len(levels)-1)])/2
+            weight = dp/fields["gravity"]["value"] * level["iceMassFraction"]
+            assert math.isclose(level["iceKgM2"], weight, rel_tol=1e-12)
+        assert math.isclose(sum(level["iceKgM2"] for level in levels), ice, rel_tol=1e-12)
+        moment = sum(level["iceKgM2"] * level["riseM"] for level in levels)
+        assert math.isclose(moment, ice * c["centroidM"], rel_tol=1e-12)
         warming = c["topK"] - c["startK"] * 0.5**k
         if ice == 0:
             assert c["centroidM"] == 0 and abs(warming) < 1e-10
@@ -428,8 +442,14 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
             else:
                 hi = t
         dp = (pressure[max(0,i-1)] - pressure[min(i+1,len(pressure)-1)])/2
+        level = lesser["levels"][i]
+        assert math.isclose(level["temperatureK"], t, rel_tol=1e-10)
+        assert math.isclose(level["riseM"], z, rel_tol=1e-10)
+        fraction = ice*18.01528 / (molar + total*18.01528)
+        assert math.isclose(level["iceMassFraction"], fraction, rel_tol=1e-10)
+        assert math.isclose(level["iceKgM2"], dp/g * fraction, rel_tol=1e-10)
         if ice > 0:
-            samples.append((z, dp/g * ice*18.01528 / (molar + total*18.01528)))
+            samples.append((z, dp/g * fraction))
     assert len(samples) == occupied
     mass = sum(weight for _, weight in samples)
     centre = sum(h*weight for h, weight in samples)/mass

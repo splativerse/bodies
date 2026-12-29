@@ -44,8 +44,9 @@ inline void registerStock(graph::Module& module, graph::Providers& providers) {
         Observation out = std::vector<double>{low.iceKgM2,high.iceKgM2};
         out.value.whole = stock;
         out.validity = "Two parcel trials from reference to half pressure. Ice equilibrium at each level, "
-                       "latent heating, full retention, no rainout or nucleation barrier. Scenario spread only.";
+                       "latent heating, full retention, no rainout or nucleation barrier. Level masses weight "
+                       "the adjusted samples by trapezoidal integration in pressure. Scenario spread only.";
         return out;
-    },false,false,"1","Suspended ice under closed parcel saturation adjustment"});
+    },false,false,"2","Suspended ice under closed parcel saturation adjustment"});
 }
 } // namespace frames

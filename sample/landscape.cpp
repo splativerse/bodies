@@ -5,6 +5,7 @@
 #include <drainage/drainage.h>
 #include <liquid/shelf.h>
 #include <regolith/inventory.h>
+#include <regolith/exchange.h>
 #include <regolith/regolith.h>
 #include <soil.h>
 #include <substrate/shore.h>
@@ -191,6 +192,63 @@ void registerLoose(Module& m, Providers& p) {
             return Observation::absent(Status::Unsupported,"Choose direct depth and resistance or a loose inventory");
         return std::nullopt;
     });
+}
+
+void registerExchange(Module& m, Providers& p) {
+    // Carry the load and inventory requirements, including the reference
+    // gravity. The five-point mobility decision does not gate individual
+    // grid faces. A flat centre can still have active neighbours.
+    for (auto [name,unit] : {std::pair{grid,"m"}, {"bodies.loose-depth","m"},
+            {"bodies.loose-mass-area","kg/m2"}, {"bodies.loose-friction","1"},
+            {"bodies.loose-cohesion","Pa"}}) {
+        const auto* rule = p.find(name);
+        if (!rule || rule->unit != unit || !rule->footprints || !rule->acceptsResolution ||
+            (rule->kinds & hosts) != hosts)
+            throw std::invalid_argument(std::string("Loose exchange requires compatible ") + name);
+    }
+    m.extend("bodies.surface.loose-exchange",m.extensions.at("bodies.surface.mobility"),[](auto&){});
+    p.add({"bodies.loose-exchange","kg",hosts,[](Sample& s, Entry& e) -> Observation {
+        const auto& depth = s.inspect(e.id,"bodies.loose-depth");
+        if (!depth.value.is()) return depth;
+        const auto& mass = s.inspect(e.id,"bodies.loose-mass-area");
+        if (!mass.value.is()) return mass;
+        const auto& spacing = s.inspect(e.id,grid);
+        if (!spacing.value.is()) return spacing;
+        const auto patch = std::static_pointer_cast<const Landscape>(spacing.value.whole);
+        if (!patch) return Observation::absent(Status::Missing,"No terrain grid");
+        const auto valid = [&](const Observation& o) {
+            return !o.value.isText && o.value.list.empty() && std::isfinite(o.value.number) &&
+                o.value.number >= 0 && o.resolutionM && *o.resolutionM >= 2*s.point.radius &&
+                o.resolutionM == mass.resolutionM;
+        };
+        if (!valid(depth) || !valid(mass))
+            return Observation::absent(Status::Unsupported,"Invalid material inventory or support");
+        const auto& g = s.graph.get(e,"gravity");
+        if (!g.is() || g.isText || !g.list.empty() || !std::isfinite(g.number) || g.number <= 0)
+            return Observation::absent(Status::Unknown,"Requires positive reference gravity");
+        regolith::Survey input{patch->side,patch->spacingM,g.number,mass.value.number,0,0,
+                               patch->seaLevelM,patch->groundM};
+        if (input.massArea > 0) {
+            const auto& friction = s.inspect(e.id,"bodies.loose-friction");
+            const auto& cohesion = s.inspect(e.id,"bodies.loose-cohesion");
+            for (auto o : {&friction,&cohesion}) {
+                if (!o->value.is()) return *o;
+                if (!valid(*o)) return Observation::absent(Status::Unsupported,"Mismatched material support");
+            }
+            input.friction = friction.value.number;
+            input.cohesion = cohesion.value.number;
+        }
+        auto pass = regolith::exchange(input);
+        if (!pass || !pass->change[pass->change.size()/2])
+            return Observation::absent(Status::Unsupported,"No supported exchange at this centre");
+        Observation out = *pass->change[pass->change.size()/2];
+        out.resolutionM = patch->spacingM;
+        out.value.whole = std::make_shared<const regolith::Exchange>(std::move(*pass));
+        out.validity = "One hypothetical pass on a tangent grid. Full squares inside the survey only. "
+            "Closed at sea and survey limits. Uniform inventory on exposed ground. "
+            "No elapsed duration, height change or placement update.";
+        return out;
+    },true,true,"1","Net mass received by the centre square from a fractional downhill exchange"});
 }
 
 // Match the centre and four tips of the soil footprint, independent of grid density.
@@ -384,6 +442,13 @@ void describe(QJsonObject& out, const Observation& obs, const Provider& rule) {
         const auto disk = std::static_pointer_cast<const Disk>(obs.value.whole);
         out["survey"] = QJsonObject{{"latitudeDeg",disk->latitude},{"longitudeDeg",disk->longitude},
                                      {"radiusM",disk->radiusM},{"distanceM",disk->distanceM}};
+    } else if (rule.name == "bodies.loose-exchange") {
+        const auto data = std::static_pointer_cast<const regolith::Exchange>(obs.value.whole);
+        QJsonArray change;
+        for (const auto& net : data->change)
+            change.append(net ? QJsonValue(*net) : QJsonValue(QJsonValue::Null));
+        out["exchange"] = QJsonObject{{"stockKg",data->totalKg},{"movedKg",data->movedKg},
+            {"netKg",change},{"order","east then north from southwest"}};
     } else if (rule.name == grid) {
         const auto p = std::static_pointer_cast<const Landscape>(obs.value.whole);
         QJsonArray heights;

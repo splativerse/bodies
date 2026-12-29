@@ -303,6 +303,19 @@ in kg/m², in increasing order. They describe two scenarios. They do
 not bound all possible histories. Read `cases` to see the initial
 conditions, total water, final temperature and ice centroid for each.
 
+Each case has nine `levels` on the same `pressurePa` grid as the dry
+lift. Read `riseM` above the reference radius and `temperatureK` after
+saturation adjustment. The initial adjustment can warm the parcel at
+zero rise. The two parcels can reach different heights at equal pressure.
+`iceMassFraction` is the local mass of ice divided by the mass of dry
+carrier and all water. Each level's `iceKgM2` is its contribution to
+the column integral. Multiply the fraction by half the pressure drop
+on each adjoining interval, sum the products and divide by gravity.
+Only one interval contributes at either endpoint. The nine contributions
+sum to the case's `iceKgM2` and weight its `centroidM`. A clear trial
+still supplies all nine samples with zero ice. An unavailable inventory
+has no cases.
+
 The [calculation](../modules/weather/stock.h) expands the dry gas
 between successive pressures. At each level it solves for equilibrium
 with the ice curve above. Per mole of dry carrier, let n = x/(1−x)
@@ -334,6 +347,10 @@ resulting full width divided by the bulk body radius. With one occupied
 height the spread is unresolved and the sheet stays thin. The provider
 also retains a thin sheet if a face would touch the body or exceed twice
 its radius.
+
+The samples describe the supplied ascent. They cannot establish a local
+cloud base or show how ice varies between pressure levels. The renderer
+receives one sheet with the integrated depth and optional uniform width.
 
 For example, add `--set 'p5.level-east-wind=150 m/s'` and
 `--set 'p5.level-ice-extinction=6 m2/kg'` to the 5775 command above

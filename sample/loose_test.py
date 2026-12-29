@@ -124,3 +124,26 @@ for change, status in [({'disk': 239999}, 'unsupported'), ({'seed': 278, 'host':
     row = query(**{**mineral, **change})
     missing(row, status)
     assert all(row[key]['status'] == status and 'survey' not in row[key] for key in inventory)
+
+# One shared edge per pair. The map is a closed transfer trial. No material
+# can leave the disk, even when it reaches an excluded square.
+exchange = 'bodies.loose-exchange'
+assert 'bodies.surface.loose-exchange' in extensions
+for other in (rock, heavier, packed, moon, free, empty):
+    fact = other[exchange]
+    assert fact['status'] == 'available' and fact['unit'] == 'kg'
+    grid = other['bodies.landscape-spacing']
+    assert fact['resolutionM'] == grid['value']
+    trial = fact['exchange']
+    assert trial['order'] == grid['grid']['order']
+    changes = trial['netKg']
+    assert len(changes) == grid['grid']['side']**2 and changes[0] is None
+    assert fact['value'] == changes[len(changes)//2]
+    assert 0 <= trial['movedKg'] <= trial['stockKg']
+    assert abs(math.fsum(x for x in changes if x is not None)) <= 1e-12*trial['movedKg']
+assert empty[exchange]['exchange']['stockKg'] == 0
+assert free[exchange]['exchange']['movedKg'] > moon[exchange]['exchange']['movedKg']
+assert packed[exchange] == rock[exchange]
+assert east[exchange]['status'] == unpacked[exchange]['status'] == 'unknown'
+assert query(**dict(mineral, disk=239999))[exchange]['status'] == 'unsupported'
+assert query(**dict(mineral, resistance=0))[exchange]['status'] == 'unsupported'

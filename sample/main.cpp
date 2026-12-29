@@ -94,10 +94,16 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     }
     if (provider.name == "bodies.column-ice-stock" && v.whole) {
         QJsonArray cases;
-        for (const auto& c : *std::static_pointer_cast<const weather::Stock>(v.whole))
+        for (const auto& c : *std::static_pointer_cast<const weather::Stock>(v.whole)) {
+            QJsonArray levels;
+            for (const auto& level : c.levels)
+                levels.append(QJsonObject{{"pressurePa",checked(level.pressurePa)},{"riseM",checked(level.riseM)},
+                    {"temperatureK",checked(level.temperatureK)},{"iceMassFraction",checked(level.iceMassFraction)},
+                    {"iceKgM2",checked(level.iceKgM2)}});
             cases.append(QJsonObject{{"startK",c.startK},{"startMoleFraction",c.startMoleFraction},
                 {"topK",c.topK},{"waterKgM2",c.waterKgM2},{"iceKgM2",c.iceKgM2},
-                {"vapourKgM2",c.waterKgM2-c.iceKgM2},{"centroidM",c.centroidM}});
+                {"vapourKgM2",c.waterKgM2-c.iceKgM2},{"centroidM",c.centroidM},{"levels",levels}});
+        }
         out["cases"] = cases;
     }
     if (provider.name == "bodies.column-ice-sheet" && v.whole) {
@@ -204,6 +210,7 @@ int main(int argc, char** argv) try {
             })) needs.push_back(requirement);
         }
         regolith::registerMobility(module,providers,stars::Planet | stars::Moon,needs);
+        landscape::registerExchange(module,providers);
         landscape::registerRegolith(module,providers);
         landscape::registerShelf(module,providers);
         landscape::registerDrainage(module,providers);

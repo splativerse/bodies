@@ -10,6 +10,8 @@ different responsibilities. Keep each usable with its declared dependencies.
 - Resolve populations before mesh budgets. Keep plant morphology in Life,
   geology independent of Life and resource serialization in Looks.
   Run `ctest --test-dir build -R 'region-|coastal-placement|looks-fragment|looks-stream-replay|substrate|lithos|landscape|liquid-shelf|soil|regolith|system-loose-survey|sampled-loose|slope-mobility'`.
+  For shared loose material transfer run `loose-exchange` and
+  `sampled-loose`. Check page cuts, dry limits and mass balance.
   For projected area run `ctest --test-dir build -R 'sampled-substrate|substrate-registration|shoreline|scene-anchors'`.
   Compare dry, mixed and submerged footprints. Keep projected cover,
   placement budgets and physically available loose depth distinct.

@@ -195,3 +195,39 @@ between pieces. Cohesion and friction remain independent inputs.
 cmake --build build --target system sample mobility_test
 ctest --test-dir build -R '^(system-loose-survey|sampled-loose|slope-mobility)$' --output-on-failure
 ```
+
+## Follow a shared edge
+
+After [declaring a material inventory](#start-from-mass-and-strength),
+read `bodies.loose-exchange` from the same landscape observation. The
+value in kg is the change in the centre square for one hypothetical
+pass. A positive value means a gain. `exchange.netKg` follows the
+terrain grid order with nulls at excluded locations. `stockKg` is
+initial mass and `movedKg` counts each crossing once. The latter may
+exceed the sum of all positive changes since one square can send and
+receive in the same pass.
+
+The optional `bodies.surface.loose-exchange` provider requires a
+landscape, a complete inventory and positive reference gravity.
+A direct depth estimate does not establish the mass. An explicitly
+empty layer can report zero without strength data. Only whole squares
+inside the survey disk with exposed centres participate. Sea and
+survey edges are closed. Coordinates approximate the local surface by
+a tangent plane. The calculation assumes the same material on exposed
+ground throughout this footprint.
+
+Each square owns its north and east faces. Compute the gradient across
+the face and the mean transverse gradient on its two sides. Use both
+to test friction and cohesion. For grade s, friction coefficient μ,
+cohesion c, stock per slope area σ and gravity g, the positive part of
+`(s − μ) / hypot(1, s) − c / (σ g)` gives a dimensionless excess.
+Project downhill onto the face normal. Multiply by one quarter of the
+uphill cell's starting mass using the local slope area. At most the
+full stock can cross four edges. A shared face credits and debits the
+same mass. One pass requires two cells beyond a work partition for
+the gradients. Read all heights before applying any change.
+
+The trial has no elapsed time, calibrated speed, material mixing or
+changes to geometry. It does not connect independent survey disks.
+Run `ctest --test-dir build -R 'loose-exchange|sampled-loose'` for
+page order, turns, closure, mineral and ice cases and missing inputs.
