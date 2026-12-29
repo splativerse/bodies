@@ -241,6 +241,20 @@ term. An omitted property stays unknown. The generator never assigns
 these properties from a material name or from the
 [regolith exchange scenario](../modules/regolith/README.md).
 
+For an [inventory survey](../modules/regolith/README.md#start-from-mass-and-strength),
+keep the disk and `loose-friction`. Replace `loose-depth` and
+`loose-resistance` with the following stated properties.
+
+| Name | Unit | Meaning |
+| --- | --- | --- |
+| `loose-mass-area` | kg/m2 | Nonnegative available mass per square metre along the slope |
+| `loose-bulk-density` | kg/m3 | Positive mass per bulk volume, including voids |
+| `loose-cohesion` | Pa | Nonnegative cohesive shear strength at the base of the layer |
+
+Supplying any of these three fields selects the inventory calculation
+for that body. Combining the two survey forms leaves sampled depth and
+resistance unsupported. Different bodies may use different forms.
+
 ## Molecular atmosphere
 
 The optional inputs `level-pressure` in Pa and `level-radius` in metres

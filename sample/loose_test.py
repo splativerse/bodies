@@ -10,13 +10,15 @@ keys = ['bodies.'+name for name in ('loose-depth', 'loose-friction', 'loose-resi
 
 
 def query(lat=0, lon=180, radius=240000, *, centre=(0,-180), disk=240000, seconds=0,
-          host='p5', seed=190, depth=1, friction=0, resistance=0, keep=False):
+          host='p5', seed=190, depth=1, friction=0, resistance=0, keep=False,
+          mass=None, density=None, cohesion=None):
     args = [system, str(seed)]
     if keep:
         args.append('--keep')
     for field, value, unit in [('latitude', centre[0], 'degree'), ('longitude', centre[1], 'degree'),
                                ('radius', disk, 'm'), ('depth', depth, 'm'), ('friction', friction, ''),
-                               ('resistance', resistance, 'm/s2')]:
+                               ('resistance', resistance, 'm/s2'), ('mass-area', mass, 'kg/m2'),
+                               ('bulk-density', density, 'kg/m3'), ('cohesion', cohesion, 'Pa')]:
         if value is not None:
             args.extend(['--set', f'{host}.loose-{field}={value} {unit}'.strip()])
     data = subprocess.check_output(args, timeout=10)
@@ -62,3 +64,63 @@ assert query(depth=None)[keys[3]]['status'] == 'available'
 assert query(depth=None)[keys[4]]['status'] == 'unknown'
 assert query(friction=None, depth=0)[keys[4]]['value'] == 0
 assert query(resistance=None)[keys[4]]['status'] == 'unknown'
+
+# Keep the slope and its support fixed. Vary mass, packing and shear strength separately.
+inventory = ['bodies.loose-'+key for key in ('mass-area', 'bulk-density', 'cohesion')]
+depth, friction, resistance, excess, active = keys
+schema = json.loads(subprocess.check_output([sample, '--with=landscape', '--schema'], timeout=10))
+extensions = {e['name']: e['requires'] for e in schema['extensions']}
+for name in ('bodies.surface.loose-inventory', 'bodies.surface.mobility'):
+    needs = {(r['kind'], r['name'], r['unit']) for r in extensions[name] if r['type'] == 'property'}
+    for kind in ('planet', 'moon'):
+        assert {(kind, 'loose-mass-area', 'kg/m2'), (kind, 'loose-bulk-density', 'kg/m3'),
+                (kind, 'loose-cohesion', 'Pa')} <= needs
+
+mineral = dict(lon=0, centre=(0,0), disk=250000, mass=240, density=1200, cohesion=3,
+               depth=None, resistance=None)
+rock = query(**mineral)
+assert rock['bodies.interface-material']['value'] == 'mineral'
+assert rock[depth]['value'] == .2 and rock[resistance]['value'] == .0125
+assert rock[active]['value'] == rock[excess]['value'] == 0
+assert 'mass per slope area' in rock[depth]['validity'] and 'cohesion' in rock[resistance]['validity']
+for key, unit in zip(inventory, ('kg/m2', 'kg/m3', 'Pa')):
+    assert rock[key]['unit'] == unit
+for key in inventory + keys[:3]:
+    assert rock[key]['survey'] == rock[depth]['survey'] and rock[key]['resolutionM'] == 500000
+assert rock[active]['resolutionM'] == 480000
+for other in (query(**mineral, seconds=-10), query(**mineral, keep=True)):
+    for key in inventory + keys:
+        assert other[key] == rock[key]
+
+heavier = query(**dict(mineral, mass=480))
+assert heavier[depth]['value'] == .4 and heavier[resistance]['value'] == .00625
+assert heavier[active]['value'] == 1
+assert math.isclose(heavier[excess]['value'], rock['bodies.slope-downhill']['value'] - .00625)
+assert query(**dict(mineral, mass=480, friction=.01))[active]['value'] == 0
+packed = query(**dict(mineral, density=1600))
+assert packed[depth]['value'] == .15 and packed[resistance] == rock[resistance]
+for key in ('site-grade', 'slope-downhill', 'fragment-area', 'regolith-depth'):
+    assert heavier['bodies.'+key] == packed['bodies.'+key] == rock['bodies.'+key]
+
+ice = dict(mineral, seed=1, host='p5.m1', radius=26582, disk=26582, mass=120, density=600, cohesion=1)
+moon = query(**ice)
+assert moon['bodies.interface-material']['value'] == 'ice'
+assert moon[depth]['value'] == .2 and moon[resistance]['value'] == 1/120 and moon[active]['value'] == 0
+free = query(**dict(ice, cohesion=0))
+assert free[active]['value'] == 1 and free[excess]['value'] == moon['bodies.slope-downhill']['value']
+empty = query(**dict(ice, mass=0, density=None, cohesion=None, friction=None))
+assert empty[depth]['value'] == empty[active]['value'] == 0
+assert empty[resistance]['status'] == 'inapplicable'
+assert query(**dict(ice, cohesion=None))[active]['status'] == 'unknown'
+unpacked = query(**dict(ice, density=None))
+assert unpacked[depth]['status'] == unpacked[active]['status'] == 'unknown'
+assert unpacked[resistance] == moon[resistance]
+for change, status in [({'mass': None}, 'unknown'), ({'depth': 1}, 'unsupported'),
+                       ({'resistance': 0}, 'unsupported')]:
+    row = query(**{**ice, **change})
+    for key in (depth, resistance, active):
+        assert row[key]['status'] == status and row[key]['value'] is None
+for change, status in [({'disk': 239999}, 'unsupported'), ({'seed': 278, 'host': 'p7'}, 'inapplicable')]:
+    row = query(**{**mineral, **change})
+    missing(row, status)
+    assert all(row[key]['status'] == status and 'survey' not in row[key] for key in inventory)

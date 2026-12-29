@@ -196,7 +196,7 @@ int main(int argc, char** argv) try {
         landscape::registerInterface(module,providers);
         regolith::registerLoads(module, providers, stars::Planet | stars::Moon);
         landscape::registerLoose(module,providers);
-        auto needs = module.extensions.at("bodies.surface.loose-material");
+        auto needs = module.extensions.at("bodies.surface.loose-inventory");
         for (const auto& requirement : module.extensions.at("bodies.surface.slope-load")) {
             if (std::none_of(needs.begin(),needs.end(),[&](const auto& r) {
                 return r.type == requirement.type && r.kind == requirement.kind &&

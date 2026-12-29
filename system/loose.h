@@ -25,6 +25,9 @@ inline void install(graph::Module& module) {
         input("loose-depth","m","Thickness of available loose material in the survey disk");
         input("loose-friction","","Dimensionless friction coefficient in the survey disk");
         input("loose-resistance","m/s2","Additional resisting acceleration in the survey disk");
+        input("loose-mass-area","kg/m2","Loose mass per unit area of the slope plane");
+        input("loose-bulk-density","kg/m3","Loose mass per bulk volume including voids",{0,HUGE_VAL,true});
+        input("loose-cohesion","Pa","Cohesive shear strength at the base of the loose layer");
     });
 }
 } // namespace stars::loose

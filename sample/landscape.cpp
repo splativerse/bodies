@@ -4,6 +4,7 @@
 #include "../modules/exposure/exposure.h"
 #include <drainage/drainage.h>
 #include <liquid/shelf.h>
+#include <regolith/inventory.h>
 #include <regolith/regolith.h>
 #include <soil.h>
 #include <substrate/shore.h>
@@ -168,7 +169,8 @@ void registerLoose(Module& m, Providers& p) {
     auto needs = m.extensions.at(source);
     for (auto kind : {"planet","moon"})
         for (auto [name,unit] : {std::pair{"loose-latitude","degree"}, {"loose-longitude","degree"},
-             {"loose-radius","m"}, {"loose-depth","m"}, {"loose-friction",""}, {"loose-resistance","m/s2"}})
+             {"loose-radius","m"}, {"loose-depth","m"}, {"loose-friction",""}, {"loose-resistance","m/s2"},
+             {"loose-mass-area","kg/m2"}, {"loose-bulk-density","kg/m3"}, {"loose-cohesion","Pa"}})
             needs.push_back({Requirement::Property,kind,name,unit});
     m.extend("bodies.surface.loose-material",needs,[](auto&){});
     const auto add = [&](const char* name, const char* unit, const char* method) {
@@ -176,9 +178,19 @@ void registerLoose(Module& m, Providers& p) {
             return looseAt(s,e,name);
         },true,true,"1",method});
     };
-    add("loose-depth","m","Declared thickness of loose material within the survey disk");
     add("loose-friction","1","Declared coefficient of friction within the survey disk");
-    add("loose-resistance","m/s2","Declared extra resisting acceleration within the survey disk");
+    add("loose-mass-area","kg/m2","Declared loose mass per unit area of the slope plane");
+    add("loose-bulk-density","kg/m3","Declared mass per bulk volume including voids");
+    add("loose-cohesion","Pa","Declared cohesive shear strength at the base of the loose layer");
+    regolith::registerInventory(m,p,hosts,needs,[](Sample& s,Entry& e,const char* name)
+            -> std::optional<Observation> {
+        if (!e.stated.count("loose-mass-area") && !e.stated.count("loose-bulk-density") &&
+            !e.stated.count("loose-cohesion"))
+            return looseAt(s,e,name);
+        if (e.stated.count("loose-depth") || e.stated.count("loose-resistance"))
+            return Observation::absent(Status::Unsupported,"Choose direct depth and resistance or a loose inventory");
+        return std::nullopt;
+    });
 }
 
 // Match the centre and four tips of the soil footprint, independent of grid density.
@@ -367,7 +379,8 @@ void registerExposure(Module& m, Providers& p) {
 void describe(QJsonObject& out, const Observation& obs, const Provider& rule) {
     if (!obs.value.whole) return;
     if (rule.name == "bodies.loose-depth" || rule.name == "bodies.loose-friction" ||
-        rule.name == "bodies.loose-resistance") {
+        rule.name == "bodies.loose-resistance" || rule.name == "bodies.loose-mass-area" ||
+        rule.name == "bodies.loose-bulk-density" || rule.name == "bodies.loose-cohesion") {
         const auto disk = std::static_pointer_cast<const Disk>(obs.value.whole);
         out["survey"] = QJsonObject{{"latitudeDeg",disk->latitude},{"longitudeDeg",disk->longitude},
                                      {"radiusM",disk->radiusM},{"distanceM",disk->distanceM}};

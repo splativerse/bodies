@@ -1,5 +1,7 @@
 #include "mobility.h"
+#include "inventory.h"
 #include <iostream>
+#include <limits>
 
 #define CHECK(cond) do { if (!(cond)) throw std::runtime_error(#cond); } while (false)
 
@@ -62,6 +64,50 @@ int main() try {
     CHECK(read("bodies.slope-excess").value.number == 2);
     depth = Observation::absent(Status::Unknown,"No stock");
     CHECK(read().status == Status::Unknown && read("bodies.slope-excess").value.number == 2);
+
+    // Substitute a set of inventory observations without a planet, terrain or survey adapter.
+    Module plot;
+    plot.root = "plot";
+    plot.kinds.push_back({1,"plot"});
+    providers = {};
+    Observation mass = 10., density = 100., cohesion = 5.;
+    mass.resolutionM = density.resolutionM = cohesion.resolutionM = 16;
+    input("bodies.slope-downhill","m/s2",along);
+    input("bodies.slope-normal","m/s2",normal);
+    input("bodies.loose-friction","1",friction);
+    input("bodies.loose-mass-area","kg/m2",mass);
+    input("bodies.loose-bulk-density","kg/m3",density);
+    auto invalid = providers;
+    input("bodies.loose-cohesion","m/s2",cohesion);
+    bool rejected = false;
+    try { regolith::registerInventory(plot,providers,1); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    CHECK(rejected && plot.extensions.empty() && !providers.find("bodies.loose-depth"));
+    providers = invalid;
+    input("bodies.loose-cohesion","Pa",cohesion);
+    regolith::registerInventory(plot,providers,1);
+    CHECK(plot.extensions.count("bodies.surface.loose-inventory"));
+    regolith::registerMobility(plot,providers,1);
+    Graph terrain(plot,7);
+    const auto observe = [&](const char* name) {
+        Sample s(terrain,providers,point);
+        return Observation(s.inspect("plot",name));
+    };
+    CHECK(observe("bodies.loose-depth").value.number == .1);
+    CHECK(observe("bodies.slope-excess").value.number == 1.5);
+    CHECK(observe("bodies.loose-active").value.number == 1);
+    cohesion.resolutionM = 10;
+    CHECK(observe("bodies.loose-resistance").status == Status::Unsupported);
+    density.value = 0.;
+    CHECK(observe("bodies.loose-depth").status == Status::Unsupported);
+    density.value = std::numeric_limits<double>::min();
+    CHECK(observe("bodies.loose-depth").status == Status::Unsupported);
+    mass.resolutionM = 7;
+    mass.value = 0.;
+    CHECK(observe("bodies.loose-active").status == Status::Unsupported);
+    mass.resolutionM = 16;
+    CHECK(observe("bodies.loose-active").value.number == 0);
+    CHECK(observe("bodies.loose-resistance").status == Status::Inapplicable);
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

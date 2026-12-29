@@ -143,3 +143,55 @@ This static test assumes a uniform material and a planar slope. It omits
 fluid forces. The separate coastal exchange experiment's initial
 `regolith-depth` supplies no evidence for these inputs. Predicting
 transport or changing placement would require a time evolution model.
+
+## Start from mass and strength
+
+Try a hypothetical layer on the icy moon 1/p5.m1. The point at latitude
+and longitude zero lies on the positive Z axis. Run from the Bodies
+checkout with the `system` and `sample` targets built.
+
+```sh
+./build/bin/system 1 --set 'p5.m1.loose-latitude=0 degree' \
+  --set 'p5.m1.loose-longitude=0 degree' --set 'p5.m1.loose-radius=26582 m' \
+  --set 'p5.m1.loose-mass-area=120 kg/m2' --set 'p5.m1.loose-bulk-density=600 kg/m3' \
+  --set 'p5.m1.loose-cohesion=1 Pa' --set 'p5.m1.loose-friction=0' |
+  ./build/bin/sample --with=landscape p5.m1 0 0 1 0 26582 --resolution=2 p5.m1
+```
+
+Read the fields under `bodies.` in the first target. The
+`bodies.surface.loose-inventory` extension uses a uniform layer on a
+plane. Its inputs must cover the full query with the same survey width.
+
+- Divide mass per slope area by bulk density to obtain `loose-depth`
+  normal to the slope. Here 120 kg/m² divided by 600 kg/m³ gives 0.2 m.
+- Divide basal cohesion by mass per slope area to obtain
+  `loose-resistance`. Here 1 Pa gives about 0.00833 m/s², more than
+  the 0.000796 m/s² downhill component. Change the cohesion to 0 Pa
+  and `loose-active` changes from 0 to 1 at the same depth.
+
+For a mineral example use system 190, host `p5`, and 240000 m for both
+radii at the same coordinates. With 240 kg/m², 1200 kg/m³, 3 Pa and
+zero friction, the depth is again 0.2 m. Doubling the available mass
+doubles the depth and halves the cohesive resistance per unit mass.
+The downhill component stays fixed. Both examples use broad relief
+and explicit scenario inputs. The disk only describes where the inputs
+apply. It supplies no estimate of the total slope area.
+
+Missing density leaves depth unknown. Missing cohesion leaves resistance
+unknown. A stated zero mass gives zero depth and rules out onset even
+without friction or density. Resisting acceleration is then inapplicable.
+For a [direct survey](../../system/README.md#a-local-survey-of-loose-material),
+omit all three inventory fields and state depth and resistance directly.
+Inspect `validity` and `survey` for the calculation and its spatial support.
+
+Neither projected cover nor a displayed fragment count measures the mass
+available to move. A [Lithos specimen](../lithos/README.md#native-recipes-and-geometry)
+has a nominal mass at a specified mesh resolution. Deriving mass per
+area from specimens would require a complete inventory of loose pieces
+and the corresponding slope area. Bulk density also requires the space
+between pieces. Cohesion and friction remain independent inputs.
+
+```sh
+cmake --build build --target system sample mobility_test
+ctest --test-dir build -R '^(system-loose-survey|sampled-loose|slope-mobility)$' --output-on-failure
+```
