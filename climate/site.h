@@ -17,6 +17,11 @@ struct Season {
 // The caller supplies land coverage independently of this zonal model.
 Season landSeason(graph::Graph&, graph::Entry& host, double latitudeDeg, double groundM);
 
+// One orbital solve supplies all native latitude samples, south to north.
+using ParcelGrid = std::array<ParcelSeason, Climate::places>;
+std::optional<ParcelGrid> parcelGrid(graph::Graph&, graph::Entry& host, std::string& reason,
+                                     std::optional<double> springRad = {});
+
 // At higher eccentricity 24 equal time steps can miss the periapsis peak.
 inline constexpr double maxSeasonalEccentricity = .6;
 

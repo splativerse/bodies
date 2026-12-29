@@ -83,6 +83,29 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["startK"] = checked(trial->parcel.startK);
         out["waterKgM2"] = checked(trial->parcel.waterKgM2);
     }
+    if (provider.name == "bodies.column-regional-ice" && v.whole) {
+        const auto field = std::static_pointer_cast<const frames::RegionalIce>(v.whole);
+        out["step"] = field->epoch.step;
+        out["yearFraction"] = checked(field->epoch.yearFraction);
+        out["yearSeconds"] = checked(field->epoch.yearSeconds);
+        out["solarDeclinationDeg"] = checked(field->epoch.solarDeclinationDeg);
+        out["pressurePa"] = checked(field->pressurePa);
+        QJsonArray zones;
+        for (const auto& zone : field->zones) {
+            QJsonObject row{{"latitudeDeg",zone.latitudeDeg}};
+            if (const auto& parcel = zone.parcel) {
+                row["status"] = graph::nameOf(graph::Status::Available);
+                row["startK"] = checked(parcel->startK);
+                row["iceKgM2"] = checked(parcel->iceKgM2);
+                row["waterKgM2"] = checked(parcel->waterKgM2);
+            } else {
+                row["status"] = graph::nameOf(graph::Status::Unsupported);
+                row["none"] = text(zone.reason);
+            }
+            zones.append(row);
+        }
+        out["zones"] = zones;
+    }
     if (provider.name == "bodies.column-seasonal-ice" && v.whole) {
         const auto data = std::static_pointer_cast<const frames::SeasonalIce>(v.whole);
         out["latitudeDeg"] = data->season.latitudeDeg;
@@ -204,11 +227,12 @@ QJsonArray sources(graph::Sample& sample, const graph::Providers& providers) {
 }
 
 int main(int argc, char** argv) try {
-    bool biosphere = false, terrain = false;
+    bool biosphere = false, terrain = false, regional = false;
     while (argc > 1) {
         const std::string_view arg(argv[1]);
         if (arg == "--with=biosphere" && !biosphere) biosphere = true;
         else if (arg == "--with=landscape" && !terrain) terrain = true;
+        else if (arg == "--with=regional-ice" && !regional) regional = true;
         else if (arg.substr(0,7) == "--with=") throw std::invalid_argument("Unknown or duplicate sample profile");
         else break;
         for (int i = 1; i < argc; ++i) argv[i] = argv[i+1];
@@ -229,6 +253,7 @@ int main(int argc, char** argv) try {
     frames::registerStock(module,providers);
     frames::registerSeasonalIce(module,providers);
     frames::registerEpochIce(module,providers);
+    if (regional) frames::registerRegionalIce(module,providers);
     frames::registerSupply(module,providers);
     frames::registerIceOptics(module,providers);
     frames::registerSheet(module,providers);
@@ -266,7 +291,7 @@ int main(int argc, char** argv) try {
     if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0)
         return graph::sceneCommand(module, argc, argv, &providers, frames::validate);
     if (argc < 8) {
-        std::cerr << "Usage: sample --schema\n       sample FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl\n";
+        std::cerr << "Usage: sample [--with=regional-ice] --schema\n       sample [--with=regional-ice] FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl\n";
         return 2;
     }
     graph::Point point{argv[1], {number(argv[2]),number(argv[3]),number(argv[4])}, number(argv[5]), number(argv[6])};

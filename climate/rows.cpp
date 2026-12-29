@@ -126,6 +126,14 @@ std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& 
         reason = "Need a latitude on the 10 degree climate grid";
         return std::nullopt;
     }
+    const auto grid = parcelGrid(graph,host,reason,springRad);
+    if (!grid) return std::nullopt;
+    return (*grid)[(int(latitudeDeg)+90)/10];
+}
+
+std::optional<climate::ParcelGrid> climate::parcelGrid(Graph& graph, Entry& host, std::string& reason,
+                                                       std::optional<double> springRad) {
+    reason.clear();
     double radiusM;
     const auto* c = landSolution(graph, host, radiusM, reason);
     if (!c) return std::nullopt;
@@ -150,11 +158,13 @@ std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& 
         return std::nullopt;
     }
     const auto& gravity = graph.get(host, "gravity");
-    const int i = (int(latitudeDeg)+90)/10;
     auto forcing = land.forcing;
-    ParcelSeason season{int(latitudeDeg), radiusM, gravity.number, radiusM * stars::physics::pi / (Climate::places - 1),
-                        forcing.pressure, forcing.carbon, forcing.molar*1000, forcing.heat, land.parcels[i]};
-    if (!springRad) return season;
+    constexpr int bands = Climate::places-1;
+    ParcelGrid grid;
+    for (int i = 0; i <= bands; ++i)
+        grid[i] = {10*i-90, radiusM, gravity.number, radiusM * stars::physics::pi / bands,
+                   forcing.pressure, forcing.carbon, forcing.molar*1000, forcing.heat, land.parcels[i]};
+    if (!springRad) return grid;
 
     // Preserve the catalogue's carbon balance and vary the seasonal forcing
     // only. Graph light is the annual mean. Model::light needs flux at a.
@@ -164,20 +174,22 @@ std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& 
     }
     forcing.nearest = -*springRad * 360/tau;
     forcing.light *= std::sqrt(1 - forcing.round*forcing.round);
-    constexpr int bands = Climate::places-1;
     Model model(forcing,{},bands,ParcelYear{}.size());
     const auto result = model.run();
     if (!result.settled || !std::isfinite(result.mean) || result.mean > 330) {
         reason = "No converged seasonal solution within the sea model at this orbital orientation";
         return std::nullopt;
     }
-    const Band& a = result.bands[std::max(0,i-1)];
-    const Band& b = result.bands[std::min(bands-1,i)];
-    for (size_t step=0; step<season.starts.size(); ++step) {
-        const double temperature = (a.land[step]+b.land[step])/2;
-        season.starts[step] = {temperature,model.initialVaporPa(temperature),(a.frost[step]+b.frost[step])/2 > 1};
+    for (int i = 0; i <= bands; ++i) {
+        auto& season = grid[i];
+        const Band& a = result.bands[std::max(0,i-1)];
+        const Band& b = result.bands[std::min(bands-1,i)];
+        for (size_t step=0; step<season.starts.size(); ++step) {
+            const double temperature = (a.land[step]+b.land[step])/2;
+            season.starts[step] = {temperature,model.initialVaporPa(temperature),(a.frost[step]+b.frost[step])/2 > 1};
+        }
     }
-    return season;
+    return grid;
 }
 
 climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDeg, double groundM) {

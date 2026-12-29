@@ -132,6 +132,28 @@ reports retained ice in kg/m². The zero-based `step` changes from
 `solarDeclinationDeg` follows the sky at the sample time. The trial
 uses the nearest 10° band. It supplies no particle count or opacity.
 
+### All climate latitudes at one time
+
+```sh
+build/bin/system 704 --with climate |
+  build/bin/sample --with=regional-ice p2 0 0 0 36000 0 p2 |
+  jq '.targets[0]["bodies.column-regional-ice"]'
+```
+
+The optional `bodies.atmosphere.regional-ice` extension runs one
+spring-aligned climate year for the planet. The observer supplies no
+latitude. Each of the 19 rows in `zones` uses the same step as a
+directed epoch query. At 36,000 s, 12 lifts succeed and seven exceed
+the model's water limit. Each success reports starting temperature in K
+and total water and retained ice in kg/m². A failed lift carries its reason
+and no mass. A missing climate solution leaves the entire field unavailable.
+
+The unitless `value` counts supported rows including known zero. A count
+of zero means no lift could be evaluated. Rows are evenly spaced in
+latitude and represent unequal areas. The field supplies no optical depth.
+Ordinary queries omit this extension. A directed query with the option
+also computes the independent point observation.
+
 ### Atmospheric pressure reference
 
 Supply a spherical pressure level in the host frame. This example uses

@@ -79,6 +79,18 @@ void survey(int seed, const char* id, int latitude, int supported, int sourceFro
         dry.starts[peak].waterPa = 0;
         const auto empty = weather::seasonalIce(dry, peak, reason);
         check(empty && !empty->waterKgM2 && !empty->iceKgM2, "Known zero water yields zero ice");
+        auto grid = climate::parcelGrid(world,host,reason);
+        check(bool(grid), "Grid for the same seasonal solution");
+        const int index = (latitude+90)/10;
+        (*grid)[index] = dry;
+        const int adjacent = index ? index-1 : 1;
+        (*grid)[adjacent].starts[peak].carbonFrost = true;
+        const auto zones = weather::regionalIce(*grid,peak);
+        check(zones[index].latitudeDeg == latitude && zones[index].parcel &&
+              !zones[index].parcel->iceKgM2 && !zones[index].parcel->waterKgM2 &&
+              zones[index].reason.empty(), "A supported dry zone remains available");
+        check(!zones[adjacent].parcel && zones[adjacent].reason.find("Carbon dioxide frost") != std::string::npos,
+              "No ice estimate across an unsupported boundary");
         dry.starts[peak].waterPa = NAN;
         check(!weather::seasonalIce(dry, peak, reason), "Unknown water is not a dry parcel");
     }

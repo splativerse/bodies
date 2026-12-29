@@ -48,4 +48,26 @@ inline std::optional<Parcel> seasonalIce(const climate::ParcelSeason& season, in
     }
     return parcel;
 }
+
+struct IceZone {
+    int latitudeDeg;
+    std::optional<Parcel> parcel;
+    std::string reason;
+};
+using IceZones = std::array<IceZone,climate::Climate::places>;
+
+inline IceZone liftZone(const climate::ParcelSeason& year, int step) {
+    IceZone zone{year.latitudeDeg,{},{}};
+    zone.parcel = seasonalIce(year,step,zone.reason);
+    if (!zone.parcel)
+        zone.reason = "Step " + std::to_string(step+1) + "/" + std::to_string(year.starts.size()) +
+                      " unavailable. " + zone.reason;
+    return zone;
+}
+
+inline IceZones regionalIce(const std::array<climate::ParcelSeason,climate::Climate::places>& years, int step) {
+    IceZones zones;
+    for (size_t i = 0; i < years.size(); ++i) zones[i] = liftZone(years[i],step);
+    return zones;
+}
 } // namespace weather

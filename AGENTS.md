@@ -45,6 +45,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   paused-epoch tests. Compare the independent sky and seasonal clocks
   with the application's `tests/epoch_ice.py`. Preserve rejected steps
   and verify unknown orbital inputs before solving.
+  For regional ice run `regional-ice`, `climate-parcel` and the application's
+  `tests/regional_ice.py`. Check both poles, the known dry control, and
+  unsupported neighbours. Keep the field independent of probe direction.
   For dry parcel changes use `envelope`, `scene-anchors` and `looks-sheet`.
   Resolve the carrier through the same observation for lift and inventory.
   Compare an equal stated mass and preserve the missing mixture control.

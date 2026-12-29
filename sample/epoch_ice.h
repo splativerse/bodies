@@ -13,7 +13,18 @@ struct EpochIce {
     climate::ParcelSeason season;
 };
 
-inline graph::Observation iceAtLatitude(graph::Sample& s, graph::Entry& e, int latitude) {
+struct IceEpoch {
+    int step;
+    double yearFraction, yearSeconds, solarDeclinationDeg;
+};
+struct RegionalIce {
+    IceEpoch epoch;
+    double pressurePa;
+    weather::IceZones zones;
+};
+
+template<class Evaluate>
+inline graph::Observation withIceEpoch(graph::Sample& s, graph::Entry& e, Evaluate evaluate) {
     using graph::Observation, graph::Status;
     const auto& ground = s.graph.get(e,"ground").text;
     const auto& air = s.graph.get(e,"air").text;
@@ -41,21 +52,48 @@ inline graph::Observation iceAtLatitude(graph::Sample& s, graph::Entry& e, int l
     constexpr int count = climate::ParcelYear{}.size();
     if (phase >= 1) phase = 0;
     const int step = int(count*phase);
-    std::string reason;
-    const auto year = climate::parcelSeason(s.graph,e,latitude,reason,spring);
-    if (!year) return Observation::absent(Status::Unknown,reason);
-    const auto parcel = weather::seasonalIce(*year,step,reason);
-    if (!parcel) return Observation::absent(Status::Unsupported,
-        "Step " + std::to_string(step+1) + "/" + std::to_string(count) + " unavailable. " + reason);
-    Observation out = parcel->iceKgM2;
-    out.value.whole = std::make_shared<EpochIce>(EpochIce{
-        latitude, step, phase, period.number*86400, declination*180/places::pi,
-        year->pressurePa, *parcel, *year});
-    out.resolutionM = year->resolutionM;
-    out.validity = "Primary orbit only. Equal time steps from northern spring or periapsis for zero tilt. "
-                   "End-of-step sea-level land conditions with fixed climate composition, model humidity "
-                   "and full retention. No particle count, opacity or local weather inferred.";
+    auto out = evaluate(IceEpoch{step, phase, period.number*86400, declination*180/places::pi}, spring);
+    if (out.value.is())
+        out.validity = "Primary orbit only. Equal time steps from northern spring or periapsis for zero tilt. "
+                       "End-of-step sea-level land conditions with fixed climate composition, model humidity "
+                       "and full retention. No particle count, opacity or local weather inferred.";
     return out;
+}
+
+inline graph::Observation iceAtLatitude(graph::Sample& s, graph::Entry& e, int latitude) {
+    using graph::Observation, graph::Status;
+    return withIceEpoch(s,e,[&](IceEpoch epoch, double spring) {
+        std::string reason;
+        const auto year = climate::parcelSeason(s.graph,e,latitude,reason,spring);
+        if (!year) return Observation::absent(Status::Unknown,reason);
+        const auto zone = weather::liftZone(*year,epoch.step);
+        if (!zone.parcel) return Observation::absent(Status::Unsupported,zone.reason);
+        Observation out = zone.parcel->iceKgM2;
+        out.value.whole = std::make_shared<EpochIce>(EpochIce{
+            latitude, epoch.step, epoch.yearFraction, epoch.yearSeconds, epoch.solarDeclinationDeg,
+            year->pressurePa, *zone.parcel, *year});
+        out.resolutionM = year->resolutionM;
+        return out;
+    });
+}
+
+inline graph::Observation regionalIce(graph::Sample& s, graph::Entry& e) {
+    using graph::Observation, graph::Status;
+    return withIceEpoch(s,e,[&](IceEpoch epoch, double spring) {
+        std::string reason;
+        const auto grid = climate::parcelGrid(s.graph,e,reason,spring);
+        if (!grid) return Observation::absent(Status::Unknown,reason);
+        auto field = std::make_shared<RegionalIce>();
+        field->epoch = epoch;
+        field->pressurePa = grid->front().pressurePa;
+        field->zones = weather::regionalIce(*grid,epoch.step);
+        // Count supported lifts, including known zero. A refused row has no mass.
+        Observation out = double(std::count_if(field->zones.begin(),field->zones.end(),
+                                               [](const auto& zone) { return zone.parcel.has_value(); }));
+        out.resolutionM = grid->front().resolutionM;
+        out.value.whole = field;
+        return out;
+    });
 }
 
 inline graph::Observation epochIce(graph::Sample& s, graph::Entry& e) {
@@ -83,13 +121,25 @@ inline graph::Observation bandIce(graph::Sample& s, graph::Entry& e) {
     return iceAtLatitude(s,e,int(latitude.number));
 }
 
-inline void registerEpochIce(graph::Module& module, graph::Providers& providers) {
+inline std::vector<graph::Requirement> epochRequirements() {
     using R = graph::Requirement;
     auto needs = parcelRequirements("planet");
     for (auto [key,unit] : {std::pair{"orbit","au"},{"inclination","degree"},{"tilt","degree"},
                             {"eccentricity",""},{"period","day"},{"light","earth"}})
         needs.push_back({R::Property,"planet",key,unit});
     needs.push_back({R::Edge,"star","planet"});
+    return needs;
+}
+
+inline void registerRegionalIce(graph::Module& module, graph::Providers& providers) {
+    module.extend("bodies.atmosphere.regional-ice",epochRequirements(),[](auto&){});
+    providers.add({"bodies.column-regional-ice","",stars::Planet,regionalIce,false,false,"1",
+                   "Count of supported seasonal ice estimates across all native climate latitudes"});
+}
+
+inline void registerEpochIce(graph::Module& module, graph::Providers& providers) {
+    using R = graph::Requirement;
+    auto needs = epochRequirements();
     module.extend("bodies.atmosphere.epoch-ice",needs,[](auto&){});
     providers.add({"bodies.column-epoch-ice","kg/m2",stars::Planet,epochIce,false,false,"1",
                    "Retained ice on a half-pressure lift during the current orbital season"});
