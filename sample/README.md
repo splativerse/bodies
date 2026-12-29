@@ -207,6 +207,48 @@ carrier molar mass stay fixed. Water remains mixed even past saturation.
 The model ignores latent heat, depletion and vapour loading, which can
 matter especially in light gases. No clouds or optical depth are implied.
 
+### Suspended ice and optical depth
+
+The [stock provider](stock.h) uses the dry ascent as a pressure grid.
+It follows two parcels, one starting warm and drier, the other cold
+and wetter. Both start with all water in the gas. The two values of
+`bodies.column-ice-stock` are the resulting masses of suspended ice
+in kg/m², in increasing order. They describe two scenarios. They do
+not bound all possible histories. Read `cases` to see the initial
+conditions, total water, final temperature and ice centroid for each.
+
+The [calculation](../modules/weather/stock.h) expands the dry gas
+between successive pressures. At each level it solves for equilibrium
+with the ice curve above. Per mole of dry carrier, let n = x/(1−x)
+be the total water in moles and c the amount in ice. The water pressure
+is p(n−c)/(1+n−c). Deposition warms the parcel by
+L Mᵥ (c−cₚᵣₑᵥ) k/R, using the water molar mass and a constant
+[heat of sublimation](https://polarmet.osu.edu/jbox/pubs/Box_and_Steffen_2001_Sublimation_JGR.pdf#page=4)
+of 2.834 MJ/kg. Bisection keeps c between zero and n. Integrate the ice
+mass fraction against dp/g by trapezoids. Weight height by that same
+mass. The carrier alone supplies heat capacity and sets the pressure
+scale. All particles are retained. There is no nucleation delay,
+entrainment, precipitation or exchange with the surface.
+
+The [sheet provider](sheet.h) requires positive ice in both cases
+to draw a layer. Two zeroes give zero depth. One zero leaves the field
+unknown. For positive stock, supply `level-ice-extinction` in m²/kg.
+Zero is transparent. For a visible layer also supply `level-east-wind`
+in m/s, measured at the equator relative to the host. Zero is stationary.
+The lower ice mass times extinction sets the area mean vertical optical
+depth at that parcel's ice centroid.
+
+The [spherical field](../modules/weather/sheet.h) distributes this mean
+over a 512 × 256 mask. The seed and host select the pattern. Rotation
+and wind set a characteristic band spacing when both are available.
+Normalisation weights each row by its area after quantisation.
+`bodies.column-ice-sheet` gives the peak vertical depth. Its `probe`
+samples the mask at zero latitude and longitude before GPU compression.
+The pattern drifts rigidly by wind times elapsed seconds divided by
+layer radius. Rewinding changes the phase and preserves the map hash.
+The spatial pattern illustrates the supplied column. Local weather and
+vertical thickness remain unresolved.
+
 ## Surface at a point
 
 Within a rigid hierarchy the sampler composes the local transforms up to

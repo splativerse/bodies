@@ -4,6 +4,8 @@
 #include "../modules/surface/landscape.h"
 #include "thermal.h"
 #include "lift.h"
+#include "stock.h"
+#include "sheet.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
 #include "../system/biosphere.h"
@@ -60,6 +62,25 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
                                       {"temperatureK",bounds(level.temperatureK)}, {"iceRatio",bounds(level.iceRatio)}});
         }
         out["levels"] = levels;
+    }
+    if (provider.name == "bodies.column-ice-stock" && v.whole) {
+        QJsonArray cases;
+        for (const auto& c : *std::static_pointer_cast<const weather::Stock>(v.whole))
+            cases.append(QJsonObject{{"startK",c.startK},{"startMoleFraction",c.startMoleFraction},
+                {"topK",c.topK},{"waterKgM2",c.waterKgM2},{"iceKgM2",c.iceKgM2},
+                {"vapourKgM2",c.waterKgM2-c.iceKgM2},{"centroidM",c.centroidM}});
+        out["cases"] = cases;
+    }
+    if (provider.name == "bodies.column-ice-sheet" && v.whole) {
+        const auto field = std::static_pointer_cast<const weather::Sheet>(v.whole);
+        out["width"] = field->width;
+        out["height"] = field->height;
+        out["radiusRatio"] = field->radiusRatio;
+        out["driftRadPerSec"] = field->driftRadPerSec;
+        out["phaseRad"] = field->phaseRad;
+        out["rgbaSha256"] = weather::rgbaSha256(*field);
+        out["probe"] = QJsonObject{{"latitudeDeg",0},{"longitudeDeg",0},
+                                   {"opticalDepth",weather::originDepth(*field)}};
     }
     if (!v.note.empty()) out["note"] = text(v.note);
     if (v.is()) out["origin"] = graph::nameOf(v.origin);
@@ -120,6 +141,8 @@ int main(int argc, char** argv) try {
     graph::Providers providers;
     frames::registerProviders(providers);
     frames::registerLift(module,providers);
+    frames::registerStock(module,providers);
+    frames::registerSheet(module,providers);
     frames::registerThermal(module,providers);
     substrate::registerProviders(module,providers,frames::radialSite);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");

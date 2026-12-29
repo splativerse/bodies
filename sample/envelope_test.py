@@ -78,25 +78,31 @@ module, = [m for m in json.loads(run(system, "--schema"))["extensions"]
 assert any(r["name"] == "gravity" and r["unit"] == "m/s2" for r in module["requires"])
 
 
-def column(seed, name, *settings, radius=0, replay=False):
+def column(seed, name, *settings, radius=0, replay=False, seconds=0):
     args = [arg for prop in settings for arg in ("--set", name + "." + prop)]
     if replay:
         kept = run(system, str(seed), "--keep", *args)
         raw = run(system, "-", "--with", "climate", source=kept)
     else:
         raw = run(system, str(seed), "--with", "climate", *args)
-    data = run(sample, name, "0", "0", "0", "0", str(radius), name, source=raw)
+    data = run(sample, name, "0", "0", "0", str(seconds), str(radius), name, source=raw)
     target = json.loads(data)["targets"][0]
     units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2",
              "temperature": "K", "water-fraction": "", "water-pressure": "Pa",
-             "ice-equilibrium": "Pa", "ice-ratio": "", "ice-lift": ""}
+             "ice-equilibrium": "Pa", "ice-ratio": "", "ice-lift": "", "ice-stock": "kg/m2", "ice-sheet": ""}
     result = {key: target["bodies.column-" + key] for key in units}
     for key, obs in result.items():
         assert obs["unit"] == units[key] and obs["uncertainty"] is None
         assert (obs["value"] is not None) == (obs["status"] == "available")
-    lift = result["ice-lift"]
-    if lift["status"] != "available":
-        assert lift["none"] and "levels" not in lift
+        if obs["status"] != "available":
+            assert obs["none"]
+    for key, payload in (("ice-lift", "levels"), ("ice-stock", "cases")):
+        assert (payload in result[key]) == (result[key]["status"] == "available")
+    sheet = result["ice-sheet"]
+    if sheet["value"] is not None:
+        assert 0 <= sheet["value"] <= 100
+    for key in ("width", "height", "radiusRatio", "phaseRad", "driftRadPerSec", "probe", "rgbaSha256"):
+        assert (key in sheet) == bool(sheet["value"])
     return body(raw, name), result
 
 
@@ -176,6 +182,7 @@ for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
                 "level-temperature-min=0 K", "level-temperature-max=245 Pa",
                 "level-molar-mass=0 g/mol", "level-molar-mass=2.3 Pa",
                 "level-dry-exponent=0", "level-dry-exponent=1",
+                "level-east-wind=10 m", "level-ice-extinction=1 kg/m2", "level-ice-extinction=-1 m2/kg",
                 "level-water-fraction-min=-0.1", "level-water-fraction-max=1.01"):
     rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
     assert rejected.returncode, invalid
@@ -209,12 +216,17 @@ assert math.isclose(high, 200/27.26684, rel_tol=1.e-6)
 
 # The dry parcel is an explicit experiment. Neither host supplies its gas
 # properties from equilibrium temperature, cloud cover or bulk hydrogen.
-module, = [m for m in json.loads(run(sample, "--schema"))["extensions"]
-           if m["name"] == "bodies.atmosphere.ice-lift"]
-required = {(r["kind"], r["name"], r["unit"]) for r in module["requires"] if r["type"] == "property"}
-for kind in ("planet", "moon"):
-    assert (kind, "level-molar-mass", "g/mol") in required
-    assert (kind, "level-dry-exponent", "") in required
+schema = json.loads(run(sample, "--schema"))
+carrier = {"level-molar-mass": "g/mol", "level-dry-exponent": ""}
+optics = {"level-east-wind": "m/s", "level-ice-extinction": "m2/kg", "radius": "earth", "day": "hour"}
+for key, unit, needs in (("lift", "", carrier), ("stock", "kg/m2", carrier), ("sheet", "", optics)):
+    module, = [m for m in schema["extensions"] if m["name"] == "bodies.atmosphere.ice-" + key]
+    provider, = [p for p in schema["providers"] if p["name"] == "bodies.column-ice-" + key]
+    assert provider["unit"] == unit and set(provider["kinds"]) == {"planet", "moon"}
+    assert not provider["footprints"] and not provider["acceptsResolution"]
+    required = {(r["kind"], r["name"], r["unit"]) for r in module["requires"] if r["type"] == "property"}
+    for kind in ("planet", "moon"):
+        assert all((kind, name, u) in required for name, u in needs.items())
 
 
 def ice_pa(t):
@@ -261,7 +273,7 @@ exponent = "level-dry-exponent=0.285"
 parcel = (*temperature, *trace(0.0001, 0.0002), molar, exponent)
 for i in range(len(parcel)):
     incomplete = giant(*parcel[:i], *parcel[i+1:])
-    assert incomplete["ice-lift"]["status"] == "unknown"
+    assert all(incomplete[key]["status"] == "unknown" for key in ("ice-lift", "ice-stock", "ice-sheet"))
 absent(5775, "p5", "unknown", *parcel)
 _, interior = column(5775, "p5", pressure, "level-radius=65000000 m", *parcel)
 assert interior["ice-lift"]["status"] == "unsupported"
@@ -280,10 +292,98 @@ for settings in [(*temperature, *trace(0, 0.0101), molar, exponent),
                  (*parcel[:-2], "level-molar-mass=0.01 g/mol", exponent)]:
     unsupported = giant(*settings)
     assert unsupported["ice-ratio"]["status"] == "available"
-    assert unsupported["ice-lift"]["status"] == "unsupported"
+    assert all(unsupported[key]["status"] == "unsupported" for key in ("ice-lift", "ice-stock", "ice-sheet"))
 
 rock = (*temperature, *trace(0.001, 0.002), exponent)
 assert column(276, "p1", *rock)[1]["ice-lift"]["status"] == "unknown"
 host, retained = column(276, "p1", *rock, "level-molar-mass=28 g/mol")
 assert math.isclose(retained["pressure"]["value"], host["pressure"]["value"] * 1e5)
 check_lift(retained, 28, 0.285, "above")
+
+
+def check_stock(fields, molar, k):
+    # Half the hydrostatic load lies between the reference and half pressure.
+    # Convert the initial mole fraction to a mass fraction of the whole mixture.
+    stock = fields["ice-stock"]
+    cases = stock["cases"]
+    assert stock["origin"] == "follows" and len(cases) == 2
+    assert stock["value"] == [c["iceKgM2"] for c in cases] == sorted(stock["value"])
+    starts = zip(reversed(fields["temperature"]["value"]), fields["water-fraction"]["value"])
+    assert sorted((c["startK"], c["startMoleFraction"]) for c in cases) == sorted(starts)
+    top_pa = fields["pressure"]["value"] / 2
+    load = top_pa / fields["gravity"]["value"]
+    for c in cases:
+        x = c["startMoleFraction"]
+        fraction = 18.01528*x / (18.01528*x + molar*(1-x))
+        ice, vapour = c["iceKgM2"], c["vapourKgM2"]
+        assert ice >= 0 and vapour >= 0
+        assert math.isclose(c["waterKgM2"], load * fraction, rel_tol=1e-12)
+        assert math.isclose(ice + vapour, c["waterKgM2"], rel_tol=1e-12)
+        warming = c["topK"] - c["startK"] * 0.5**k
+        if ice == 0:
+            assert c["centroidM"] == 0 and abs(warming) < 1e-10
+            continue
+        assert 0 < c["centroidM"] < fields["ice-lift"]["levels"][-1]["riseM"][1]
+        # For these cooling trials, deposition proceeds in one direction.
+        # Bound the warming by releasing all latent heat at the bottom
+        # (maximum expansion cooling) or at the top (no further cooling).
+        saturation = ice_pa(c["topK"]) / top_pa
+        deposited = x/(1-x) - saturation/(1-saturation)  # mol per mol dry gas
+        heat = deposited * 0.01801528 * 2.834e6 * k / 8.31446261815324
+        assert warming > 0 and heat * 0.5**k - 1e-10 <= warming <= heat + 1e-10, (warming, heat)
+    return cases
+
+
+full = check_stock(lifted, 2.3, 0.285)
+check_stock(retained, 28, 0.285)
+giant_host, reduced = column(5775, "p5", "level-pressure=50000 Pa", "level-radius=65650000 m", *parcel)
+for a, b in zip(full, check_stock(reduced, 2.3, 0.285), strict=True):
+    assert a["startMoleFraction"] == b["startMoleFraction"]
+    assert math.isclose(a["waterKgM2"], 2*b["waterKgM2"], rel_tol=1e-12)
+    # At lower pressure the parcel retains a larger vapour share and
+    # deposits ice farther up. Heat released earlier has longer to cool.
+    assert a["iceKgM2"] > 2*b["iceKgM2"] > 0 and a["centroidM"] < b["centroidM"]
+
+east, west, still = (f"level-east-wind={speed} m/s" for speed in (150, -150, 0))
+extinction = "level-ice-extinction=20 m2/kg"
+for bounds in [(0, 0), (1e-7, 2e-7)]:
+    clear = giant(*temperature, *trace(*bounds), molar, exponent)
+    cases = check_stock(clear, 2.3, 0.285)
+    assert all((c["vapourKgM2"] > 0) == (bounds[0] > 0) for c in cases)
+    assert clear["ice-stock"]["value"] == [0, 0] and clear["ice-sheet"]["value"] == 0
+uncertain = giant(*temperature, *trace(0, 0.0002), molar, exponent, east, extinction)
+assert uncertain["ice-stock"]["value"] == [0, full[1]["iceKgM2"]]
+assert uncertain["ice-sheet"]["status"] == "unknown"
+for partial in ([], [east], [extinction]):
+    assert giant(*parcel, *partial)["ice-sheet"]["status"] == "unknown"
+assert giant(*parcel, "level-ice-extinction=0 m2/kg")["ice-sheet"]["value"] == 0
+assert giant(*parcel, east, "level-ice-extinction=10000 m2/kg")["ice-sheet"]["status"] == "unsupported"
+
+
+def sheet_at(seconds, wind=east, coefficient=extinction):
+    fields = giant(*parcel, wind, coefficient, seconds=seconds)
+    assert fields["ice-stock"] == lifted["ice-stock"]
+    return fields["ice-sheet"]
+
+
+first = sheet_at(0)
+advanced = sheet_at(86400)
+assert sheet_at(0) == first
+assert first["phaseRad"] == 0 and first["probe"] != advanced["probe"]
+assert (first["width"], first["height"]) == (512, 256)
+assert re.fullmatch("[0-9a-f]{64}", first["rgbaSha256"])
+assert first["value"] > 20 * full[0]["iceKgM2"]  # peak exceeds area mean
+assert sheet_at(0, east, "level-ice-extinction=10 m2/kg")["value"] == first["value"]/2
+assert sheet_at(86400, still) == sheet_at(0, still)
+backward = sheet_at(86400, west)
+assert backward["probe"] == sheet_at(-86400)["probe"]
+r = lifted["radius"]["value"] + full[0]["centroidM"]
+assert math.isclose(first["radiusRatio"], r / (giant_host["radius"]["value"] * 6371000), rel_tol=1e-10)
+for seconds, speed, sheet in [(86400, 150, advanced), (86400, -150, backward),
+                              (2000000, 150, sheet_at(2000000))]:
+    assert sheet["rgbaSha256"] == first["rgbaSha256"] and sheet["value"] == first["value"]
+    assert math.isclose(sheet["driftRadPerSec"], speed/r, rel_tol=1e-12)
+    assert math.isclose(sheet["phaseRad"], math.remainder(seconds * speed/r, math.tau), rel_tol=1e-12)
+    probe = sheet["probe"]
+    assert probe["latitudeDeg"] == probe["longitudeDeg"] == 0
+    assert 0 <= probe["opticalDepth"] <= sheet["value"]

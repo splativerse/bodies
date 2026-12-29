@@ -1,6 +1,7 @@
 // looks as a program: reads bodies as `system` prints them, and says for each one
 // that was asked about what Ray needs to show it. One JSON object on a line.
 #include "looks.h"
+#include "sheet.h"
 #include "debris.h"
 #include "fragments.h"
 #include "stream.h"
@@ -197,7 +198,7 @@ int main(int argc, char** argv) {
     const auto preview = options.value("preview-only");
     if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
         return fail("Use --preview-only ID with --quick and --epoch.");
-    bool beltView = false;
+    bool beltView = false, sheets = false;
     auto fragments = looks::Fragments::Unsupported;
     bool stream = false, solidStream = false, pieces = false;
 #ifdef BODIES_HAS_PLACEMENT
@@ -210,6 +211,7 @@ int main(int argc, char** argv) {
         auto module = stars::systems();
         try {
             configure(module, options.value("ray-forms"), wish);
+            sheets = looks::registerSheet(module);
             beltView = looks::registerDebris(module);
             fragments = looks::registerFragments(module);
             stream = module.supports("ray","planet",{"scatter-v1","scatter-layered","scatter-prototypes","scatter-stream"})
@@ -323,6 +325,12 @@ int main(int argc, char** argv) {
         wish.summary = !preview.isEmpty() && preview != id;
         QJsonObject out{{"id", id}};
         const auto body = catalogue.value(id);
+        wish.sheet = {};
+        if (!wish.names && (body.contains("level-ice-extinction") || body.contains("level-east-wind"))) {
+            wish.sheet = [&,body](double radiusM, QJsonObject& record, QStringList& notices) {
+                return looks::sheet(bodies, kept, body, radiusM, epoch, sheets, wish.maps, record, notices);
+            };
+        }
         auto made = [&] {
             if (body["kind"] != "belt") return looks::scene(bodies, id, options.value("scenes"), wish);
             const auto star = catalogue.value(body["parent"].toString());

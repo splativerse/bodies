@@ -237,6 +237,11 @@ positive `level-molar-mass` in g/mol and a dimensionless
 dry carrier at that same reference. State them explicitly. A gas label,
 surface composition or bulk hydrogen content cannot fix both values.
 
+To distribute [suspended ice](../sample/README.md#suspended-ice-and-optical-depth)
+over a globe, state `level-ice-extinction` in m²/kg (unit token `m2/kg`)
+and `level-east-wind` in m/s. Extinction is nonnegative. Signed equatorial
+speed is relative to the rotating body. Neither has a generated default.
+
 The [clear gas provider](atmosphere.md) resolves molecular columns,
 scale heights and three-band optical depths. The guide shows how to
 vary pressure and absorption independently for the same world.

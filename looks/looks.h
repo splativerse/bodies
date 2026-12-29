@@ -61,6 +61,8 @@ struct Wish {
     // Unrolls a body into a map so many pixels wide, or a ring into a strip (plate). The file, or nothing.
     // Without it each body has one color.
     std::function<Map(const QString& id, int wide)> map = {};
+    // Optional supplement on the focused distant sphere. Radius in physical metres.
+    std::function<QString(double, QJsonObject&, QStringList&)> sheet = {};
     QString place = {};      // where somebody wants to go. `night` has another hour than all others
     struct At { double latitude = 0, longitude = 0; bool orbit = false; };
     std::optional<At> at = {}; // or any place, in degrees, on the ground or high above it. Then the hour is that of this place

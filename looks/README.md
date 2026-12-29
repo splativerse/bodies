@@ -475,9 +475,31 @@ For a focused distant body, `render.<id>` reports the compiled `axis`, `turnDeg`
 `radius` in scene units and `metresPerUnit`. The product of the last two
 recovers the physical radius within scene rounding. A mapped body also lists the
 `picture` filename. A hydrogen envelope can include Plate's `bandFrequency` and
-`approximation`. The map follows the body's rotation at the selected epoch.
-Cloud patterns stay fixed in that frame. Ray only needs its distant sphere and
-texture support.
+`approximation`. The base map follows the body's rotation. Its painted
+clouds stay fixed in that frame.
+
+### A drifting ice sheet
+
+For a hydrogen planet's `orbit` or a solid body's `globe`, a stated
+`level-east-wind` or `level-ice-extinction` requests a separate atmospheric
+sheet. Looks queries the same `bodies.column-ice-sheet` provider as
+[`sample`](../sample/README.md). It checks the physical radius against the
+scaled sphere. Supply `--plate`, `--maps` and a renderer advertising
+`distant light picture sheet`. The sheet supplements the base map, so cloud
+features painted on that map can remain visible underneath.
+
+Inspect `render.<id>.sheet` for the provider revision, status and actual
+representation. A rendered sheet carries peak optical depth, radius ratio,
+drift in radians per second and the SHA-256 of its uncompressed RGBA pixels.
+The 512 × 256 PNG stores the same linear mask in each colour channel, with
+opaque alpha. Ray applies the drift at the selected epoch. The albedo
+`(0.92 0.95 1)` is illustrative. Zero depth, missing data or missing renderer
+support leave the map alone and include a reason. Local terrain, family
+views and quick previews do not generate a sheet.
+
+Run `ctest --test-dir build -R '^looks-sheet$'` to compare the orbital view
+of 5775/p5 and the globe of 276/p1 against independent point queries.
+The test also verifies decoded pixels when Pillow is installed.
 
 ## Pause the system at a shared epoch
 
