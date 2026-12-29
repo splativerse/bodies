@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(lithos CXX)
+    option(BODIES_TESTS "Build the tests" ON)
+    enable_testing()
+    find_package(Python3 COMPONENTS Interpreter)
+endif()
+
+add_library(bodies_lithos STATIC EXCLUDE_FROM_ALL lithos.cpp)
+target_include_directories(bodies_lithos PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_features(bodies_lithos PUBLIC cxx_std_17)
+
+if(BODIES_TESTS)
+    add_executable(lithos_test test.cpp)
+    target_link_libraries(lithos_test PRIVATE bodies_lithos)
+    add_test(NAME lithos-controls COMMAND lithos_test)
+    if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.9)
+        add_test(NAME lithos-recipe COMMAND ${Python3_EXECUTABLE} -B
+                 ${CMAKE_CURRENT_SOURCE_DIR}/test.py $<TARGET_FILE:lithos_test>)
+    endif()
+endif()

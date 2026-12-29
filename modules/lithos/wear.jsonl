@@ -1,0 +1,64 @@
+{"patch":{"world":"Earth river","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8577526852465553,0.8468044769236921,0.8559392360032129]}
+{"patch":{"world":"Earth river","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9170684899260705,0.9012250450199899,0.914415583479203]}
+{"patch":{"world":"Earth river","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.963615367642834,0.944387058140879,0.9599153987426915]}
+{"patch":{"world":"Earth river","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9794436333734111,0.9589033862362373,0.9747681436416773]}
+{"patch":{"world":"Earth desert","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8259895713851836,0.8421980892177384,0.8411214581221806]}
+{"patch":{"world":"Earth desert","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8130096416304043,0.8276617876876363,0.8244173076960499]}
+{"patch":{"world":"Earth desert","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7740249356930371,0.7892334317836996,0.7875806879841207]}
+{"patch":{"world":"Earth desert","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7475452978398802,0.7653665090821998,0.7623730504914119]}
+{"patch":{"world":"Mercury","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8211228411397803,0.8240300727884458,0.8303038938182875]}
+{"patch":{"world":"Mercury","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8058986198209015,0.8072887757112954,0.8136534344320578]}
+{"patch":{"world":"Mercury","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7793269972447978,0.7799074033319171,0.7846096314657527]}
+{"patch":{"world":"Mercury","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7472934806439819,0.7480138663673129,0.7500268285431666]}
+{"patch":{"world":"Venus","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8838456336261998,0.8572415888118243,0.8715925102742473]}
+{"patch":{"world":"Venus","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.885718533254796,0.858588335605445,0.8736283517697933]}
+{"patch":{"world":"Venus","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.886989677023575,0.8593343116415154,0.8750984452543772]}
+{"patch":{"world":"Venus","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.887541388572607,0.8594103711908369,0.875878527285097]}
+{"patch":{"world":"Mars","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8838456336261998,0.8572415888118243,0.8715925102742473]}
+{"patch":{"world":"Mars","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8835910008823559,0.8539826790170439,0.8727447203980513]}
+{"patch":{"world":"Mars","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8659170686352696,0.8335880995585134,0.8572207379754968]}
+{"patch":{"world":"Mars","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8546512933580612,0.8214656808739301,0.8472070689778614]}
+{"patch":{"world":"Moon","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8211228411397803,0.8240300727884458,0.8303038938182875]}
+{"patch":{"world":"Moon","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8088827188818013,0.8121837051581837,0.8187331447669145]}
+{"patch":{"world":"Moon","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.793293936916871,0.7978427415489932,0.8036776848316393]}
+{"patch":{"world":"Moon","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7764049563281696,0.7827570104882356,0.787520348757905]}
+{"patch":{"world":"Bennu","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6313133051767983,0.6535462099675854,0.6391639799062966]}
+{"patch":{"world":"Bennu","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6235935299374598,0.6449028470165058,0.6311522767893388]}
+{"patch":{"world":"Bennu","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6139387125472379,0.6343233692836359,0.6209694940445363]}
+{"patch":{"world":"Bennu","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6038378030173838,0.6235603949028722,0.6106114768389607]}
+{"patch":{"world":"Metal asteroid","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8552670391905807,0.8452322257276672,0.8548273506527632]}
+{"patch":{"world":"Metal asteroid","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8442498630508861,0.8352093132488644,0.844851400388797]}
+{"patch":{"world":"Metal asteroid","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8302037025467147,0.8230489650669662,0.8322262380177075]}
+{"patch":{"world":"Metal asteroid","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8148020863917971,0.8102366044432825,0.8183531257812827]}
+{"patch":{"world":"Titan","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8584410817901549,0.8479119763494524,0.8570714082218792]}
+{"patch":{"world":"Titan","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9246849195317561,0.9081583832846856,0.9212242091847941]}
+{"patch":{"world":"Titan","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9701494519474769,0.9498320338578855,0.9650426002700468]}
+{"patch":{"world":"Titan","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9785416427717436,0.95660213284039,0.972157746957301]}
+{"patch":{"world":"Titan dunes","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8499500475396654,0.8313724250283959,0.835347872493149]}
+{"patch":{"world":"Titan dunes","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8551589355953277,0.8361285926985544,0.8402284278527514]}
+{"patch":{"world":"Titan dunes","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8597567339267458,0.8403654220710958,0.8447153742048816]}
+{"patch":{"world":"Titan dunes","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8642853415187425,0.8448611436133748,0.8497378146394577]}
+{"patch":{"world":"Pluto","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8584410817901549,0.8479119763494524,0.8570714082218792]}
+{"patch":{"world":"Pluto","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8490418346865711,0.8384594426090551,0.8470737314083766]}
+{"patch":{"world":"Pluto","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.823045212710552,0.8132083824467642,0.8196603444922027]}
+{"patch":{"world":"Pluto","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7875802950499452,0.7789828301411379,0.782779336553756]}
+{"patch":{"world":"Europa","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7406736184218298,0.7439831666410697,0.7430904003229043]}
+{"patch":{"world":"Europa","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7351509966473385,0.736280077325453,0.7361392483993241]}
+{"patch":{"world":"Europa","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7273888007174131,0.7262386429779064,0.7272073635410866]}
+{"patch":{"world":"Europa","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7188619627041885,0.7156967580991425,0.7177165433543901]}
+{"patch":{"world":"Comet","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6601834963853557,0.6537771033503416,0.6478813062254142]}
+{"patch":{"world":"Comet","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.639473507279022,0.6333374116396648,0.6298296958816743]}
+{"patch":{"world":"Comet","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6128457161316566,0.6070185206346713,0.6050603815106314]}
+{"patch":{"world":"Comet","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.6135450150887064,0.6071773803738694,0.6065282679152322]}
+{"patch":{"world":"Brine","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8597555212629708,0.8495981026971077,0.8638241306908075]}
+{"patch":{"world":"Brine","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9157138572207484,0.8994664210653861,0.9135860309713802]}
+{"patch":{"world":"Brine","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.9016297872865432,0.8817209550709145,0.894282539397178]}
+{"patch":{"world":"Brine","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8396963926010694,0.8196381109413908,0.8308466911453273]}
+{"patch":{"world":"Glass","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8491584864515695,0.7835995799089955,0.817171422574338]}
+{"patch":{"world":"Glass","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8512172965671078,0.7735561982905841,0.8132155447405199]}
+{"patch":{"world":"Glass","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8314209977425256,0.7494100043390013,0.7941450476904943]}
+{"patch":{"world":"Glass","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.8193459818867331,0.7384201428222796,0.7842601227424596]}
+{"patch":{"world":"Ember","exposure":0,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7757914603489147,0.7665463178568214,0.7675448550257358]}
+{"patch":{"world":"Ember","exposure":33,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7673599098231737,0.7564923241454472,0.7592249041554038]}
+{"patch":{"world":"Ember","exposure":67,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7543638486326837,0.7429450803182054,0.7471642863976159]}
+{"patch":{"world":"Ember","exposure":100,"size":450},"level":5,"seeds":[7,199,1729],"sphericity":[0.7387007984682191,0.7276581459440893,0.7336018662478956]}

@@ -1,0 +1,812 @@
+{
+  "version": 1,
+  "seed": 1729,
+  "sources": {
+    "model": "5a7e5a2255d0675598d4d8fd0508215d5ce0d2a39a983031d9ed37797053e643",
+    "atlas": "683594cf846d7d3432713d6cf9a912660d46196bdae506b86979fc5aaa2168a3",
+    "rock": "53834532066511b3854ec803af6f3bb4256bc203f2518b9c5a4d412c642ce625",
+    "app": "dcbf6f0394ac602189867bf8bc8bb4e1612edc8bc602cb6eb48a35bafc037914"
+  },
+  "three": "0.180.0",
+  "defaults": {
+    "world": "Earth river",
+    "material": "Local",
+    "origin": "Typical",
+    "fabric": 55,
+    "size": 350,
+    "form": 44,
+    "joints": 74,
+    "bedding": 74,
+    "pores": 46,
+    "exposure": 48,
+    "transport": 98,
+    "wind": 85,
+    "stress": 54,
+    "solution": 77,
+    "impact": 55
+  },
+  "fields": {
+    "world": {
+      "items": [
+        "Earth river",
+        "Earth desert",
+        "Mercury",
+        "Venus",
+        "Mars",
+        "Moon",
+        "Bennu",
+        "Metal asteroid",
+        "Titan",
+        "Titan dunes",
+        "Pluto",
+        "Europa",
+        "Comet",
+        "Brine",
+        "Glass",
+        "Ember"
+      ]
+    },
+    "material": {
+      "items": [
+        "Local",
+        "Granite",
+        "Basalt",
+        "Sandstone",
+        "Limestone",
+        "Gneiss",
+        "Water ice",
+        "Organic",
+        "Iron nickel",
+        "Carbonaceous",
+        "Dust and ice",
+        "Salt",
+        "Glass",
+        "Scoria"
+      ]
+    },
+    "origin": {
+      "items": [
+        "Typical",
+        "Slow cooling",
+        "Lava contraction",
+        "Gas expansion",
+        "Sedimentation",
+        "Metamorphism",
+        "Impact welding",
+        "Freezing",
+        "Tidal refreezing",
+        "Haze sintering",
+        "Dust accretion",
+        "Reaccumulation",
+        "Metal segregation",
+        "Evaporation",
+        "Frost deposition",
+        "Flow banding",
+        "Quenching"
+      ]
+    },
+    "fabric": {
+      "min": 0,
+      "max": 100
+    },
+    "size": {
+      "min": 0.0625,
+      "max": 64000,
+      "log": true
+    },
+    "form": {
+      "min": 0,
+      "max": 100
+    },
+    "joints": {
+      "min": 0,
+      "max": 100
+    },
+    "bedding": {
+      "min": 0,
+      "max": 100
+    },
+    "pores": {
+      "min": 0,
+      "max": 100
+    },
+    "exposure": {
+      "min": 0,
+      "max": 100
+    },
+    "transport": {
+      "min": 0,
+      "max": 100
+    },
+    "wind": {
+      "min": 0,
+      "max": 100
+    },
+    "stress": {
+      "min": 0,
+      "max": 100
+    },
+    "solution": {
+      "min": 0,
+      "max": 100
+    },
+    "impact": {
+      "min": 0,
+      "max": 100
+    }
+  },
+  "studies": {
+    "World survey": {
+      "overrides": {
+        "material": "Local",
+        "size": 450,
+        "exposure": 85
+      },
+      "axes": [
+        "world",
+        "exposure"
+      ],
+      "survey": true
+    },
+    "Birth & erosion": {
+      "overrides": {
+        "material": "Granite",
+        "exposure": 0
+      },
+      "axes": [
+        "origin",
+        "exposure"
+      ],
+      "survey": true
+    },
+    "Shape & wear": {
+      "overrides": {
+        "material": "Granite"
+      },
+      "axes": [
+        "form",
+        "exposure",
+        "material"
+      ],
+      "survey": false
+    },
+    "Sand to boulders": {
+      "overrides": {
+        "size": 0.24
+      },
+      "axes": [
+        "size",
+        "form",
+        "exposure"
+      ],
+      "survey": false
+    },
+    "River cobbles": {
+      "overrides": {
+        "size": 84,
+        "exposure": 93,
+        "form": 32
+      },
+      "axes": [
+        "transport",
+        "joints",
+        "form"
+      ],
+      "survey": false
+    },
+    "Desert strata": {
+      "overrides": {
+        "world": "Earth desert",
+        "size": 1450,
+        "bedding": 100,
+        "form": 28,
+        "exposure": 84
+      },
+      "axes": [
+        "bedding",
+        "form",
+        "wind"
+      ],
+      "survey": false
+    },
+    "Folded gneiss": {
+      "overrides": {
+        "material": "Gneiss",
+        "size": 960,
+        "bedding": 100,
+        "form": 35
+      },
+      "axes": [
+        "bedding",
+        "joints",
+        "exposure"
+      ],
+      "survey": false
+    },
+    "Limestone karst": {
+      "overrides": {
+        "material": "Limestone",
+        "solution": 100,
+        "size": 3200,
+        "exposure": 97,
+        "transport": 6
+      },
+      "axes": [
+        "solution",
+        "exposure",
+        "joints"
+      ],
+      "survey": false
+    },
+    "Basalt columns": {
+      "overrides": {
+        "material": "Basalt",
+        "exposure": 15,
+        "form": 84,
+        "joints": 95,
+        "size": 5600
+      },
+      "axes": [
+        "form",
+        "stress",
+        "joints"
+      ],
+      "survey": false
+    },
+    "Mercury hollows": {
+      "overrides": {
+        "world": "Mercury",
+        "size": 4700,
+        "stress": 85,
+        "exposure": 87,
+        "solution": 95
+      },
+      "axes": [
+        "solution",
+        "stress",
+        "impact"
+      ],
+      "survey": false
+    },
+    "Venus lava plain": {
+      "overrides": {
+        "world": "Venus",
+        "form": 31,
+        "size": 1800,
+        "exposure": 80
+      },
+      "axes": [
+        "joints",
+        "form",
+        "exposure"
+      ],
+      "survey": false
+    },
+    "Mars lake beds": {
+      "overrides": {
+        "world": "Mars",
+        "material": "Sandstone",
+        "size": 1850,
+        "form": 24,
+        "bedding": 100,
+        "wind": 85,
+        "exposure": 90
+      },
+      "axes": [
+        "wind",
+        "bedding",
+        "form"
+      ],
+      "survey": false
+    },
+    "Mars ventifacts": {
+      "overrides": {
+        "world": "Mars",
+        "size": 220,
+        "exposure": 93,
+        "wind": 100
+      },
+      "axes": [
+        "wind",
+        "form",
+        "stress"
+      ],
+      "survey": false
+    },
+    "Bennu rubble": {
+      "overrides": {
+        "world": "Bennu",
+        "exposure": 89,
+        "joints": 95,
+        "stress": 95,
+        "size": 3700
+      },
+      "axes": [
+        "stress",
+        "impact",
+        "joints"
+      ],
+      "survey": false
+    },
+    "Metal asteroid": {
+      "overrides": {
+        "world": "Metal asteroid",
+        "size": 620,
+        "exposure": 88,
+        "impact": 94
+      },
+      "axes": [
+        "impact",
+        "form",
+        "fabric"
+      ],
+      "survey": false
+    },
+    "Comet fragment": {
+      "overrides": {
+        "world": "Comet",
+        "pores": 85,
+        "exposure": 89,
+        "solution": 97,
+        "size": 7200
+      },
+      "axes": [
+        "solution",
+        "exposure",
+        "fabric"
+      ],
+      "survey": false
+    },
+    "Lunar ejecta": {
+      "overrides": {
+        "world": "Moon",
+        "size": 72,
+        "impact": 100,
+        "exposure": 87
+      },
+      "axes": [
+        "impact",
+        "stress",
+        "exposure"
+      ],
+      "survey": false
+    },
+    "Titan channel": {
+      "overrides": {
+        "world": "Titan",
+        "size": 120,
+        "exposure": 92,
+        "form": 33
+      },
+      "axes": [
+        "transport",
+        "exposure",
+        "form"
+      ],
+      "survey": false
+    },
+    "Titan dune grains": {
+      "overrides": {
+        "world": "Titan dunes",
+        "material": "Organic",
+        "size": 0.27,
+        "transport": 0,
+        "wind": 100,
+        "exposure": 83
+      },
+      "axes": [
+        "size",
+        "wind",
+        "form"
+      ],
+      "survey": false
+    },
+    "Pluto ice blocks": {
+      "overrides": {
+        "world": "Pluto",
+        "size": 9500,
+        "solution": 90,
+        "exposure": 76
+      },
+      "axes": [
+        "solution",
+        "joints",
+        "form"
+      ],
+      "survey": false
+    },
+    "Europa fissures": {
+      "overrides": {
+        "world": "Europa",
+        "size": 17000,
+        "stress": 96,
+        "exposure": 82,
+        "form": 22
+      },
+      "axes": [
+        "stress",
+        "joints",
+        "bedding"
+      ],
+      "survey": false
+    },
+    "Brine salt pans": {
+      "overrides": {
+        "world": "Brine",
+        "size": 34,
+        "transport": 0,
+        "exposure": 33
+      },
+      "axes": [
+        "solution",
+        "exposure",
+        "fabric"
+      ],
+      "survey": false
+    },
+    "Glass desert": {
+      "overrides": {
+        "world": "Glass",
+        "size": 240,
+        "form": 33,
+        "exposure": 70
+      },
+      "axes": [
+        "wind",
+        "form",
+        "fabric"
+      ],
+      "survey": false
+    },
+    "Ember lava field": {
+      "overrides": {
+        "world": "Ember",
+        "size": 1500,
+        "pores": 90,
+        "exposure": 63
+      },
+      "axes": [
+        "pores",
+        "impact",
+        "form"
+      ],
+      "survey": false
+    }
+  },
+  "worlds": {
+    "Earth river": {
+      "native": "Granite",
+      "liquid": 1,
+      "wind": 0.07,
+      "cycles": 0.22,
+      "impact": 0.08,
+      "volatile": 0,
+      "coat": 0.07,
+      "tint": 9008727,
+      "nativeOrigin": "Slow cooling"
+    },
+    "Earth desert": {
+      "native": "Sandstone",
+      "liquid": 0.06,
+      "wind": 0.94,
+      "cycles": 0.58,
+      "impact": 0.08,
+      "volatile": 0,
+      "coat": 0.19,
+      "tint": 12811079,
+      "nativeOrigin": "Sedimentation"
+    },
+    "Mercury": {
+      "native": "Basalt",
+      "liquid": 0,
+      "wind": 0,
+      "cycles": 1,
+      "impact": 0.85,
+      "volatile": 1,
+      "coat": 0.18,
+      "tint": 10786696,
+      "nativeOrigin": "Impact welding"
+    },
+    "Venus": {
+      "native": "Basalt",
+      "liquid": 0,
+      "wind": 0.19,
+      "cycles": 0.04,
+      "impact": 0.14,
+      "volatile": 0,
+      "coat": 0.36,
+      "tint": 12154934,
+      "nativeOrigin": "Lava contraction"
+    },
+    "Mars": {
+      "native": "Basalt",
+      "liquid": 0,
+      "wind": 1,
+      "cycles": 0.65,
+      "impact": 0.3,
+      "volatile": 0.09,
+      "coat": 0.46,
+      "tint": 12474164,
+      "nativeOrigin": "Lava contraction"
+    },
+    "Moon": {
+      "native": "Basalt",
+      "liquid": 0,
+      "wind": 0,
+      "cycles": 0.87,
+      "impact": 1,
+      "volatile": 0,
+      "coat": 0.14,
+      "tint": 9539733,
+      "nativeOrigin": "Impact welding"
+    },
+    "Bennu": {
+      "native": "Carbonaceous",
+      "liquid": 0,
+      "wind": 0,
+      "cycles": 1,
+      "impact": 0.68,
+      "volatile": 0.04,
+      "coat": 0.14,
+      "tint": 3683118,
+      "nativeOrigin": "Reaccumulation"
+    },
+    "Metal asteroid": {
+      "native": "Iron nickel",
+      "liquid": 0,
+      "wind": 0,
+      "cycles": 0.76,
+      "impact": 0.99,
+      "volatile": 0,
+      "coat": 0.19,
+      "tint": 6837827,
+      "nativeOrigin": "Metal segregation"
+    },
+    "Titan": {
+      "native": "Water ice",
+      "liquid": 0.92,
+      "wind": 0.23,
+      "cycles": 0.05,
+      "impact": 0.04,
+      "volatile": 0.04,
+      "coat": 0.48,
+      "tint": 10576420,
+      "nativeOrigin": "Freezing"
+    },
+    "Titan dunes": {
+      "native": "Organic",
+      "liquid": 0.02,
+      "wind": 0.9,
+      "cycles": 0.05,
+      "impact": 0.03,
+      "volatile": 0.02,
+      "coat": 0.13,
+      "tint": 11954201,
+      "nativeOrigin": "Haze sintering"
+    },
+    "Pluto": {
+      "native": "Water ice",
+      "liquid": 0,
+      "wind": 0.02,
+      "cycles": 0.18,
+      "impact": 0.29,
+      "volatile": 1,
+      "coat": 0.38,
+      "tint": 14726557,
+      "nativeOrigin": "Freezing"
+    },
+    "Europa": {
+      "native": "Water ice",
+      "liquid": 0,
+      "wind": 0,
+      "cycles": 0.97,
+      "impact": 0.19,
+      "volatile": 0.32,
+      "coat": 0.13,
+      "tint": 11695950,
+      "nativeOrigin": "Tidal refreezing"
+    },
+    "Comet": {
+      "native": "Dust and ice",
+      "liquid": 0,
+      "wind": 0,
+      "cycles": 0.82,
+      "impact": 0.31,
+      "volatile": 1,
+      "coat": 0.56,
+      "tint": 4603447,
+      "nativeOrigin": "Dust accretion"
+    },
+    "Brine": {
+      "native": "Salt",
+      "liquid": 0.86,
+      "wind": 0.49,
+      "cycles": 0.46,
+      "impact": 0.1,
+      "volatile": 0.37,
+      "coat": 0.29,
+      "tint": 15717838,
+      "nativeOrigin": "Evaporation"
+    },
+    "Glass": {
+      "native": "Glass",
+      "liquid": 0,
+      "wind": 1,
+      "cycles": 0.73,
+      "impact": 0.47,
+      "volatile": 0,
+      "coat": 0.18,
+      "tint": 9667251,
+      "nativeOrigin": "Quenching"
+    },
+    "Ember": {
+      "native": "Scoria",
+      "liquid": 0,
+      "wind": 0.33,
+      "cycles": 1,
+      "impact": 0.63,
+      "volatile": 0.04,
+      "coat": 0.36,
+      "tint": 9911062,
+      "nativeOrigin": "Gas expansion"
+    }
+  },
+  "materials": {
+    "Granite": {
+      "pale": 15720651,
+      "base": 11440770,
+      "dark": 2565931,
+      "density": 2670,
+      "resistance": 0.84,
+      "layers": 0.09,
+      "voids": 0.01,
+      "soluble": 0.06,
+      "grain": 1,
+      "typical": "Slow cooling"
+    },
+    "Basalt": {
+      "pale": 8488842,
+      "base": 4277579,
+      "dark": 1645856,
+      "density": 2950,
+      "resistance": 0.82,
+      "layers": 0.04,
+      "voids": 0.13,
+      "soluble": 0.07,
+      "grain": 0.28,
+      "typical": "Lava contraction"
+    },
+    "Sandstone": {
+      "pale": 15976851,
+      "base": 13269319,
+      "dark": 6894369,
+      "density": 2250,
+      "resistance": 0.39,
+      "layers": 0.97,
+      "voids": 0.09,
+      "soluble": 0.32,
+      "grain": 0.54,
+      "typical": "Sedimentation"
+    },
+    "Limestone": {
+      "pale": 16051148,
+      "base": 12497815,
+      "dark": 6510145,
+      "density": 2490,
+      "resistance": 0.48,
+      "layers": 0.44,
+      "voids": 0.1,
+      "soluble": 1,
+      "grain": 0.25,
+      "typical": "Sedimentation"
+    },
+    "Gneiss": {
+      "pale": 14866370,
+      "base": 8944754,
+      "dark": 2697013,
+      "density": 2730,
+      "resistance": 0.74,
+      "layers": 0.92,
+      "voids": 0.01,
+      "soluble": 0.09,
+      "grain": 0.68,
+      "typical": "Metamorphism"
+    },
+    "Water ice": {
+      "pale": 15532031,
+      "base": 8833238,
+      "dark": 2052720,
+      "density": 917,
+      "resistance": 0.49,
+      "layers": 0.32,
+      "voids": 0.035,
+      "soluble": 0.13,
+      "grain": 0.12,
+      "typical": "Freezing"
+    },
+    "Organic": {
+      "pale": 13337664,
+      "base": 6830369,
+      "dark": 1642252,
+      "density": 1050,
+      "resistance": 0.25,
+      "layers": 0.18,
+      "voids": 0.12,
+      "soluble": 0.14,
+      "grain": 0.65,
+      "typical": "Haze sintering"
+    },
+    "Iron nickel": {
+      "pale": 15982522,
+      "base": 9733491,
+      "dark": 3683381,
+      "density": 7750,
+      "resistance": 0.98,
+      "layers": 0.13,
+      "voids": 0.03,
+      "soluble": 0.03,
+      "grain": 0.64,
+      "typical": "Metal segregation"
+    },
+    "Carbonaceous": {
+      "pale": 9999758,
+      "base": 4802375,
+      "dark": 1579547,
+      "density": 1770,
+      "resistance": 0.33,
+      "layers": 0.13,
+      "voids": 0.52,
+      "soluble": 0.12,
+      "grain": 0.6,
+      "typical": "Reaccumulation"
+    },
+    "Dust and ice": {
+      "pale": 14804714,
+      "base": 8616559,
+      "dark": 2761507,
+      "density": 540,
+      "resistance": 0.16,
+      "layers": 0.18,
+      "voids": 0.86,
+      "soluble": 0.27,
+      "grain": 0.65,
+      "typical": "Dust accretion"
+    },
+    "Salt": {
+      "pale": 16775654,
+      "base": 15449522,
+      "dark": 11359056,
+      "density": 2150,
+      "resistance": 0.31,
+      "layers": 0.42,
+      "voids": 0.08,
+      "soluble": 1,
+      "grain": 0.31,
+      "typical": "Evaporation"
+    },
+    "Glass": {
+      "pale": 10785200,
+      "base": 4142152,
+      "dark": 1512220,
+      "density": 2400,
+      "resistance": 0.71,
+      "layers": 0.12,
+      "voids": 0.03,
+      "soluble": 0.02,
+      "grain": 0.04,
+      "typical": "Quenching"
+    },
+    "Scoria": {
+      "pale": 11950653,
+      "base": 7222059,
+      "dark": 2103833,
+      "density": 2600,
+      "resistance": 0.32,
+      "layers": 0.02,
+      "voids": 1,
+      "soluble": 0.13,
+      "grain": 0.39,
+      "typical": "Gas expansion"
+    }
+  }
+}
