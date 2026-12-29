@@ -678,6 +678,7 @@ int main(int count, char** given) try {
     for (long k = 1; k <= std::max(1l, many / 20); ++k) any(bare, uint64_t(k), {"p2.mass=2 jupiter", "p1.room=none", "home.orbit=1", "home.mass=1", "p2.m3.mass=.01", "p3.albedo=.5", "p4.tilt=10", "star.age=.2"}, "fits", {"ice", "iron", "albedo", "tilt", "carbon-dioxide", "methane", "eccentricity"}),
         plainSeed(uint64_t(k)), besideBelts(uint64_t(k)), farSide(uint64_t(k)), completeList(uint64_t(k)), sparse(uint64_t(k));
     {   // What cannot be is refused, by hand and in a file, and a range has no name that nobody gives.
+        check(bare.ranges.at("wind-toward").most == std::nextafter(360., 0.), "wind bearings must end just below 360 degrees");
         const auto wrong = [](const std::string& said, const std::string& why) { Read r; try { state(r, said); check(false, said + " was taken"); } catch (const std::exception& e) { check(std::string(e.what()).find(why) != std::string::npos, std::string("wrong words: ") + e.what()); } };
         wrong("p1.mass=-3 earth", "mass cannot be -3 earth: it has to be more than 0"), wrong("p1.mass=0", "more than 0"), wrong("p1.light=-1", "at least 0"), wrong("star.age=-2", "at least 0"), wrong("p1.eccentricity=1.2", "at least 0 and at most 0.999");
         wrong("p1.ice=1.5", "at most 1"), wrong("p1.mass=banana", "wants a number, in earth, and not banana"), wrong("p1.mass=nan", "cannot be nan"), wrong("p1.mass=inf", "cannot be inf"), wrong("p1.tilt=200", "at most 180");

@@ -10,11 +10,14 @@ struct Field {
     const char *name, *unit, *description;
     double low, high;
 };
-inline const std::array fields {
+// systems() can run during static initialization in another translation
+// unit. Keep the table constant even where std::nextafter is not constexpr.
+inline constexpr double lastBearing = 359.99999999999994; // next double below 360°
+inline constexpr std::array fields {
     Field{"wind-latitude", "degree", "Body-fixed wind chart centre, north positive", -90, 90},
     Field{"wind-longitude", "degree", "Body-fixed wind chart centre, east positive", -180, 180},
     Field{"wind-speed", "m/s", "Stated steady local wind speed. Zero means calm", 0, HUGE_VAL},
-    Field{"wind-toward", "degree", "Direction of motion clockwise from local north", 0, std::nextafter(360., 0.)},
+    Field{"wind-toward", "degree", "Direction of motion clockwise from local north", 0, lastBearing},
     Field{"wind-east", "m", "Optional tangent displacement east from chart centre, paired with wind-north", -HUGE_VAL, HUGE_VAL},
     Field{"wind-north", "m", "Optional tangent displacement north from chart centre, paired with wind-east", -HUGE_VAL, HUGE_VAL}
 };
