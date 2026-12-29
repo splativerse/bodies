@@ -88,6 +88,32 @@ Values are independent of the requested point. No local pressure, weather or
 uncertainty interval is implied. The same query on p2 returns an unknown jet
 spacing and p1 reports that the layer is inapplicable on exposed ground.
 
+### Seasonal ice on a generated world
+
+Read a sea-level climate trial in a specified radial direction. The
+following vector points to 70° north on 276/p1.
+
+```sh
+build/bin/system 276 |
+  build/bin/sample p1 0 0.9396926207859084 0.3420201433256688 0 0 p1 |
+  jq '.targets[0]["bodies.column-seasonal-ice"]'
+```
+
+The [provider](season.h) uses the nearest 10° latitude, with ties
+towards the pole. The same radial direction in an attached scene gives
+the same result. A point at the body centre has no direction. The
+observation's resolution is the meridional spacing of the climate grid.
+
+`value` gives peak retained ice in kg/m² among supported trials.
+Of 24 steps on this band, six support a calculation. Read `trials`
+in model year order for starting temperature, water vapour pressure,
+total water and retained ice, or a rejection reason. No supported
+steps means no estimate. [Seasonal assumptions](../climate/README.md#seasonal-supply-for-an-ice-parcel)
+include 80% relative humidity and no particle loss. The scenario
+establishes neither local cloud cover nor optical depth. Its pressure
+comes from the climate solver. The independent reference below uses
+its own inputs.
+
 ### Atmospheric pressure reference
 
 Supply a spherical pressure level in the host frame. This example uses

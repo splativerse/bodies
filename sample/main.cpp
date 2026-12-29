@@ -5,6 +5,7 @@
 #include "thermal.h"
 #include "lift.h"
 #include "stock.h"
+#include "season.h"
 #include "sheet.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
@@ -54,6 +55,20 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["value"] = a;
     }
     landscape::describe(out,sample,provider);
+    if (provider.name == "bodies.column-seasonal-ice" && v.whole) {
+        const auto data = std::static_pointer_cast<const frames::SeasonalIce>(v.whole);
+        out["latitudeDeg"] = data->season.latitudeDeg;
+        out["pressurePa"] = checked(data->season.pressurePa);
+        QJsonArray trials;
+        for (size_t i = 0; i < data->parcels.size(); ++i) {
+            if (const auto& trial = data->parcels[i]) {
+                trials.append(QJsonObject{{"startK",checked(trial->startK)},
+                    {"waterPa",checked(data->season.starts[i].waterPa)},
+                    {"waterKgM2",checked(trial->waterKgM2)}, {"iceKgM2",checked(trial->iceKgM2)}});
+            } else trials.append(QJsonObject{{"none",text(data->rejected[i])}});
+        }
+        out["trials"] = trials;
+    }
     if (provider.name == "bodies.column-ice-lift" && v.whole) {
         QJsonArray levels;
         for (const auto& level : std::static_pointer_cast<const weather::Profile>(v.whole)->levels) {
@@ -151,6 +166,7 @@ int main(int argc, char** argv) try {
     frames::registerProviders(providers);
     frames::registerLift(module,providers);
     frames::registerStock(module,providers);
+    frames::registerSeasonalIce(module,providers);
     frames::registerSheet(module,providers);
     frames::registerThermal(module,providers);
     substrate::registerProviders(module,providers,frames::radialSite);

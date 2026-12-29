@@ -86,6 +86,48 @@ and zero qualifying months at the equator at hypothetical land heights of
 0, 2 and 6 km respectively. Run `ctest --test-dir build -R climate-site`
 to check these columns and an analytic day-night radiation control.
 
+## Seasonal supply for an ice parcel
+
+Run `ctest --test-dir build -V -R '^climate-parcel$'` to compare generated
+worlds without editing their atmospheres. The [test](parcel_test.cpp)
+uses [`climate::parcelSeason`](site.h) at a native 10° latitude on
+hypothetical low land. Each of the 24 steps, numbered 0 through 23,
+covers one equal part of the model year from northern spring. These steps
+have no assigned time on the simulation clock. Longitude, relief and
+actual land coverage at a point remain unresolved.
+
+The starting temperature is the land temperature used by `Model::heights`.
+The model assumes 80% relative humidity and evaluates its water vapour
+table before averaging neighbouring steps into months. The parcel uses
+that same vapour pressure divided by the climate pressure. Carbon dioxide
+adjustment affects the pressure, carrier molar mass and heat capacity
+together. On 276/p1 the pressure changes from 1,407.19 to 1,448.76 Pa.
+Both liquid water and ice can supply vapour. A dry world labelled
+`frozen` (6675/p1), an unresolved methane inventory (685713/p2) and a
+hydrogen envelope (5775/p5) supply no such parcel.
+
+The [weather adapter](../modules/weather/season.h) checks the source for
+carbon dioxide frost. It rejects dry ascents that reach carbon dioxide
+or nitrogen frost at one of nine levels. The [ice model](../modules/weather/lift.h)
+also requires at most 1% water by mole and temperatures within 50–273.16 K.
+Both equators on 276/p1 and 704/p2 exceed the vapour limit at every step.
+That leaves the ice estimate unavailable.
+
+| World | Latitude | Supported steps | Step with most retained ice | Total water (kg/m²) | Retained ice (kg/m²) |
+|---|---|---|---|---|---|
+| 276/p1 | 70° N | 6 of 24 | 1 | 0.10606 | 0.06808 |
+| 704/p2 | 80° N | 24 of 24 | 8 | 0.50671 | 0.34780 |
+| 663/p9 | 70° N | 16 of 24 | 9 | 1.09587 | 0.52757 |
+| 528/p15 | 0° | 12 of 24 | 1 | 0.00725 | 0.00496 |
+
+The last two columns describe the same step. Total water bounds the ice
+available in a closed parcel rising to half pressure. The [retention
+trial](../modules/weather/stock.h) assumes equilibrium at each level,
+latent heating and no fallout. The climate model supplies no evidence
+for actual ascent, nucleation, particle size, retention or extinction.
+This diagnostic leaves the stated atmospheric reference and rendered
+clouds unchanged.
+
 ## How it works
 
 1. **Light** for each latitude and part of the year, from orbit and tilt.

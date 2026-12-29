@@ -84,16 +84,11 @@ Value waterThen(Ask& a, const Value& byLight) {
 Value known(const climate::Climate& c, double share) { return c.noEye.empty() ? Value(share) : Value::nothing(c.noEye); }
 template <size_t n> std::vector<double> list(const std::array<double, n>& a) { return {a.begin(), a.end()}; }
 
-} // namespace
-
-climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDeg, double groundM) {
-    const auto unknown = [](const std::string& why) -> Season {
-        const auto missing = Observation::absent(Status::Unknown, why);
-        return {missing, missing, missing, missing};
+const climate::Climate* landSolution(Graph& graph, Entry& host, double& radiusM, std::string& reason) {
+    const auto unknown = [&](const std::string& why) {
+        reason = why;
+        return nullptr;
     };
-    if (!(latitudeDeg >= -90 && latitudeDeg <= 90 && groundM >= 0 && groundM <= (Climate::heights - 1) * Climate::rise))
-        return unknown("Outside the seasonal land grid (latitude -90 to 90 degrees, height 0 to 12000 m)");
-
     // Only our own rule can supply the typed payload behind settled.whole.
     const auto* rule = graph.module.rule(host.kind, "settled");
     const auto* solve = rule ? rule->work.target<decltype(&::workedOut)>() : nullptr;
@@ -103,17 +98,69 @@ climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDe
     const auto& result = graph.get(host, "settled");
     if (!result.is()) return unknown(result.none);
     if (!result.whole || result.text != "yes") return unknown("No converged seasonal climate solution");
-    const auto& c = *static_cast<const Climate*>(result.whole.get());
+    const auto& c = *static_cast<const climate::Climate*>(result.whole.get());
     if (!c.seasonal) return unknown("No latitude seasons for this climate or sea coverage");
     // Graph rows are rounded to six significant digits, the solver keeps full precision.
     const auto& pressure = graph.get(host, "climate-pressure");
     if (!pressure.is() || !(pressure.number > 0) || !std::isfinite(pressure.number) ||
         std::abs(pressure.number - c.pressure) > 1e-5 * c.pressure)
         return unknown("Climate pressure conflicts with the seasonal solution");
-    const auto& land = *c.seasonal;
     const auto& radius = graph.get(host, "radius");
-    const double resolution = radius.number * stars::physics::earthRadius * stars::physics::pi / (Climate::places - 1);
-    if (!radius.is() || !std::isfinite(resolution) || resolution <= 0) return unknown("Missing physical climate resolution");
+    radiusM = radius.number * stars::physics::earthRadius;
+    if (!radius.is() || !std::isfinite(radiusM) || radiusM <= 0) return unknown("Missing physical climate resolution");
+    return &c;
+}
+
+} // namespace
+
+std::optional<climate::ParcelSeason> climate::parcelSeason(Graph& graph, Entry& host, double latitudeDeg, std::string& reason) {
+    reason.clear();
+    if (!(latitudeDeg >= -90 && latitudeDeg <= 90) || std::fmod(latitudeDeg, 10) != 0) {
+        reason = "Need a latitude on the 10 degree climate grid";
+        return std::nullopt;
+    }
+    double radiusM;
+    const auto* c = landSolution(graph, host, radiusM, reason);
+    if (!c) return std::nullopt;
+    const auto& land = *c->seasonal;
+    const auto& carbon = graph.get(host, "climate-carbon-dioxide");
+    if (!carbon.is() || carbon.isText || !carbon.list.empty() || !std::isfinite(carbon.number) ||
+        std::abs(carbon.number - c->carbonDioxide) > 1e-5 * c->carbonDioxide) {
+        reason = "Carbon dioxide conflicts with the seasonal solution";
+        return std::nullopt;
+    }
+    const auto& state = graph.get(host, "water").text;
+    if (graph.get(host, "air").text != "can stay" || !(land.seaShare > 0 && land.seaShare < 1) ||
+        (state != "frozen" && state != "may be liquid")) {
+        reason = "Need retained air, exposed land and a water reservoir";
+        return std::nullopt;
+    }
+    // The molecular rule checks that the initial dry fractions and mass
+    // agree. The lift itself uses only the climate-adjusted carrier.
+    const auto* column = graph.module.rule(host.kind, "gas-column") ? &graph.get(host, "gas-column") : nullptr;
+    if (!column || !column->is() || column->origin != graph::Origin::Follows || !(column->number > 0)) {
+        reason = "Need a consistent initial dry carrier";
+        return std::nullopt;
+    }
+    const auto& gravity = graph.get(host, "gravity");
+    return ParcelSeason{int(latitudeDeg), radiusM, gravity.number, radiusM * stars::physics::pi / (Climate::places - 1),
+                        land.basePa, land.carbonPa, land.molarMassG, land.heatJkgK, land.parcels[(int(latitudeDeg)+90)/10]};
+}
+
+climate::Season climate::landSeason(Graph& graph, Entry& host, double latitudeDeg, double groundM) {
+    const auto unknown = [](const std::string& why) -> Season {
+        const auto missing = Observation::absent(Status::Unknown, why);
+        return {missing, missing, missing, missing};
+    };
+    if (!(latitudeDeg >= -90 && latitudeDeg <= 90 && groundM >= 0 && groundM <= (Climate::heights - 1) * Climate::rise))
+        return unknown("Outside the seasonal land grid (latitude -90 to 90 degrees, height 0 to 12000 m)");
+    std::string reason;
+    double radiusM;
+    const auto* solution = landSolution(graph, host, radiusM, reason);
+    if (!solution) return unknown(reason);
+    const auto& c = *solution;
+    const auto& land = *c.seasonal;
+    const double resolution = radiusM * stars::physics::pi / (Climate::places - 1);
 
     const double x = (latitudeDeg / 180 + .5) * (Climate::places - 1), y = groundM / Climate::rise;
     const int i = std::min(int(x), Climate::places - 2);

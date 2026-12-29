@@ -108,7 +108,35 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "envelope-beta", "envelope-jet-spacing",
     "column-pressure", "column-radius", "column-gravity", "column-mass",
     "column-temperature", "column-water-fraction", "column-water-pressure",
-    "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock", "column-ice-sheet")}
+    "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock", "column-ice-sheet",
+    "column-seasonal-ice")}
+season, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.seasonal-ice"]
+assert {(r["name"], r["unit"]) for r in season["requires"]} >= {
+    ("settled",""), ("gas-column","molecule/m2"), ("climate-pressure","bar"), ("gravity","m/s2")}
+
+def trial(seed, body, lat, seconds=0):
+    data = subprocess.check_output([system, str(seed)], text=True)
+    direction = (0, math.sin(math.radians(lat)), math.cos(math.radians(lat))) if lat is not None else (0,0,0)
+    return query(body, body, t=seconds, xyz=direction, data=data)[body]["bodies.column-seasonal-ice"]
+
+for seed, body, lat, accepted in [(276, "p1", 70, 6), (704, "p2", 80, 24)]:
+    result = trial(seed, body, lat)
+    assert result == trial(seed, body, lat-5, 36000)
+    data = subprocess.check_output([system, str(seed)], text=True)
+    anchor = dict(id="site.point", kind="scene", asset="survey/reference", parent=body,
+                  latitude=lat, longitude=-72, height=0)
+    attached = query("site.point", body, data=data+"\n"+json.dumps(anchor)+"\n")
+    assert result == attached[body]["bodies.column-seasonal-ice"]
+    assert result["unit"] == "kg/m2" and result["latitudeDeg"] == lat and result["resolutionM"] > 0
+    assert len(result["trials"]) == 24 and result["uncertainty"] is None
+    valid = [r for r in result["trials"] if not r.get("none")]
+    assert len(valid) == accepted and result["value"] == max(r["iceKgM2"] for r in valid)
+    assert all(0 <= r["iceKgM2"] <= r["waterKgM2"] and 0 <= r["waterPa"] <= .01*result["pressurePa"]
+               for r in valid)
+for seed, body, lat, status in [(704,"p2",None,"unsupported"), (704,"p2",0,"unsupported"),
+                                (5775,"p5",70,"inapplicable"), (685713,"p2",70,"unknown")]:
+    result = trial(seed, body, lat)
+    assert result["status"] == status and result["value"] is None and "trials" not in result, result
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(p["footprints"] == p["name"].startswith(("bodies.substrate-", "bodies.site-")) for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]

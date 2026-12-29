@@ -111,6 +111,7 @@ public:
     }
 
     double vaporAt(double t) const { return read(vapor, t); }
+    double initialVaporPa(double t) const { return k.humid * vaporAt(t); }
     double grayAt(double t) const { return k.grayDry * std::sqrt(c.carbon * c.pressure) + (hasSea() ? read(wet, t) : 0); }
     double sentAt(double t) const { return sigma * t * t * t * t / (1 + .75 * grayAt(t)); }
     double cloudOver(double t) const { const double e = hasSea() ? vaporAt(t) : 0; return k.cloudShare * e / (e + k.cloudAt); }
@@ -256,7 +257,7 @@ public:
         if (pressurePa) pressurePa->resize(size_t(count) * m);
         const double R = gas / c.molar, Rv = gas / c.falls.molar, dry = c.gravity / c.heat, days = c.year / m, melts = c.falls.triple, most = c.falls.boils, more = c.falls.melts;
         for (int s = 0; s < m; ++s) {
-            double t = band.land[s], p = c.pressure; const double held0 = k.humid * vaporAt(t);
+            double t = band.land[s], p = c.pressure; const double held0 = initialVaporPa(t);
             for (int h = 0; h < count; ++h) {
                 const size_t at = size_t(h) * m + s; if (warmth) (*warmth)[at] = t;
                 if (pressurePa) (*pressurePa)[at] = p;
@@ -330,6 +331,20 @@ struct Body {
     double volcanoes = 0;          // carbon dioxide that they give, the Earth's give 1. Above 0 it follows the warmth, and carbonDioxide is only where it begins
     bool warm = true;              // the state it started from. For the same air and light a planet can be green or white
 };
+// Sea-level land parcels on the solver's own latitude grid. Each step
+// is 1/24 of the model year from northern spring, independent of a clock.
+struct ParcelStart {
+    double temperatureK, waterPa;
+    bool carbonFrost;
+};
+using ParcelYear = std::array<ParcelStart, 24>;
+struct ParcelSeason {
+    int latitudeDeg;
+    double radiusM, gravity, resolutionM;
+    double pressurePa, carbonPa, molarMassG, heatJkgK;
+    ParcelYear starts;
+};
+
 struct Climate {
     static constexpr int places = 19, heights = 25; // each 10 degrees from the south pole to the north, and each 500 m from the height of the sea up
     static constexpr double rise = 500;
@@ -344,6 +359,8 @@ struct Climate {
         Monthly pressurePa;
         std::array<std::array<float, 12>, places> incidentWm2;
         double seaShare;
+        double basePa, carbonPa, molarMassG, heatJkgK;
+        std::array<ParcelYear, places> parcels;
     };
     std::shared_ptr<const SeasonalLand> seasonal; // only for settled rotating worlds with water seas and exposed land
     std::array<double, places> snowLine;  // m, where snow of a year outlasts it. HUGE_VAL if that is above all heights here
@@ -391,7 +408,7 @@ inline const char* missing(const Causes& c, const Result& r) {
     return nullptr;
 }
 inline Climate workedOut(const Body& body) { // for any body. climateOf and climateFacing are the ways in
-    constexpr int bands = 18, steps = 24, years = 400; constexpr double most = 1e5, least = .1; // Pa of carbon dioxide between which it may move
+    constexpr int bands = 18, steps = ParcelYear{}.size(), years = 400; constexpr double most = 1e5, least = .1; // Pa of carbon dioxide between which it may move
     Climate out;
     if (!(body.gravity > 0) || !std::isfinite(body.gravity)) return nothing("surface gravity must be finite and positive");
     if (body.pressure > 2) return nothing("denser air than the model was tried on");
@@ -451,10 +468,18 @@ inline Climate workedOut(const Body& body) { // for any body. climateOf and clim
     if (out.settled && !incident.empty()) {
         seasonal = std::make_shared<Climate::SeasonalLand>();
         seasonal->seaShare = sea;
+        seasonal->basePa = c.pressure;
+        seasonal->carbonPa = c.carbon;
+        seasonal->molarMassG = c.molar * 1000;
+        seasonal->heatJkgK = c.heat;
     }
     for (int i = 0; i < Climate::places; ++i) { // each place lies on the edge of two bands
         const Band &a = r.bands[std::max(0, i - 1)], &b = r.bands[std::min(bands - 1, i)]; Band here = a; double sum = 0;
         for (int s = 0; s < steps; ++s) here.land[s] = (a.land[s] + b.land[s]) / 2, here.frost[s] = (a.frost[s] + b.frost[s]) / 2, sum += ((1 - a.sea) * a.land[s] + a.sea * a.water[s] + (1 - b.sea) * b.land[s] + b.sea * b.water[s]) / 2;
+        // Preserve the inputs to heights() before monthly averaging.
+        // Vapour pressure is nonlinear in temperature.
+        if (seasonal) for (int s = 0; s < steps; ++s)
+            seasonal->parcels[i][s] = {here.land[s], model.initialVaporPa(here.land[s]), here.frost[s] > 1};
         std::vector<double> warm, pressure;
         const auto column = model.heights(here, Climate::rise, Climate::heights, &warm, seasonal ? &pressure : nullptr);
         const auto month = [](const std::vector<double>& field, int row, int s) {
