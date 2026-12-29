@@ -74,7 +74,7 @@ for key, prop in query("gallery", moon, radius=5)[moon].items():
     elif key.startswith("bodies.site-"):
         assert prop["status"] == ("available" if key == "bodies.site-elevation" else "unsupported"), prop
     elif isinstance(prop, dict):
-        reason = "no provider" if key in ("bodies.irradiance","bodies.column-epoch-ice") else "point"
+        reason = "no provider" if key in ("bodies.irradiance","bodies.column-epoch-ice","bodies.column-band-ice") else "point"
         assert prop["value"] is None and reason in prop["none"]
 
 circular = """{"id":"star","candidates":0}
@@ -109,7 +109,7 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "column-pressure", "column-radius", "column-gravity", "column-mass",
     "column-temperature", "column-water-fraction", "column-water-pressure",
     "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock", "column-ice-sheet",
-    "column-seasonal-ice", "column-epoch-ice")}
+    "column-seasonal-ice", "column-epoch-ice", "column-band-ice")}
 season, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.seasonal-ice"]
 assert {(r["name"], r["unit"]) for r in season["requires"]} >= {
     ("settled",""), ("gas-column","molecule/m2"), ("climate-pressure","bar"), ("gravity","m/s2")}

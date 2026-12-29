@@ -327,7 +327,8 @@ int main(int argc, char** argv) {
         QJsonObject out{{"id", id}};
         const auto body = catalogue.value(id);
         wish.sheet = {};
-        if (!wish.names && (body.contains("level-ice-extinction") || body.contains("level-east-wind"))) {
+        if (!wish.names && (body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
+                            body.contains("level-ice-latitude"))) {
             wish.sheet = [&,body](double radiusM, QJsonObject& record, QStringList& notices) {
                 return looks::sheet(bodies, kept, body, radiusM, epoch, sheets, wish.maps, record, notices);
             };

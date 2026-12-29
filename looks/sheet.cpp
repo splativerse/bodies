@@ -22,6 +22,7 @@ looks::Sheets looks::registerSheet(graph::Module& module) {
     std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
+        needs.push_back({R::Property,kind,"level-ice-latitude","degree"});
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
     }
@@ -40,6 +41,7 @@ graph::Observation observe(const QJsonArray& catalogue, const QJsonObject& kept,
     frames::registerProviders(providers);
     frames::registerLift(module,providers);
     frames::registerStock(module,providers);
+    frames::registerEpochIce(module,providers);
     frames::registerSheet(module,providers);
     const auto& rule = providers.registered().at("bodies.column-ice-sheet");
     detail["provider"] = QString::fromStdString(rule.name);
@@ -107,6 +109,7 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
         if (result.value.number == 0) return omit("Zero optical depth.");
         const auto sheet = std::static_pointer_cast<const weather::Sheet>(result.value.whole);
         if (!sheet) return omit("Missing sheet data.");
+        if (sheet->band) detail["band"] = weather::describeBand(*sheet->band);
         detail["radiusRatio"] = sheet->radiusRatio;
         detail["driftRadPerSec"] = sheet->driftRadPerSec;
         detail["phaseRad"] = sheet->phaseRad;

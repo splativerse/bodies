@@ -242,6 +242,12 @@ over a globe, state `level-ice-extinction` in m²/kg (unit token `m2/kg`)
 and `level-east-wind` in m/s. Extinction is nonnegative. Signed equatorial
 speed is relative to the rotating body. Neither has a generated default.
 
+To take the parcel from a planet's current orbital season, also set
+`level-ice-latitude` in degrees. Choose a multiple of 10 from −90 to 90.
+This selects a single [source band](../sample/README.md#a-seasonal-ice-band).
+Omit the supplied parcel fields. The seasonal trial has its own reference
+pressure, radius, composition, water supply and starting temperature.
+
 The [clear gas provider](atmosphere.md) resolves molecular columns,
 scale heights and three-band optical depths. The guide shows how to
 vary pressure and absorption independently for the same world.

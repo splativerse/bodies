@@ -491,11 +491,18 @@ features painted on that map can remain visible underneath.
 Inspect `render.<id>.sheet` for the provider revision, status and actual
 representation. A rendered sheet carries peak optical depth, radius ratio,
 drift in radians per second and the SHA-256 of its uncompressed RGBA pixels.
-The 512 × 256 PNG stores the same linear mask in each colour channel, with
+The PNG stores the same linear mask in each colour channel, with
 opaque alpha. Ray applies the drift at the selected epoch. The albedo
 `(0.92 0.95 1)` is illustrative. Zero depth, missing data or missing renderer
 support leave the map alone and include a reason. Local terrain, family
 views and quick previews do not generate a sheet.
+
+A planet can use `level-ice-latitude` to request a
+[seasonal source](../sample/README.md#a-seasonal-ice-band). Supply wind
+and extinction as above. Read `render.<id>.sheet.band` for source latitude,
+step and mass per area. Read `width` and `height` for the actual mask size.
+Only the supplied global parcel always uses 512 × 256. The horizontal
+extent of a seasonal source is independent of the vertical thickness.
 
 If `distant` also advertises `sheet-band` and the sample resolves a
 width, Looks adds `(thickness RATIO)` inside `sheet`. The record reports

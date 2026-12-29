@@ -251,6 +251,34 @@ carrier molar mass stay fixed. Water remains mixed even past saturation.
 The model ignores latent heat, depletion and vapour loading, which can
 matter especially in light gases. No clouds or optical depth are implied.
 
+### A seasonal ice band
+
+A host can select one latitude for the whole scene. For example, inspect
+the sheet at the equator while taking the ice supply from 80° north.
+
+```sh
+build/bin/system 704 --with climate --set 'p2.level-ice-latitude=80 degree' \
+  --set 'p2.level-east-wind=25 m/s' --set 'p2.level-ice-extinction=2 m2/kg' |
+  build/bin/sample p2 0 0 1 0 0 p2 | jq '.targets[0]["bodies.column-ice-sheet"]'
+```
+
+The [band provider](epoch_ice.h) runs the epoch trial at the selected
+10° grid latitude even when the probe lies elsewhere. Its output
+`bodies.column-band-ice` is a retained mass per area. The sheet carries
+`band.latitudeDeg`, zero-based `band.step` and `band.iceKgM2`. Expect
+positive peak depth and zero depth at this probe. Supplying any parcel
+inputs alongside the latitude is unsupported. Missing steps stay absent.
+
+The band runs 5° either side of the selected latitude, clipped at the
+poles. Its mean vertical optical depth on the coarse map equals retained
+mass per area times stated extinction. Integrate the quantised, bilinearly
+filtered mask with spherical area weights. The margins allow the filter
+to reach zero at each boundary. The mask has 1,024 rows and 2,048 columns,
+falling to 1,024 columns from 60° and 512 from 80° in either hemisphere.
+The shape and fine detail are illustrative. The trial estimates neither
+horizontal coverage nor particle sizes. For the slab geometry, drift and
+probe conventions see below.
+
 ### Suspended ice and optical depth
 
 The [stock provider](stock.h) uses the dry ascent as a pressure grid.
@@ -274,7 +302,7 @@ mass. The carrier alone supplies heat capacity and sets the pressure
 scale. All particles are retained. There is no nucleation delay,
 entrainment, precipitation or exchange with the surface.
 
-The [sheet provider](sheet.h) requires positive ice in both cases
+For a supplied parcel, the [sheet provider](sheet.h) requires positive ice in both cases
 to draw a layer. Two zeroes give zero depth. One zero leaves the field
 unknown. For positive stock, supply `level-ice-extinction` in m²/kg.
 Zero is transparent. For a visible layer also supply `level-east-wind`
@@ -300,7 +328,7 @@ equivalent width of 1,872 m. The upper limit reduces it to 1,619 m
 around a centroid 3,238 m above the stated pressure level.
 
 The [spherical field](../modules/weather/sheet.h) distributes this mean
-over a 512 × 256 mask. The seed and host select the pattern. Rotation
+over a 512 × 256 global mask. The seed and host select the pattern. Rotation
 and wind set a characteristic band spacing when both are available.
 Normalisation weights each row by its area after quantisation.
 `bodies.column-ice-sheet` gives the peak vertical depth of the coarse

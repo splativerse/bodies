@@ -55,7 +55,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["value"] = a;
     }
     landscape::describe(out,sample,provider);
-    if (provider.name == "bodies.column-epoch-ice" && v.whole) {
+    if ((provider.name == "bodies.column-epoch-ice" || provider.name == "bodies.column-band-ice") && v.whole) {
         const auto trial = std::static_pointer_cast<const frames::EpochIce>(v.whole);
         out["latitudeDeg"] = trial->latitudeDeg;
         out["step"] = trial->step;
@@ -63,8 +63,8 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["yearSeconds"] = checked(trial->yearSeconds);
         out["solarDeclinationDeg"] = checked(trial->solarDeclinationDeg);
         out["pressurePa"] = checked(trial->pressurePa);
-        out["startK"] = checked(trial->startK);
-        out["waterKgM2"] = checked(trial->waterKgM2);
+        out["startK"] = checked(trial->parcel.startK);
+        out["waterKgM2"] = checked(trial->parcel.waterKgM2);
     }
     if (provider.name == "bodies.column-seasonal-ice" && v.whole) {
         const auto data = std::static_pointer_cast<const frames::SeasonalIce>(v.whole);
@@ -99,6 +99,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     }
     if (provider.name == "bodies.column-ice-sheet" && v.whole) {
         const auto field = std::static_pointer_cast<const weather::Sheet>(v.whole);
+        if (field->band) out["band"] = weather::describeBand(*field->band);
         out["width"] = field->width;
         out["height"] = field->height;
         out["radiusRatio"] = field->radiusRatio;

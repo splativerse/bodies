@@ -1,17 +1,22 @@
 #pragma once
-#include "column.h"
+#include "epoch_ice.h"
+#include <QJsonObject>
 #include "../modules/weather/stock.h"
 #include "../modules/weather/sheet.h"
 #include <QCryptographicHash>
 #include <QString>
 
 namespace weather {
+inline QJsonObject describeBand(const Sheet::Band& band) {
+    return {{"latitudeDeg",band.latitudeDeg},{"step",band.step},{"iceKgM2",band.iceKgM2}};
+}
+
 inline QString rgbaSha256(const auto& sheet) {
-    QByteArray pixels;
-    pixels.reserve(4*int(sheet.pixels.size()));
+    QByteArray pixels(4*int(sheet.pixels.size()),Qt::Uninitialized);
+    auto* dest = pixels.data();
     for (const auto value : sheet.pixels) {
-        for (int c = 0; c < 3; ++c) pixels.append(char(value));
-        pixels.append(char(255));
+        for (int c = 0; c < 3; ++c) *dest++ = char(value);
+        *dest++ = char(255);
     }
     return QString::fromLatin1(QCryptographicHash::hash(pixels,QCryptographicHash::Sha256).toHex());
 }
@@ -22,8 +27,12 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
     using graph::Entry, graph::Observation, graph::Sample, graph::Status;
     constexpr auto hosts = stars::Planet | stars::Moon;
     using R = graph::Requirement;
+    const auto* zonal = providers.find("bodies.column-band-ice");
+    if (!zonal || zonal->unit != "kg/m2" || !(zonal->kinds & stars::Planet))
+        throw std::invalid_argument("Seasonal sheet requires a compatible band inventory");
     std::vector<R> needs;
     for (const auto* kind : {"planet","moon"}) {
+        needs.push_back({R::Property,kind,"level-ice-latitude","degree"});
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
         needs.push_back({R::Property,kind,"radius","earth"});
@@ -36,18 +45,30 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
     }
     module.extend("bodies.atmosphere.ice-sheet",needs,[](auto&){});
     providers.add({"bodies.column-ice-sheet","",hosts,[](Sample& s, Entry& e) -> Observation {
-        const auto& source = s.inspect(e.id,"bodies.column-ice-stock");
+        const bool seasonal = e.stated.contains("level-ice-latitude") || e.given.contains("level-ice-latitude");
+        const auto& source = s.inspect(e.id,seasonal ? "bodies.column-band-ice" : "bodies.column-ice-stock");
         if (!source.value.is()) return source;
-        if (!source.value.whole) return Observation::absent(Status::Unsupported,"Missing parcel cases");
-        const auto cases = std::static_pointer_cast<const weather::Stock>(source.value.whole);
-        const auto& [low,high] = *cases;
-        if (high.iceKgM2 == 0) {
+        if (!source.value.whole) return Observation::absent(Status::Unsupported,"Missing ice inventory");
+        std::optional<weather::Sheet::Band> band;
+        weather::Parcel low{};
+        double referenceM = 0;
+        if (seasonal) {
+            const auto trial = std::static_pointer_cast<const EpochIce>(source.value.whole);
+            low = trial->parcel;
+            referenceM = trial->radiusM;
+            band = {trial->latitudeDeg,trial->step,low.iceKgM2};
+        } else {
+            const auto cases = std::static_pointer_cast<const weather::Stock>(source.value.whole);
+            low = cases->front();
+            if (!(low.iceKgM2 > 0) && cases->back().iceKgM2 > 0)
+                return graph::Value::nothing("Only one trial produced ice. No common stock to distribute.");
+        }
+        if (low.iceKgM2 == 0) {
             Observation clear = 0.;
-            clear.validity = "Neither trial produced suspended ice. Other absorbers are independent.";
+            clear.validity = seasonal ? "The selected ascent produced no suspended ice." :
+                                        "Neither trial produced suspended ice. Other absorbers are independent.";
             return clear;
         }
-        if (!(low.iceKgM2 > 0))
-            return graph::Value::nothing("Only one trial produced ice. No common stock to distribute.");
         const auto& extinction = s.graph.get(e,"level-ice-extinction");
         if (!column::scalar(extinction) || extinction.origin != graph::Origin::Stated || extinction.number < 0)
             return graph::Value::nothing("Need stated level-ice-extinction");
@@ -59,11 +80,14 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const auto& wind = s.graph.get(e,"level-east-wind");
         if (!column::scalar(wind) || wind.origin != graph::Origin::Stated)
             return graph::Value::nothing("Need stated level-east-wind, including zero for still gas");
-        const auto& radius = s.inspect(e.id,"bodies.column-radius").value;
+        if (!seasonal) {
+            const auto& radius = s.inspect(e.id,"bodies.column-radius").value;
+            if (column::positive(radius)) referenceM = radius.number;
+        }
         const auto& bulk = s.graph.get(e,"radius");
-        if (!column::positive(radius) || !column::positive(bulk))
+        if (!(referenceM > 0) || !column::positive(bulk))
             return graph::Value::nothing("Need the pressure and bulk radii");
-        const double r = radius.number + low.centroidM;
+        const double r = referenceM + low.centroidM;
         auto field = std::make_shared<weather::Sheet>();
         const double bodyRadiusM = bulk.number*stars::physics::earthRadius;
         field->radiusRatio = r/bodyRadiusM;
@@ -79,7 +103,9 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const double spin = column::positive(day) ? 2*stars::physics::pi/(3600*day.number) : 0;
         const double bands = weather::pattern::bandCount(r,spin,std::abs(wind.number));
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
-        if (!weather::distribute(*field,key,bands,low.iceKgM2*extinction.number) || field->depth > 100)
+        field->band = band;
+        const auto latitude = band ? std::optional<int>(band->latitudeDeg) : std::nullopt;
+        if (!weather::distribute(*field,key,bands,low.iceKgM2*extinction.number,latitude) || field->depth > 100)
             return Observation::absent(Status::Unsupported,"Sheet peak optical depth outside (0,100]");
         weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id));
         const auto direction = radialSite(s,e);
@@ -89,7 +115,11 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         }
         Observation out = field->depth;
         out.value.whole = field;
-        out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
+        if (band) {
+            out.resolutionM = source.resolutionM;
+            out.validity = "Coarse peak optical depth for one seasonal band. Hypothetical sea-level ascent, "
+                           "full retention, stated extinction and rigid wind. No local cloud forecast.";
+        } else out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
                        "its ice centroid. Illustrative structure, rigid drift in the rotating body frame.";
         if (field->thicknessRatio > 0)
             out.validity += " Uniform slab from the ice variance, bounded by the ascent. Illustrative detail can double local depth.";
@@ -98,6 +128,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         else
             out.validity += " Thin sheet, vertical spread unresolved.";
         return out;
-    },false,false,"2","Visible ice optical depth at the crest of the drifting field"});
+    },false,false,"3","Visible ice optical depth at the crest of the drifting field"});
 }
 } // namespace frames

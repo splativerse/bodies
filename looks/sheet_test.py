@@ -217,3 +217,47 @@ with tempfile.TemporaryDirectory() as folder:
         maps = Path(folder) / f"{host}-{resolved}"
         maps.mkdir()
         test(seed, host, place, layer, maps, resolved)
+
+
+def seasonal(maps, latitude=80, *extra, keep=False):
+    flags = [flag for setting in (f"ice-latitude={latitude} degree", "east-wind=25 m/s",
+                                  "ice-extinction=2 m2/kg", *extra)
+             for flag in ("--set", "p2.level-" + setting)]
+    raw = run(system, "704", "--with", "climate", *(["--keep"] if keep else []), *flags)
+    facts = json.loads(run(sample, "p2", "0", "0", "0", "0", "0", "p2", data=raw))["targets"][0]
+    observed = facts["bodies.column-ice-sheet"]
+    source = facts["bodies.column-band-ice"]
+    if latitude != 80 or extra:
+        assert observed["status"] == source["status"] == "unsupported"
+        assert observed["value"] is None and "band" not in observed
+        return
+    scene = json.loads(run(looks, "p2", "--place", "globe", "--epoch", "0", "--ray-forms", details,
+                           "--scenes", scenes, "--plate", plate, "--maps", maps, data=raw))
+    loaded = scene["render"]["p2"]["sheet"]
+    assert loaded["geometry"] == "band" and loaded["status"] == "available"
+    assert source["value"] > 0 and source["step"] == 9
+    assert loaded["band"] == observed["band"] == dict(latitudeDeg=80, step=9, iceKgM2=source["value"])
+    assert loaded["depth"] == observed["value"]
+    for key in ("rgbaSha256", "driftRadPerSec", "radiusRatio", "thicknessRatio", "width", "height"):
+        assert loaded[key] == observed[key]
+    if Image:
+        with Image.open(Path(maps)/loaded["picture"]) as image:
+            assert image.size == (512, 1024)
+            assert hashlib.sha256(image.convert("RGBA").tobytes()).hexdigest() == loaded["rgbaSha256"]
+
+
+with tempfile.TemporaryDirectory() as folder:
+    seasonal(folder)
+    seasonal(folder, keep=True)
+    seasonal(folder, 81)
+    seasonal(folder, 80, "temperature-min=230 K")
+
+# A selected latitude cannot manufacture a seasonal land climate on
+# an airless world, a groundless atmosphere or an unsupported moon.
+for seed, host in [("10", "p9"), ("278", "p7"), ("1", "p5.m1")]:
+    raw = run(system, seed, "--with", "climate", "--set", f"{host}.level-ice-latitude=80 degree",
+              "--set", f"{host}.level-east-wind=25 m/s", "--set", f"{host}.level-ice-extinction=2 m2/kg")
+    facts = json.loads(run(sample, host, "0", "0", "1", "0", "0", host, data=raw))["targets"][0]
+    sheet = facts["bodies.column-ice-sheet"]
+    assert sheet["status"] == "inapplicable" and sheet["value"] is None
+    assert not {"band", "probe", "rgbaSha256"}.intersection(sheet)

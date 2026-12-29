@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numeric>
+#include <optional>
 #include <vector>
 
 namespace weather {
@@ -16,9 +17,11 @@ struct Detail {
 struct Sheet {
     double radiusRatio = 1, depth = 0, driftRadPerSec = 0, phaseRad = 0;
     double thicknessRatio = 0, probeLatitudeDeg = 0, probeLongitudeDeg = 0;
-    static constexpr int width = 512, height = 256;
+    int width = 512, height = 256;
     std::vector<unsigned char> pixels;
     Detail detail;
+    struct Band { int latitudeDeg, step; double iceKgM2; };
+    std::optional<Band> band;
 };
 
 namespace pattern {
@@ -92,31 +95,82 @@ inline double coverage(uint64_t key, double bands, double lat, double lon) {
     const double density = .40 + .43*stripe + .22*large + .26*clumps + .19*detail + .10*thread;
     return smooth(std::clamp(density,0.,1.));
 }
+
+// A climate cell bounds the available stock. Within it, break the
+// centreline into fronts with a meandering axis and feathered margins.
+// Use spherical coordinates for the noise so it closes at the date line.
+inline double front(uint64_t key, double lat, double lon, int centre) {
+    const double c = std::cos(lat), y = std::sin(lat);
+    const double x = c*std::sin(lon), z = c*std::cos(lon);
+    const double eddy = noise(key+5,13*x,13*y,13*z);
+    const double shear = noise(key+6,31*x,31*y,31*z);
+    const double fine = noise(key+7,58*x,58*y,58*z);
+    const double offset = (lat*180/pi-centre)/5;
+    const double curl = noise(key+8,96*x,96*y,96*z);
+    const double angle = offset - .44*eddy - .23*shear - .12*fine - .055*curl;
+    const auto ramp = [](double v) { return smooth(std::clamp(v,0.,1.)); };
+    const double edge = ramp((.90-std::abs(offset))/.52);
+    const double ridge = ramp((.76-std::abs(angle))/.63);
+    const double breaks = ramp(.52 + .95*shear + .53*fine + .29*curl);
+    return edge*ridge*breaks;
+}
+
+// Integrate the linear interpolation basis of one row against cos(latitude).
+// At either pole the last half pixel is constant instead of a linear ramp.
+inline double rowArea(int j, int height) {
+    const double d = pi/height;
+    if (j == 0 || j == height-1)
+        return 1 - 2*std::sin(d/2)*std::cos(d)/d;
+    return std::sin((j+.5)*d)*2*(1-std::cos(d))/d;
+}
 } // namespace pattern
 
 // Conserve the area mean vertical optical depth after 8-bit quantisation.
 // A quantised maximum is always 255 so depth is also the field peak.
-inline bool distribute(Sheet& out, uint64_t key, double bands, double mean) {
-    constexpr int w = Sheet::width, h = Sheet::height;
+inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
+                       std::optional<int> latitudeDeg = {}) {
+    if (latitudeDeg && (*latitudeDeg < -90 || *latitudeDeg > 90 || *latitudeDeg % 10)) return false;
+    // Give a 10 degree cell about 57 rows. Meridians converge near a
+    // pole, so fewer columns there still resolve a similar arc length.
+    out.height = latitudeDeg ? 1024 : 256;
+    out.width = !latitudeDeg || std::abs(*latitudeDeg) >= 80 ? 512 :
+                std::abs(*latitudeDeg) >= 60 ? 1024 : 2048;
+    const int w = out.width, h = out.height;
     std::vector<double> density(w*h);
     double peak = 0;
-    for (int j=0; j<h; ++j) for (int i=0; i<w; ++i) {
-        const double value = pattern::coverage(key,bands,pattern::pi*(.5-(j+.5)/h),
-                                                2*pattern::pi*((i+.5)/w-.5));
-        density[j*w+i] = value;
-        peak = std::max(peak,value);
+    for (int j=0; j<h; ++j) {
+        const double y = .5-(j+.5)/h;
+        // Each texel contributes up to one row pitch either side of its centre.
+        if (latitudeDeg && std::abs(180*y-*latitudeDeg) + 180./h > 5) continue;
+        // Every longitude samples the same point where the map clamps to a pole.
+        const bool pole = latitudeDeg && (j == 0 || j == h-1);
+        const double lat = pattern::pi*(pole ? std::copysign(.5,y) : y);
+        for (int i=0; i<w; ++i) {
+            const double lon = pole ? 0 : 2*pattern::pi*((i+.5)/w-.5);
+            double value = pattern::coverage(key,bands,lat,lon);
+            if (latitudeDeg) value *= pattern::front(key,lat,lon,*latitudeDeg);
+            density[j*w+i] = value;
+            peak = std::max(peak,value);
+        }
     }
     if (!(peak > 0)) return false;
     double sum = 0, area = 0;
     out.pixels.resize(w*h);
     for (int j=0; j<h; ++j) {
-        const double weight = std::sin(pattern::pi*(j+.5)/h);
+        const double weight = latitudeDeg ? pattern::rowArea(j,h) : std::sin(pattern::pi*(j+.5)/h);
         for (int i=0; i<w; ++i) {
             const int index = j*w+i;
             out.pixels[index] = static_cast<unsigned char>(std::lround(255*density[index]/peak));
             sum += out.pixels[index]*weight;
         }
         area += w*weight;
+    }
+    if (latitudeDeg) {
+        // The supplied column is a mean over the full climate cell, including
+        // its clear margins. Longitude interpolation preserves the row sum.
+        const double south = std::max(-90,*latitudeDeg-5)*pattern::pi/180;
+        const double north = std::min(90,*latitudeDeg+5)*pattern::pi/180;
+        area = w*(std::sin(north)-std::sin(south));
     }
     out.depth = mean/(sum/(255*area));
     return std::isfinite(out.depth) && out.depth > 0;

@@ -6,13 +6,12 @@ namespace frames {
 struct EpochIce {
     int latitudeDeg, step;
     double yearFraction, yearSeconds, solarDeclinationDeg;
-    double pressurePa, startK, waterKgM2;
+    double pressurePa, radiusM;
+    weather::Parcel parcel;
 };
 
-inline graph::Observation epochIce(graph::Sample& s, graph::Entry& e) {
+inline graph::Observation iceAtLatitude(graph::Sample& s, graph::Entry& e, int latitude) {
     using graph::Observation, graph::Status;
-    const auto direction = radialSite(s,e);
-    if (!direction.value.is()) return direction;
     const auto& ground = s.graph.get(e,"ground").text;
     const auto& air = s.graph.get(e,"air").text;
     if (ground == "no" || air == "lost" || air == "frozen")
@@ -39,7 +38,6 @@ inline graph::Observation epochIce(graph::Sample& s, graph::Entry& e) {
     constexpr int count = climate::ParcelYear{}.size();
     if (phase >= 1) phase = 0;
     const int step = int(count*phase);
-    const int latitude = climateLatitude(direction.value.list.front());
     std::string reason;
     const auto year = climate::parcelSeason(s.graph,e,latitude,reason,spring);
     if (!year) return Observation::absent(Status::Unknown,reason);
@@ -49,12 +47,37 @@ inline graph::Observation epochIce(graph::Sample& s, graph::Entry& e) {
     Observation out = parcel->iceKgM2;
     out.value.whole = std::make_shared<EpochIce>(EpochIce{
         latitude, step, phase, period.number*86400, declination*180/places::pi,
-        year->pressurePa, parcel->startK, parcel->waterKgM2});
+        year->pressurePa, year->radiusM, *parcel});
     out.resolutionM = year->resolutionM;
     out.validity = "Primary orbit only. Equal time steps from northern spring or periapsis for zero tilt. "
                    "End-of-step sea-level land conditions with fixed climate composition, model humidity "
                    "and full retention. No particle count, opacity or local weather inferred.";
     return out;
+}
+
+inline graph::Observation epochIce(graph::Sample& s, graph::Entry& e) {
+    const auto direction = radialSite(s,e);
+    if (!direction.value.is()) return direction;
+    return iceAtLatitude(s,e,climateLatitude(direction.value.list.front()));
+}
+
+// The source of a zonal sheet belongs to the host, independently of the
+// observer's current probe. Never move the band with the camera.
+inline graph::Observation bandIce(graph::Sample& s, graph::Entry& e) {
+    using graph::Observation, graph::Status;
+    const auto& latitude = s.graph.get(e,"level-ice-latitude");
+    if (!column::scalar(latitude) || latitude.origin != graph::Origin::Stated)
+        return Observation::absent(Status::Unknown,"Need stated level-ice-latitude");
+    if (std::abs(latitude.number) > 90 || std::fmod(latitude.number,10) != 0)
+        return Observation::absent(Status::Unsupported,"Choose a 10 degree climate grid latitude");
+    for (const auto name : {"level-radius","level-pressure","level-temperature-min","level-temperature-max",
+                            "level-water-fraction-min","level-water-fraction-max","level-dry-exponent","level-molar-mass"})
+        if (e.stated.contains(name) || e.given.contains(name))
+            return Observation::absent(Status::Unsupported,"Cannot combine a seasonal band with a supplied parcel");
+    const auto here = radialSite(s,e);
+    if (here.value.is() && climateLatitude(here.value.list.front()) == latitude.number)
+        return s.inspect(e.id,"bodies.column-epoch-ice");
+    return iceAtLatitude(s,e,int(latitude.number));
 }
 
 inline void registerEpochIce(graph::Module& module, graph::Providers& providers) {
@@ -67,5 +90,9 @@ inline void registerEpochIce(graph::Module& module, graph::Providers& providers)
     module.extend("bodies.atmosphere.epoch-ice",needs,[](auto&){});
     providers.add({"bodies.column-epoch-ice","kg/m2",stars::Planet,epochIce,false,false,"1",
                    "Retained ice on a half-pressure lift during the current orbital season"});
+    needs.push_back({R::Property,"planet","level-ice-latitude","degree"});
+    module.extend("bodies.atmosphere.band-ice",needs,[](auto&){});
+    providers.add({"bodies.column-band-ice","kg/m2",stars::Planet,bandIce,false,false,"1",
+                   "Retained ice at the selected climate latitude for a zonal layer"});
 }
 } // namespace frames
