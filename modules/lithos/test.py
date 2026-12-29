@@ -83,9 +83,58 @@ def compare(executable, reference_root):
     print(f"Matched native defaults and {len(fixtures)} recipes, max absolute error {maximum:.3g}")
 
 
+def compare_meshes(executable):
+    fixtures = records("specimens")
+    wear = [dict(seed=seed, patch=row["patch"], level=row["level"], sphericity=value)
+            for row in records("wear")
+            for seed, value in zip(row["seeds"], row["sphericity"])]
+    if len(fixtures) != 137 or len(wear) != 192:
+        raise ValueError("Incomplete surface fixtures")
+    cases = fixtures + wear
+    data = "".join(f"{inputs(case)} {case['level']}\n" for case in cases)
+    result = subprocess.run([executable, "--meshes"], input=data,
+                            text=True, stdout=subprocess.PIPE, check=True)
+    lines = result.stdout.splitlines()
+    if len(lines) != len(cases):
+        raise ValueError("Wrong number of meshes")
+    maxima = {}
+    for case, line in zip(cases, lines):
+        values = list(map(float, line.split()))
+        if len(values) != 36:
+            raise ValueError("Incomplete mesh measurements")
+        key = (case["seed"], case["patch"], case["level"])
+
+        def check(field, reference, actual, scale=1.):
+            error = abs(reference - actual) / scale
+            if not math.isfinite(error) or error > 1e-6:
+                raise ValueError(f"{key} {field} expected {reference}, got {actual}, error {error}")
+            maxima[field] = max(maxima.get(field, 0.), error)
+
+        check("sphericity", case["sphericity"], values[7])
+        if "probes" not in case:
+            continue
+        if values[:2] != [case["vertices"], case["triangles"]]:
+            raise ValueError(f"{key} wrong topology")
+        size = max(case["sizeM"])
+        for reference, actual in zip(case["sizeM"], values[2:5]):
+            check("span", reference, actual, size)
+        for field, i in (("area", 5), ("volume", 6), ("massKg", 8)):
+            check(field, case[field], values[i], case[field])
+        probes = iter(values[9:])
+        for probe in case["probes"]:
+            for field, vector in zip(("position", "normal", "color"), probe):
+                for reference in vector:
+                    check(field, reference, next(probes), size if field == "position" else 1.)
+    print(f"Matched {len(fixtures)} meshes and {len(wear)} wear cases. Maximum errors {maxima}")
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("executable")
     cli.add_argument("--reference", help="also compare against a separate Lithos reference checkout")
+    cli.add_argument("--meshes", action="store_true", help="compare native surface measurements")
     args = cli.parse_args()
-    compare(args.executable, args.reference)
+    if args.meshes:
+        compare_meshes(args.executable)
+    else:
+        compare(args.executable, args.reference)

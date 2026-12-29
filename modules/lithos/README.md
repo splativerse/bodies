@@ -6,13 +6,13 @@ volatile mantle. In the reference study, both start at mean sphericity
 samples fall to 0.783. The channel rounds the ice while surface loss
 opens pits on the mantle. These are illustrative generator results.
 
-## Native recipe evaluation
+## Native recipes and geometry
 
 Link the optional C++17 target `bodies_lithos`. The [library](lithos.h)
 resolves the material, origin, grain grade, nominal density, optical
-coefficients and twelve shape and wear values. It keeps the seed, form
-and fabric for a later geometry stage. Native geometry, deposit placement,
-graph registration and scene integration remain open.
+coefficients and twelve shape and wear values. Use `express` to inspect
+these values without allocating a mesh. Use `specimen` to sample a
+[formation](geometry.cpp) with the same inputs at detail levels 1–6.
 
 ```cpp
 #include <lithos/lithos.h>
@@ -22,17 +22,39 @@ p.sizeMm = 450;
 p.exposure = 100;
 auto rounded = lithos::express(lithos::referenceSite("Titan"), p);
 auto pitted = lithos::express(lithos::referenceSite("Pluto"), p);
+auto stone = lithos::specimen(lithos::referenceSite("Titan"), p, 5);
+double sphericity = stone.sphericity;
 ```
 
 Pass a resolved `lithos::Site` directly for an authored setting. Its
 weights are independent of the recipe controls. `liquid` drives transport,
 `solvent` enables chemical attack and `volatileLoss` drives surface loss.
 The `volatileMantle` flag enables the full volatile response on non-ice
-material. Keep unresolved sites outside the evaluator. Invalid categories
+material. Optional `tint` sets the coating color in packed sRGB, defaulting
+to the base material. `Frost::Cavities` and `Frost::Mantle` add the
+study's two frost color responses independently of physical surface loss.
+Keep unresolved sites outside the evaluator. Invalid categories
 and out-of-range inputs throw `std::invalid_argument`.
 
-Build independently from the Bodies checkout. The native controls test
-runs without Python, Qt, Life, Latentverse or the original study.
+The mesh contains the resolved expression, local vertices with area-weighted
+unit normals and linear RGB, and outward-facing indexed triangles. Use
+`sizeM`, `areaM2`, `volumeM3` and `massKg` for measurements. Mass assumes
+uniform nominal density. Colors include the study's directional and
+cavity shading. The model has no external light or renderer dependency.
+
+The seed fixes the joint planes, fragments, seams, impact rims and noise
+before sampling. Level L uses 20 × 4ᴸ triangles, from 80 to 81,920.
+The library caches the welded sampling grid for each requested level.
+V1 fits each sampled mesh to the requested longest span, centered in XZ
+with Y up and its lowest point at zero. A different level can shift
+extrema, local vertex coordinates, area and volume. Keep physical
+placement and coverage independent of these measurements. Deposit
+placement, graph registration and scene integration remain separate work.
+
+Build independently from the Bodies checkout. The native controls and
+geometry tests run without Python, Qt, Life, Latentverse or the original
+study. The sampling order, simplex noise and color conversion follow
+[Three.js](THREE-LICENSE.txt).
 
 ```sh
 cmake -S modules/lithos -B build-lithos
@@ -43,7 +65,12 @@ ctest --test-dir build-lithos -V
 With Python 3.9+, `lithos-recipe` compares the native defaults and 137
 specimens. Labels and seeds must agree exactly. The absolute tolerance
 of 1e−12 permits small differences in floating-point operation order.
-The [exporter](recipe.py) also writes v1 JSON and checks the fixtures.
+`lithos-surfaces` compares the 137 mesh records, including all three
+vertex probes, and 192 wear samples. Counts must match exactly. The
+1e−6 tolerance applies to relative errors for area, volume and mass,
+fractions of longest span for dimensions and positions, and absolute
+errors for sphericity, normals and colors. The [exporter](recipe.py)
+also writes v1 JSON and checks the fixtures.
 
 ```sh
 python3 modules/lithos/recipe.py --check
