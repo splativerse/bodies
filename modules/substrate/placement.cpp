@@ -84,7 +84,8 @@ FragmentScenario exampleScenario() {
     return {"example-1",{1.2,.08,.0015},.6,.35,.75,.25};
 }
 
-Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario, Limits limits) {
+static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario,
+                            Limits limits, std::optional<double> sourceLimitM) {
     if (cell.id.empty() || site.host.empty() || !std::isfinite(cell.widthM) || cell.widthM <= 0 ||
         cell.widthM != 2 * site.point.radius || !valid(scenario) ||
         limits.blocks < 0 || limits.chips < 0 || limits.grains < 0)
@@ -102,6 +103,8 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
     const bool sea = material == "water";
     if (!sea && material != "mineral" && material != "ice")
         return unavailable(Status::Unsupported,"No fragment model for this constituent");
+    if (sourceLimitM && material != "mineral")
+        return unavailable(Status::Inapplicable,"A mineral block source needs mineral support");
     if (!sea) {
         if (site.slope.status != Status::Available) return {site.slope,Support::None,{},{}};
         const auto& grade = site.slope.value;
@@ -126,6 +129,7 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
         blocks = exposure(*cell.relief,cell.widthM);
         out.count.validity = "Mineral block exposure estimated from nearby banks and local relief. No transport history.";
     }
+    if (sourceLimitM) out.count.validity += " Block spans limited by a supplied source and intact piece size.";
     auto seed = graph::keyed(site.bodySeed,"substrate.fragments/1");
     for (auto part : {&site.point.reality,&site.point.revision,&site.host,&cell.id,&scenario.revision,&material})
         seed = graph::keyed(seed,*part);
@@ -148,7 +152,18 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
         // the loop even when the expected grain count is in the millions.
         for (int slot=0; slot<maxTrials; ++slot) {
             const auto key = graph::mixed(graph::mixed(seed+i)+slot);
-            const double scale = i==0 ? 1 + scenario.blockAreaSpread*(2*unit(key+5)-1) : 1;
+            const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
+            double scale = i==0 ? 1 + scenario.blockAreaSpread*(2*unit(key+5)-1) : 1;
+            if (i==0 && sourceLimitM) {
+                // major = diameter * sqrt(scale / aspect). Truncate the
+                // distribution before sampling to avoid a pile at the cap.
+                const double ratioLimit = *sourceLimitM / diameter;
+                const double upper = ratioLimit*ratioLimit*aspect;
+                const double lower = 1-scenario.blockAreaSpread;
+                if (upper < lower) continue; // no complete block at this aspect
+                if (upper < 1+scenario.blockAreaSpread)
+                    scale = lower + unit(key+5)*(upper-lower);
+            }
             const double share = areaShare*scale;
             if (share > remaining) break;
             remaining -= share; // rejected and hidden trials still reserve their budget
@@ -157,7 +172,6 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
             // IDs and decisions across delivery budgets and worker order.
             if (i == 0 && blocks && unit(key+6) >= blocks->at(2*x/cell.widthM,2*y/cell.widthM))
                 continue;
-            const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
             const double major = diameter*std::sqrt(scale)/std::sqrt(aspect), minor = major*aspect;
             const double radius = .5*major;
             if (std::any_of(occupied.begin(),occupied.end(),[&](const Disk& other) {
@@ -176,5 +190,19 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
     }
     out.count.value = double(out.fragments.size());
     return out;
+}
+
+Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario, Limits limits) {
+    return distribute(cell,site,scenario,limits,{});
+}
+
+Placement placeFromSource(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario,
+                          Limits limits, BlockSource source) {
+    if (!(std::isfinite(source.featureSpanM) && source.featureSpanM > 0 &&
+          std::isfinite(source.intactSpanM) && source.intactSpanM > 0 &&
+          source.releaseFraction > 0 && source.releaseFraction <= 1))
+        throw std::invalid_argument("Invalid source dimensions or release fraction");
+    return distribute(cell,site,scenario,limits,
+                      std::min(source.featureSpanM*source.releaseFraction,source.intactSpanM));
 }
 } // namespace substrate

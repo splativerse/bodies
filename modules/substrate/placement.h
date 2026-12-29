@@ -61,4 +61,12 @@ struct Placement {
 
 Placement place(const Cell&, const SurfaceEstimate&, const FragmentScenario&, Limits);
 
+
+// Only a supplied mineral source constrains block sizes. The intact span
+// is a bound on the longest unbroken piece, not mean joint spacing.
+struct BlockSource {
+    double featureSpanM, releaseFraction, intactSpanM;
+};
+Placement placeFromSource(const Cell&, const SurfaceEstimate&, const FragmentScenario&, Limits, BlockSource);
+
 } // namespace substrate

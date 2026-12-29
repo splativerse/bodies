@@ -144,6 +144,55 @@ This approximates exposed blocks at a slope break. It cannot identify a
 fault, fold or formation age. It advances no sediment, infers no water
 and does not require a climate history. See the [paired survey](https://github.com/splativerse/splativerse/blob/main/docs/reference/milestone-6.md#where-do-boulders-collect).
 
+## How large a block can a source supply?
+
+Use `placeFromSource` for a supplied mineral source. Keep ordinary
+`place` when the origin is unknown. A local bank suggests relief but
+does not establish a cliff, its fracture pattern or the path to this cell.
+
+```cpp
+auto sizes = substrate::exampleScenario();
+sizes.revision = "source-study-1";
+sizes.blockAreaSpread = .70;
+const substrate::BlockSource bank{20., .1, 1.6};
+auto pieces = substrate::placeFromSource(cell, site, sizes, {6,13,16}, bank);
+```
+
+The first input is the span of the contributing feature in metres.
+The second is the largest fraction that could detach together. The
+third bounds the longest intact piece in metres. Take the smaller of
+the detachable span and intact limit. This independent limit reflects
+the distinction between [detachment and fragmentation](https://georisk.upc.edu/es/shared/articles_pdf/Corominas_et_al_Rocexs2017.pdf#page=2).
+The fraction is a scenario assumption. No universal proportionality
+to cliff height is known here.
+
+For each sampled aspect *a*, a block with nominal plan diameter *d*
+and area multiplier *s* has length *d* × √(*s* / *a*). Restrict the
+upper end of *s* to *a* × (limit / *d*)² before sampling. This avoids
+assigning every oversized piece the same length. The existing lower
+bound stays fixed. If no block fits, the area stays unresolved. Chips
+and grains retain their own size laws and respect the new clearance.
+The source cannot enlarge the underlying recipe or supply more cover.
+
+Run `ctest --test-dir build -R substrate-fragments -V`. The matched
+comparison uses 128 independent cell IDs at one mineral observation
+with six visible blocks each, a release fraction of 0.1 and a 1.6 m
+intact limit.
+
+| Feature span | Upper bound | 95th percentile of visible lengths |
+| --- | ---: | ---: |
+| 9 m | 0.9 m | 0.894 m |
+| 12 m | 1.2 m | 1.183 m |
+| 20 m | 1.6 m | 1.567 m |
+| 200 m | 1.6 m | 1.567 m |
+
+At 200 m a tighter intact limit of 0.9 m reproduced the 9 m case
+exactly. A 2 m feature left only smaller layers visible. The matched
+test deliberately holds candidate keys fixed. Version a new source
+model in the scenario revision before adopting it. No live provider
+currently assigns these parameters. [Wear](../lithos/README.md#fresh-fracture-and-mechanical-abrasion)
+is independent of this size limit.
+
 ## Identity and area
 
 Use a stable reality and generation revision in the sample. Give each

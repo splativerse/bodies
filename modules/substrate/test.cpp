@@ -66,6 +66,66 @@ void verify(const SurfaceEstimate& site, Support support, const FragmentScenario
     }
 }
 
+void checkSource(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
+    auto sizes = rules;
+    sizes.revision = "source-study-1";
+    sizes.blockAreaSpread = .70;
+    auto square = cell;
+    const auto equal = [](const Placement& a, const Placement& b) {
+        CHECK(a.residualCover==b.residualCover);
+        CHECK(std::equal(a.fragments.begin(),a.fragments.end(),b.fragments.begin(),b.fragments.end(),same));
+    };
+    const auto trial = [&](double span, double intact, Limits budget) {
+        return placeFromSource(square,rock,sizes,budget,{span,.1,intact});
+    };
+    std::array<std::vector<double>,3> spans;
+    for (int n=0; n<128; ++n) {
+        square.id = std::to_string(n);
+        const auto small = trial(9,1.6,limits), medium = trial(12,1.6,limits), tall = trial(20,1.6,limits);
+        equal(tall,trial(200,1.6,limits));
+        equal(small,trial(200,.9,limits));
+        equal(place(square,rock,sizes,limits),trial(200,20,limits));
+        const auto tiny = trial(2,1.6,limits);
+        CHECK(tiny.residualCover->at(2)==rock.cover.value.list[2] && !tiny.fragments.empty());
+        CHECK(tiny.fragments.front().layer==Layer::Chip);
+        const auto few = trial(12,1.6,{0,limits.chips,limits.grains});
+        const auto firstSmall = std::find_if(medium.fragments.begin(),medium.fragments.end(),
+            [](const Fragment& f){ return f.layer!=Layer::Block; });
+        CHECK(std::equal(firstSmall,medium.fragments.end(),few.fragments.begin(),few.fragments.end(),same));
+        CHECK(few.residualCover->at(2)==rock.cover.value.list[2]);
+        const std::array<const Placement*,3> cases{&small,&medium,&tall};
+        for (size_t i=0;i<cases.size();++i) {
+            double area = cases[i]->residualCover->at(2);
+            for (const auto& b : cases[i]->fragments) {
+                for (const auto& other : cases[i]->fragments) if (&b!=&other)
+                    CHECK(std::hypot(b.eastM-other.eastM,b.northM-other.northM)>=(b.axesM[0]+other.axesM[0])/2);
+                if (b.layer!=Layer::Block) continue;
+                const double cap = std::array<double,3>{.9,1.2,1.6}[i];
+                CHECK(b.axesM[0] <= cap+1e-12 && b.axesM[0] >= 1.2*std::sqrt(.3)-1e-12);
+                area += M_PI/4*b.axesM[0]*b.axesM[1]/(square.widthM*square.widthM);
+                spans[i].push_back(b.axesM[0]);
+            }
+            CHECK(std::abs(area-rock.cover.value.list[2])<1e-12);
+        }
+    }
+    double last = 0;
+    for (auto& row : spans) {
+        CHECK(row.size()==128*size_t(limits.blocks));
+        std::sort(row.begin(),row.end());
+        const double p95 = row[(row.size()*95-1)/100];
+        CHECK(p95>last);
+        std::cout << "Source study, " << row.size() << " blocks, p95 major axis " << p95 << " m\n";
+        last = p95;
+    }
+    CHECK(placeFromSource(square,ice,sizes,limits,{20,.1,1.6}).count.status==Status::Inapplicable);
+    for (const auto& invalid : {BlockSource{0,.1,1},BlockSource{2,1.1,1},BlockSource{2,.1,NAN}}) {
+        bool refused = false;
+        try { placeFromSource(square,rock,sizes,limits,invalid); }
+        catch (const std::invalid_argument&) { refused=true; }
+        CHECK(refused);
+    }
+}
+
 void checkRelief(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
     const auto blocks = [&](const SurfaceEstimate& site, Cell square) {
         auto result = place(square,site,rules,{6,0,0});
@@ -126,6 +186,7 @@ int main(int argc, char** argv) try {
     }
     CHECK(contact(R"({"id":"star","seed":10})","p13",0,1.).cover.value.list==frozen.cover.value.list);
     checkRelief(rock,dryIce);
+    checkSource(rock,dryIce);
     verify(rock,Support::Ground,rules);
     verify(dryIce,Support::Ground,rules);
     verify(frozen,Support::FrozenSea,rules);
