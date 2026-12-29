@@ -58,3 +58,25 @@ ctest --test-dir build -R '^(regolith|soil|landscape)$' --output-on-failure
 The isolated test covers a closed grid, wet receivers, a shifted sea
 datum, zero supply and mobility, and the edge limit. The sampler tests
 cover shared terrain observations, missing batches and unsupported hosts.
+
+## Gravity on a surveyed slope
+
+The independent `bodies.surface.slope-load` extension needs the surveyed
+interface phase, footprint grade and a reference gravity for both planet
+and moon kinds. It can operate on exposed ice or mineral terrain without
+a sea, atmosphere, assumed layer or Life provider.
+
+For grade *s* and reference gravity *g*, the magnitudes in m/s² are
+
+- `bodies.slope-normal` = *g* / hypot(1, *s*), directed into the plane.
+- `bodies.slope-downhill` = *g* × *s* / hypot(1, *s*), along the plane.
+  A level surface has zero downhill pull even when its aspect is undefined.
+
+Each result uses the grade's support across the footprint diameter.
+A solid centre is necessary. Water, a continuous frozen sea with no
+ground profile, an unresolved surface phase and a footprint too small for
+the terrain source retain their separate reasons for absence. Reusing the
+body's reference gravity neglects local mass anomalies, altitude, rotation
+and tides. These components do not establish surface strength or movement.
+The [controlled slope comparison](https://github.com/splativerse/splativerse/blob/main/tests/terrain_guide/README.md#hold-the-slope-fixed-and-vary-gravity)
+uses them independently of the loose layer scenario.

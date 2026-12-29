@@ -1,5 +1,6 @@
 #include "frames.h"
 #include "landscape.h"
+#include <regolith/loads.h>
 #include "../modules/surface/landscape.h"
 #include "thermal.h"
 #ifdef BODIES_HAS_LIFE
@@ -116,6 +117,7 @@ int main(int argc, char** argv) try {
     if (terrain) {
         surface::registerLandscape(module,providers,frames::radialSite,probe);
         landscape::registerInterface(module,providers);
+        regolith::registerLoads(module, providers, stars::Planet | stars::Moon);
         landscape::registerRegolith(module,providers);
         landscape::registerShelf(module,providers);
         landscape::registerDrainage(module,providers);

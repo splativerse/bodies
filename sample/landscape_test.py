@@ -34,12 +34,29 @@ def missing(row, status):
 schema = run(land,"--schema")
 names = {m["name"] for m in schema["extensions"]}
 assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure",
-        "bodies.surface.liquid","bodies.surface.regolith"} <= names
+        "bodies.surface.liquid","bodies.surface.regolith","bodies.surface.slope-load"} <= names
 original = at(profiles=())
 assert "bodies.landscape-spacing" not in original
 assert "bodies.liquid-depth" not in original
 assert "bodies.regolith-depth" not in original
+loads = ("bodies.slope-downhill", "bodies.slope-normal")
+assert all(name not in original for name in loads)
+
+
+def check_loads(row, gravity):
+    along, normal = (row[name] for name in loads)
+    grade = row["bodies.site-grade"]
+    for fact in (along, normal):
+        assert fact["unit"] == "m/s2" and fact["status"] == "available"
+        assert fact["resolutionM"] == grade["resolutionM"]
+        assert fact["value"] >= 0
+    a, b = along["value"], normal["value"]
+    assert math.isclose(math.hypot(a,b), gravity, rel_tol=1e-5)
+    assert math.isclose(a/b, grade["value"])
+
+
 dry = at()
+check_loads(dry, 2.50095)
 assert dry["bodies.regolith-depth"]["status"] == "unsupported"
 assert dry["bodies.liquid-depth"]["status"] == "inapplicable"
 assert all(dry[k] == v for k,v in original.items())
@@ -91,6 +108,11 @@ for seed, host, status, material in (
     assert row["bodies.interface-material"]["value"] == material
     assert row["bodies.interface-phase"]["value"] == ("solid" if material else None)
     assert row["bodies.liquid-depth"]["status"] == ("inapplicable" if material else status)
+    expected = row["bodies.site-grade"]["status"] if material else status
+    for key in loads:
+        assert row[key]["status"] == expected and row[key]["value"] is None
+moon = at("p5.m1",radius=26582,data=b'{"id":"star","seed":1}')
+check_loads(moon, .134319)
 with TemporaryDirectory() as tmp:
     probe = Path(tmp)/"probe"
     probe.write_bytes((here/"terrain_fixture.py").read_bytes())
@@ -123,7 +145,7 @@ def compare_seam(probe):
         assert all(math.isclose(i,j,abs_tol=1e-6) for i,j in zip(x,y,strict=True))
     assert a["bodies.catchment-area"]["route"] == b["bodies.catchment-area"]["route"]
     assert a["bodies.drain-outlet"]["value"] == b["bodies.drain-outlet"]["value"]
-    for field in ("sky-view","slope-incidence"):
+    for field in ("sky-view","slope-incidence","slope-downhill","slope-normal"):
         assert math.isclose(a["bodies."+field]["value"], b["bodies."+field]["value"], abs_tol=1e-7)
     return east
 
@@ -184,7 +206,10 @@ else:
     probe.chmod(0o700)
     requests = probe.with_suffix(".batch")
     extensions = {e["name"]: e["requires"] for e in run(land,"--schema",probe=probe)["extensions"]}
-    for suffix in ("landscape","drainage","exposure","liquid"):
+    for kind in ("planet", "moon"):
+        assert any(r.get("kind") == kind and r["name"] == "gravity" and r["unit"] == "m/s2"
+                   for r in extensions["bodies.surface.slope-load"])
+    for suffix in ("landscape","drainage","exposure","liquid","slope-load"):
         needs = extensions["bodies.surface."+suffix]
         assert any(r["kind"] == "ray.terrain" and r["name"] == "footprints" and r["fields"] == ["1"]
                    for r in needs)
@@ -233,6 +258,8 @@ else:
     volume = "bodies.depression-volume"
     assert measured["targets"][0][volume]["value"] == 0
     bowl = seam(probe, 180, mode="bowl")["targets"][0]
+    check_loads(bowl,12.2659)
+    assert bowl[loads[0]]["value"] == 0
     assert bowl["bodies.regolith-depth"]["value"] == 1
     assert bowl["bodies.regolith-depth"]["resolutionM"] == 8
     assert bowl["bodies.regolith-in"]["value"] == .5 and bowl["bodies.regolith-out"]["value"] == 0
@@ -241,6 +268,7 @@ else:
     assert bowl[volume]["status"] == "available" and bowl[volume]["unit"] == "m3"
     assert bowl[volume]["value"] == 32 and bowl[volume]["resolutionM"] == 2
     wet = seam(probe, 180, mode="wet")["targets"][0]
+    assert all(wet[key]["status"] == "inapplicable" for key in loads)
     assert wet["bodies.regolith-depth"]["value"] == .5
     assert wet["bodies.regolith-rooting"]["status"] == "inapplicable"
     assert wet["bodies.interface-material"]["value"] == "water"
