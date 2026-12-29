@@ -183,6 +183,13 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
                                         {"repeats",tile.repeats},{"rgbaSha256",weather::rgbaSha256(tile)}};
             const auto resolved = weather::depthsAt(*field,lat,lon,true);
             probe["resolvedDepth"] = resolved.total;
+            if (field->taper) {
+                out["taper"] = *field->taper;
+                const auto bounds = field->profile->bounds(resolved.insetFraction);
+                probe["insetFraction"] = resolved.insetFraction;
+                probe["baseRadiusRatio"] = bounds.baseRadiusRatio;
+                probe["topRadiusRatio"] = bounds.topRadiusRatio;
+            }
             if (field->upper) {
                 probe["lowerResolvedDepth"] = resolved.lower;
                 probe["upperResolvedDepth"] = resolved.upper;

@@ -55,6 +55,27 @@ differ from the latitude's mean even before adding fine detail.
   Select a [single band](../../sample/README.md#a-seasonal-ice-band) in a
   separate query for a latitude-specific vertical profile.
 
+## Vary the thickness of one band
+
+At the same site and epoch, select only the source at 80° N.
+Set the maximum local reduction in thickness to 75%.
+
+```sh
+build/bin/system 704 --with climate --set 'p2.level-ice-latitude=80 degree' \
+  --set 'p2.level-east-wind=25 m/s' --set 'p2.level-ice-extinction=0.25 m2/kg' \
+  --set p2.level-ice-taper=0.75 |
+  build/bin/sample p2 0 0.984807753012208 0.1736481776669304 36000 0 p2 |
+  jq '.targets[0]["bodies.column-ice-sheet"] | {taper, profile, probe}'
+```
+
+The probe reports an inset fraction of about 0.381. Its geometric
+bounds lie at 1.000467 and 1.001560 bulk radii. Set the taper to zero
+and the interval expands to the full profile thickness. Both probes
+give a resolved depth of about 0.000397. At the equator this band
+has zero depth regardless of its geometric bounds. The
+[profile calculation](../../sample/README.md#local-ice-profile-bounds)
+is illustrative and uses the same detail map as the optical field.
+
 ## Reuse regional patterns
 
 The sampler and Looks share a [local pattern cache](../../sample/sheet_patterns.cpp).

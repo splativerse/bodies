@@ -293,6 +293,12 @@ Without either upper input the entire field follows the first wind.
 With a resolved profile and both winds, `level-ice-deformation` from
 zero to one controls the bending of a shared cloud outline. Omit it
 to move the two copies independently.
+
+With one wind, a resolved four-bin profile and fine detail, the optional
+[local taper](../sample/README.md#local-ice-profile-bounds)
+`level-ice-taper` sets the maximum fractional reduction in thickness
+between 0 and 0.75 inclusive. The input has no units or generated default.
+
 Choose either nonnegative `level-ice-extinction` in `m2/kg`
 or a fraction `level-ice-retained` and a remaining particle count
 `level-ice-particles` in `1/m2`. These inputs have no generated defaults.

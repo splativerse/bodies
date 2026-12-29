@@ -37,6 +37,8 @@ looks::Layers looks::registerLayers(graph::Module& module) {
     if (flow) forms.emplace_back("sheet-flow");
     const bool depth16 = module.supports("ray","distant",{"sheet-depth16"});
     if (depth16) forms.emplace_back("sheet-depth16");
+    const bool taper = detail && profile && module.supports("ray","distant",{"sheet-taper"});
+    if (taper) forms.emplace_back("sheet-taper");
     std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
@@ -49,9 +51,10 @@ looks::Layers looks::registerLayers(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-ice-slip",""});
         needs.push_back({R::Property,kind,"level-ice-deformation",""});
+        needs.push_back({R::Property,kind,"level-ice-taper",""});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
-    return {true,band,detail,profile,shear,flow,depth16,veil};
+    return {true,band,detail,profile,shear,flow,depth16,taper,veil};
 }
 
 namespace {
@@ -265,6 +268,25 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
             detail["reason"] = fallback;
             notices << id + " uses a thin atmospheric sheet. " + fallback;
         }
+        if (sheet->taper) {
+            // Both forms must actually reach Ray. A rounded profile edge
+            // or a failed tile write can invalidate advertised support.
+            QString reason;
+            if (!fallback.isEmpty()) reason = fallback;
+            else if (!supported.profile) reason = "Ray lacks distant sheet-profile support.";
+            else if (!profile) reason = "Profile faces outside Ray's precision.";
+            else if (!detail.contains("detail")) reason = detail["detailReason"].toString();
+            else if (!supported.taper) reason = "Ray lacks distant sheet-taper support.";
+            else if (sheet->upper || sheet->flow) reason = "Ice taper requires a single wind.";
+            else {
+                detail["taper"] = *sheet->taper;
+                thickness += " (taper " + number(*sheet->taper) + ")";
+            }
+            if (!reason.isEmpty()) {
+                detail["taperReason"] = reason;
+                notices << id + " omits ice taper. " + reason;
+            }
+        }
         record["sheet"] = detail;
         return "\n  (sheet \"" + path + "\" (radius " + number(radius) + ") (depth "
             + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo "
@@ -323,7 +345,8 @@ QString looks::layers(const QJsonArray& catalogue, const QJsonObject& kept, cons
     Layer ice{body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
               body.contains("level-ice-retained") || body.contains("level-ice-particles") ||
               body.contains("level-ice-source") || body.contains("level-ice-latitude") || body.contains("level-upper-east-wind") ||
-              body.contains("level-ice-slip") || body.contains("level-ice-deformation")};
+              body.contains("level-ice-slip") || body.contains("level-ice-deformation") ||
+              body.contains("level-ice-taper")};
     Layer haze{false};
     for (auto it = body.begin(); it != body.end(); ++it)
         if (it.key().startsWith("level-haze-")) haze.requested = true;

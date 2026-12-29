@@ -103,6 +103,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-ice-slip",""});
         needs.push_back({R::Property,kind,"level-ice-deformation",""});
+        needs.push_back({R::Property,kind,"level-ice-taper",""});
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"day","hour"});
     }
@@ -155,6 +156,17 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
         const bool upper = e.stated.contains("level-upper-east-wind") || e.given.contains("level-upper-east-wind");
         const bool slip = e.stated.contains("level-ice-slip") || e.given.contains("level-ice-slip");
+        const bool deform = e.stated.contains("level-ice-deformation") || e.given.contains("level-ice-deformation");
+        if (e.stated.contains("level-ice-taper") || e.given.contains("level-ice-taper")) {
+            if (!field->profile)
+                return Observation::absent(Status::Unsupported,"Need a resolved four-bin ice profile for level-ice-taper");
+            if (upper || slip || deform)
+                return Observation::absent(Status::Unsupported,"level-ice-taper requires one wind without slip or deformation");
+            const auto& amount = s.graph.get(e,"level-ice-taper");
+            if (!column::scalar(amount) || amount.origin != graph::Origin::Stated || amount.number < 0 || amount.number > .75)
+                return graph::Value::nothing("Need stated level-ice-taper between zero and 0.75");
+            field->taper = amount.number;
+        }
         if (regional && (upper || slip))
             return Observation::absent(Status::Unsupported,"Regional ice has one common wind and no separate upper profile");
         const auto& day = s.graph.get(e,"day");
@@ -194,7 +206,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                 return Observation::absent(Status::Unsupported,"Unsupported upper sheet speed or epoch");
             field->upper = {rate,phase};
         }
-        if (e.stated.contains("level-ice-deformation") || e.given.contains("level-ice-deformation")) {
+        if (deform) {
             if (!field->profile)
                 return Observation::absent(Status::Unsupported,"Need a four-bin ice profile for level-ice-deformation");
             if (!field->upper)
@@ -224,6 +236,8 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const auto detailKey = graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id);
         if (regional) patterns::detail(*field,detailKey,angularWidth);
         else weather::addDetail(*field,detailKey,angularWidth);
+        if (field->taper && !field->detail.repeats)
+            return Observation::absent(Status::Unsupported,"Need fine detail for level-ice-taper");
         const auto direction = radialSite(s,e);
         if (direction.value.is()) {
             field->probeLatitudeDeg = direction.value.list[0];
@@ -264,10 +278,12 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             out.validity += " Thin sheet, vertical spread unresolved.";
         if (field->profile) {
             out.validity += " Four bins share the sampled pressure interval weights.";
+            if (field->taper)
+                out.validity += " Fine detail contracts the profile about its optical centroid at fixed local depth.";
             if (weather::firstIceRise(low) > 0)
                 out.validity += " First ice ramp starts at dry saturation above the reference.";
         }
         return out;
-    },false,false,"10","Peak visible ice optical depth of the coarse mask before drift"});
+    },false,false,"11","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

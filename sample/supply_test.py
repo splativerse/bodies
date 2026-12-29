@@ -96,3 +96,9 @@ for seconds in (0, 12957624, 0):
     assert sheet["value"] > optics["value"] > 0
     history.append((optics, sheet))
 assert history[0] == history[2] and history[1][0]["value"] < history[0][0]["value"]
+
+# A tapered band has geometric bounds even outside its source latitude.
+outside = observe(704, "p2", latitude, "ice-extinction=0.25 m2/kg", "east-wind=25 m/s", "ice-taper=0.5")
+sheet = outside["bodies.column-ice-sheet"]
+assert sheet["taper"] == .5 and sheet["probe"]["insetFraction"] > 0
+assert sheet["probe"]["opticalDepth"] == sheet["probe"]["resolvedDepth"] == 0

@@ -85,9 +85,43 @@ int main() try {
     for (int lat=-90; lat<=90; lat+=10)
         CHECK(std::abs(depthAt(field,lat,-180,true)-depthAt(field,lat,180,true)) < 1e-10);
 
+    field.profile = weather::OpticalProfile{1.002,.001,{.04,.22,.35,.39}};
+    // Include partial pole fade and the date line. The same detail
+    // sample must drive both the optical depth and the local faces.
+    const auto original = field;
+    field.taper = .75;
+    for (int lat : {-90,-87,0,87,90}) {
+        const auto left = weather::depthsAt(field,lat,-180,true);
+        const auto right = weather::depthsAt(field,lat,180,true);
+        CHECK(std::abs(left.insetFraction-right.insetFraction) < 1e-10);
+        if (std::abs(lat) == 90) CHECK(left.insetFraction == 0 && right.insetFraction == 0);
+        const double u = -field.phaseRad/(2*weather::pattern::pi), v = .5-lat/180.;
+        const double d = weather::bilinear(field.detail,u*field.detail.repeats,v*field.detail.repeats/2,true);
+        const double t = std::min(1.,10*std::cos(lat*degree));
+        CHECK(std::abs(left.insetFraction-.75*t*t*(3-2*t)*(1-d)) < 1e-12);
+        CHECK(left.total == depthAt(original,lat,-180,true));
+        const auto& profile = *field.profile;
+        const auto [base,top] = profile.bounds(left.insetFraction);
+        const double width = profile.thicknessRatio;
+        CHECK(base >= profile.radiusRatio-width/2 && top <= profile.radiusRatio+width/2);
+        CHECK(std::abs((top-base)/width-(1-left.insetFraction)) < 1e-12);
+        // Integrate the contracted bins in bulk radii. Neither depth
+        // nor its first moment around the centre of the body may move.
+        double depth = 0, moment = 0, expected = 0;
+        for (int i = 0; i < 4; ++i) {
+            const double share = left.total*profile.fractions[i];
+            const double extinction = share*4/width/(1-left.insetFraction);
+            const double binDepth = extinction*(top-base)/4;
+            depth += binDepth;
+            moment += binDepth*(base+(i+.5)*(top-base)/4);
+            expected += share*(profile.radiusRatio-width/2+(i+.5)*width/4);
+        }
+        CHECK(std::abs(depth-left.total) < 1e-11 && std::abs(moment-expected) < 1e-11);
+    }
+    field.taper.reset();
+
     // Longitude shifts of either half preserve each row's area. Use
     // unequal optical weights and a non-integral shift in both masks.
-    field.profile = weather::OpticalProfile{1.002,.001,{.04,.22,.35,.39}};
     field.upper = Sheet::Drift{-1e-5,-.185};
     CHECK(std::abs(integral(field)/2-mean) < 1e-11);
     for (int lat=-90; lat<=90; lat+=10) {

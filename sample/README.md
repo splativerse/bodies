@@ -549,6 +549,37 @@ Use the same weights for `lowerResolvedDepth` and `upperResolvedDepth`
 to obtain `resolvedDepth`. The mask peak bounds the combined coarse
 column even when the two maxima move apart.
 
+### Local ice profile bounds
+
+Try `--set p5.level-ice-taper=0.75` on the supplied 5775 parcel with
+one wind. A [single seasonal band](../modules/weather/README.md#vary-the-thickness-of-one-band)
+also works. The experiment requires a four-bin profile and fine detail.
+Regional sheets, a second wind, slip and deformation are unsupported
+with this setting, even when the supplied amount is zero.
+
+`bodies.column-ice-sheet.taper` records the stated maximum reduction
+in thickness, a fraction from 0 to 0.75. Omit the setting to omit the
+local bounds. Zero reports the full profile interval. A clear sheet
+with zero global depth has no profile or probe.
+
+Let `d` be the bilinear fine tile sample in [0,1] at the wind phase,
+before polar fade. The detail weight `w` is the same smoothstep used
+for resolved depth. Number the four equal bins from 0 at the bottom.
+In units of the original profile thickness, the model computes
+
+    inset = taper * w * (1 - d)
+    centroid = sum(profile.fractions[i] * (i + 0.5) / 4)
+    base = inset * centroid
+    top = 1 - inset * (1 - centroid)
+
+Read `probe.insetFraction` for the inset. The sampler reports the two
+geometric bounds as `probe.baseRadiusRatio` and `probe.topRadiusRatio`
+in bulk radii measured from the body centre. Both use the nested
+`profile` interval. The outer slab, masks and profile shares stay fixed.
+Divide each bin's extinction per metre by `1 - inset` to preserve
+`probe.resolvedDepth` and its optical centroid. Zero depth means
+no ice, even where the geometric bounds span a finite interval.
+
 ### Upper drift from ascent
 
 Use `--set p5.level-ice-slip=1` with the lower wind in the supplied

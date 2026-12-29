@@ -615,6 +615,22 @@ reports the actual midpoint and width in `radiusRatio` and
 The profile works with or without a detail map. Without a usable
 profile Looks keeps the uniform slab when it fits.
 
+Set `level-ice-taper` to a fraction from 0 to 0.75 to vary both faces
+of a four-bin profile with the fine tile. At a raw tile value `d` from
+zero to one, Ray moves each bin boundary a fraction
+`taper × weight × (1 − d)` of the way toward the optical centroid.
+The weight fades with the same pole and footprint limits as the tile.
+Each bin keeps its share of the local vertical optical depth. This
+illustrative geometry uses one wind. A second wind, ascent slip or
+deformation makes the request unsupported.
+
+With `sheet-taper`, Looks adds `(taper K)` only after it has written
+both `profile` and `detail`. The record gives the applied value in
+`render.<id>.sheet.taper`, including an explicit zero. An absent
+control leaves that field out. If the reader lacks support, a face
+loses precision or the tile write fails, the sheet keeps its usable
+geometry and `taperReason` explains the omission.
+
 With a usable profile and `sheet-shear`, a stated
 `level-upper-east-wind` adds `(upper-drift RATE)` in radians per second.
 The lower two bins follow `drift` and the upper two follow `upper-drift`,

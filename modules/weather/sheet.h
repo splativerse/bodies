@@ -13,6 +13,17 @@ namespace weather {
 struct OpticalProfile {
     double radiusRatio, thicknessRatio;
     std::array<double,4> fractions{}; // Shares of vertical optical depth, bottom first.
+
+    struct Bounds { double baseRadiusRatio, topRadiusRatio; };
+    Bounds bounds(double insetFraction) const {
+        // Contract every bin about the same optical centroid. Its share
+        // stays fixed, so extinction per unit length grows by 1/(1-inset).
+        double centroid = 0;
+        for (size_t i = 0; i < fractions.size(); ++i)
+            centroid += fractions[i]*(i+.5)/fractions.size();
+        return {radiusRatio-thicknessRatio/2 + thicknessRatio*insetFraction*centroid,
+                radiusRatio+thicknessRatio/2 - thicknessRatio*insetFraction*(1-centroid)};
+    }
 };
 
 // A clear base and an icy first step bracket the onset of saturation.
@@ -128,6 +139,7 @@ struct Sheet {
     std::optional<Drift> upper;
     std::optional<Momentum> momentum;
     std::optional<Flow> flow;
+    std::optional<double> taper;
 };
 
 namespace pattern {
@@ -343,27 +355,31 @@ inline double bilinear(const auto& map, double x, double y, bool repeatY) {
     return pattern::blend(row((top+h)%h),row((top+1)%h),v-top)/(map.precision == 16 ? 65535 : 255);
 }
 
-struct Depths { double lower, upper, total; };
+struct Depths { double lower, upper, total, insetFraction = 0; };
 
 inline Depths depthsAt(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved = false) {
     const double lat = latitudeDeg*pattern::pi/180, v = .5-latitudeDeg/180;
     const auto u = [longitudeDeg](double phase) { return .5 + longitudeDeg/360-phase/(2*pattern::pi); };
     const auto coarse = [&](double phase) { return bilinear(field,u(phase),v,false)*field.depth; };
-    const auto column = [&](double depth, double phase, double n) {
-        if (!resolved || !n) return depth;
-        const double detail = bilinear(field.detail,u(phase)*n,v*n/2,true);
-        const double fade = pattern::smooth(std::clamp(std::cos(lat)/.10,0.,1.));
-        return depth*(1+(2*detail-1)*fade);
-    };
     const double envelope = coarse(field.flow ? field.flow->phaseAt(std::sin(lat)) : field.phaseRad);
-    const double n = field.detail.repeats;
-    const double lower = column(envelope,field.phaseRad,n);
+    const double n = resolved ? field.detail.repeats : 0;
+    // cos(pi/2) can leave a tiny longitude-dependent inset at the pole.
+    const double fade = n && std::abs(latitudeDeg) < 90 ?
+        pattern::smooth(std::clamp(std::cos(lat)/.10,0.,1.)) : 0;
+    const auto tile = [&](double phase, double repeats) {
+        return repeats ? bilinear(field.detail,u(phase)*repeats,v*repeats/2,true) : .5;
+    };
+    const auto multiplier = [fade](double detail) { return 1+(2*detail-1)*fade; };
+    const double detail = tile(field.phaseRad,n);
+    const double lower = envelope*multiplier(detail);
+    if (field.taper)
+        return {lower,lower,lower,*field.taper*fade*(1-detail)};
     // A half turn of the upper tile keeps the two views distinct even at
     // epoch zero. Without flow, preserve the original two independent maps.
-    if (!field.upper || !field.profile || (field.flow ? !resolved || !n : field.upper->phaseRad == field.phaseRad))
+    if (!field.upper || !field.profile || (field.flow ? !n : field.upper->phaseRad == field.phaseRad))
         return {lower,lower,lower};
-    const double upper = column(field.flow ? envelope : coarse(field.upper->phaseRad),
-                                field.upper->phaseRad,field.flow ? -n : n);
+    const double upper = (field.flow ? envelope : coarse(field.upper->phaseRad)) *
+                         multiplier(tile(field.upper->phaseRad,field.flow ? -n : n));
     const auto& f = field.profile->fractions;
     // Weight whole columns, with the detail sampled at each column's phase.
     // Bound the result even when the four shares round to just over one.

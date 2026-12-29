@@ -477,6 +477,49 @@ for seconds, speed, sheet in [(86400, 150, advanced), (86400, -150, backward),
     assert 0 <= probe["opticalDepth"] <= sheet["value"]
 
 
+# Contract the sampled interval without changing either mask or column depth.
+schema = json.loads(run(sample, "--schema"))
+extension, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.ice-sheet"]
+assert {(r["kind"], r["name"], r["unit"]) for r in extension["requires"]} >= {
+    (kind, "level-ice-taper", "") for kind in ("planet", "moon")}
+for invalid in ("-0.001", "0.751", "nan", "inf"):
+    rejected = subprocess.run([system, "5775", "--set", "p5.level-ice-taper=" + invalid], capture_output=True)
+    assert rejected.returncode and b"level-ice-taper" in rejected.stderr
+
+
+def tapered(seconds, strength, *extra, **options):
+    return giant(*parcel, east, extinction, f"level-ice-taper={strength}", *extra,
+                 seconds=seconds, **options)["ice-sheet"]
+
+
+for conflict in ("level-upper-east-wind=0 m/s", "level-ice-slip=0", "level-ice-deformation=0"):
+    refused = tapered(0, 0, conflict)
+    assert refused["status"] == "unsupported" and "level-ice-taper" in refused["none"]
+for seconds, original in ((0, first), (86400, advanced), (-86400, backward)):
+    assert "taper" not in original
+    assert not {"insetFraction", "baseRadiusRatio", "topRadiusRatio"}.intersection(original["probe"])
+    for strength in (0, .75):
+        sheet = tapered(seconds, strength)
+        assert sheet["taper"] == strength
+        for key in ("value", "profile", "detail", "rgbaSha256", "radiusRatio", "thicknessRatio", "phaseRad"):
+            assert sheet[key] == original[key]
+        probe = sheet["probe"]
+        assert original["probe"].items() <= probe.items()
+        # At the equator the pole fade is one, so depth gives the raw tile value.
+        inset = strength*(1-probe["resolvedDepth"]/(2*probe["opticalDepth"]))
+        assert math.isclose(probe["insetFraction"], inset)
+        profile = sheet["profile"]
+        centroid = sum((i+.5)*f/4 for i, f in enumerate(profile["fractions"]))
+        width = profile["thicknessRatio"]
+        base = profile["radiusRatio"] - width/2
+        local_width = probe["topRadiusRatio"]-probe["baseRadiusRatio"]
+        assert math.isclose(local_width/width, 1-inset, abs_tol=1e-10)
+        assert math.isclose((probe["baseRadiusRatio"]-base)/width, centroid*inset, abs_tol=1e-10)
+assert tapered(0, .75, replay=True) == tapered(0, .75)
+clear = giant(*parcel, east, "level-ice-extinction=0 m2/kg", "level-ice-taper=0.5")["ice-sheet"]
+assert clear["value"] == 0 and "probe" not in clear
+
+
 # The two winds share a radius and the same map. A rigid field sampled
 # at a different time independently predicts the upper contribution.
 def sheared(seconds, speed, **options):
@@ -587,7 +630,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "10" and sheet["value"] > 0
+    assert sheet["revision"] == "11" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324
@@ -672,7 +715,8 @@ assert sheet["value"] > 0 and "thicknessRatio" not in sheet and "radius range" i
 _, touching = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
                      *trace(.002, .004), molar, "level-dry-exponent=0.28", east, "level-ice-extinction=1 m2/kg")
 assert "thicknessRatio" in touching["ice-sheet"] and "profile" not in touching["ice-sheet"]
-_, unresolved = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
-                       *trace(.002, .004), molar, "level-dry-exponent=0.28", east,
-                       "level-ice-extinction=1 m2/kg", "level-ice-slip=1")
-assert unresolved["ice-sheet"]["status"] == "unsupported"
+for option in ("level-ice-slip=1", "level-ice-taper=0.5"):
+    _, unresolved = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
+                           *trace(.002, .004), molar, "level-dry-exponent=0.28", east,
+                           "level-ice-extinction=1 m2/kg", option)
+    assert unresolved["ice-sheet"]["status"] == "unsupported" and "profile" in unresolved["ice-sheet"]["none"]

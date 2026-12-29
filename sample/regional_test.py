@@ -109,7 +109,8 @@ for seconds, latitude in [(36000, 0), (36001, 70), (12957624, 80), (36000, -90)]
 
 clear = field_at(704, 'p2', wind, 'ice-extinction=0 m2/kg')
 assert clear[supply_key] == row[supply_key] and clear[sheet_key]['value'] == 0 and 'rgbaSha256' not in clear[sheet_key]
-for extra in ('ice-latitude=80 degree', 'temperature-min=240 K', 'upper-east-wind=10 m/s', 'ice-slip=0.5'):
+for extra in ('ice-latitude=80 degree', 'temperature-min=240 K', 'upper-east-wind=10 m/s', 'ice-slip=0.5',
+              'ice-taper=0'):
     assert field_at(704, 'p2', wind, extinction, extra)[sheet_key]['status'] == 'unsupported'
 assert field_at(704, 'p2', wind, 'ice-retained=0.5', 'ice-particles=1000000 1/m2')[optics_key]['status'] == 'unsupported'
 for seed, host, status in [(10, 'p9', 'inapplicable'), (5775, 'p5', 'inapplicable'), (685713, 'p2', 'unknown')]:

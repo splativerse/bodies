@@ -21,6 +21,7 @@ details = bands.replace("sheet-band", "sheet-band sheet-detail")
 profiles = details.replace("sheet-detail", "sheet-detail sheet-profile")
 shear = profiles.replace("sheet-profile", "sheet-profile sheet-shear")
 flow = shear.replace("sheet-shear", "sheet-shear sheet-flow")
+taper = profiles.replace("sheet-profile", "sheet-profile sheet-taper")
 
 
 def run(*args, data=None):
@@ -29,19 +30,26 @@ def run(*args, data=None):
 
 def registered(capabilities):
     schema = json.loads(run(looks, "--schema", "--ray-forms", capabilities))
-    return next((r["fields"] for m in schema["extensions"] if m["name"] == "bodies.ray.distant.sheet"
-                 for r in m["requires"] if r["type"] == "capability"), [])
+    needs = next((m["requires"] for m in schema["extensions"] if m["name"] == "bodies.ray.distant.sheet"), [])
+    if needs:
+        assert {(r["kind"], r["unit"]) for r in needs if r["type"] == "property" and r["name"] == "level-ice-taper"} == {
+            ("planet", ""), ("moon", "")}
+    return next((r["fields"] for r in needs if r["type"] == "capability"), [])
 
 
 assert registered(forms) == ["light", "picture", "sheet"]
 assert registered(bands) == [*registered(forms), "sheet-band"]
 assert registered(details) == [*registered(bands), "sheet-detail"]
 assert registered(profiles) == [*registered(details), "sheet-profile"]
+assert registered(taper) == [*registered(profiles), "sheet-taper"]
+assert registered(taper.replace("sheet-profile ", "")) == registered(details)
+assert registered(taper.replace("sheet-band ", "")) == registered(forms)
 assert registered(shear) == [*registered(profiles), "sheet-shear"]
 assert registered(flow) == [*registered(shear), "sheet-flow"]
 assert registered(flow.replace("sheet-shear ", "")) == registered(profiles)
 assert registered(shear.replace("sheet-profile ", "")) == registered(details)
 coarse_profiles = profiles.replace("sheet-detail ", "")
+assert registered(taper.replace("sheet-detail ", "")) == registered(coarse_profiles)
 assert registered(coarse_profiles) == [*registered(bands), "sheet-profile"]
 assert registered(coarse_profiles.replace("sheet-band ", "")) == registered(forms)
 assert registered(details.replace("sheet-band ", "")) == registered(forms)
@@ -132,6 +140,12 @@ def test(seed, host, place, settings, maps, resolved):
         assert any(info["reason"] in note for note in row["said"])
         return info
 
+    def untapered(result, reference, reason):
+        layer = result["render"][host]["sheet"]
+        assert result["scene"] == reference["scene"] and "(taper " not in result["scene"]
+        assert "taper" not in layer and reason in layer["taperReason"]
+        assert any(layer["taperReason"] in note for note in result["said"])
+
     wind, extinction = "east-wind=150 m/s", "ice-extinction=20 m2/kg"
     default = view(catalogue())
     assert "sheet" not in default["render"][host] and "(sheet " not in default["scene"]
@@ -141,6 +155,7 @@ def test(seed, host, place, settings, maps, resolved):
     assert "Ray" in omitted(old)["reason"]
     assert omitted(view(catalogue(wind)))["status"] == "unknown"
     assert omitted(view(catalogue("upper-east-wind=0 m/s"), shear))["status"] == "unknown"
+    assert omitted(view(catalogue("ice-taper=0"), taper))["status"] == "unknown"
     assert omitted(view(catalogue(wind, "ice-extinction=0 m2/kg")))["depth"] == 0
     rows = list(map(json.loads, raw.splitlines()))
     # Scene uses a stale derived radius. The provider recomputes it from the graph.
@@ -209,6 +224,41 @@ def test(seed, host, place, settings, maps, resolved):
         assert loaded == rendered == sheet and full["scene"] == capable["scene"] == scene
     check_probes(raw, host, observed, path, tile_path)
     assert view(raw, shear)["render"][host]["sheet"] == applied
+    assert view(raw, taper)["render"][host]["sheet"] == applied and "taper" not in applied
+    shaped = catalogue(wind, extinction, "ice-taper=0.75")
+    if resolved:
+        for amount in (0, 0.75):
+            source = shaped if amount else catalogue(wind, extinction, "ice-taper=0")
+            field = json.loads(run(sample, host, "0", "0", "0", "36000", "0", host,
+                                   data=source))["targets"][0]["bodies.column-ice-sheet"]
+            result = view(source, taper)
+            layer = result["render"][host]["sheet"]
+            assert layer == dict(applied, validity=field["validity"], taper=amount) and field["taper"] == amount
+            assert result["scene"] == profiled["scene"].replace(
+                f'(detail "{tile_path}" {repeats})', f'(detail "{tile_path}" {repeats}) (taper {amount})')
+        if host == "p5":
+            tick = json.loads(run(looks, host, "--quick", "--preview-only", host, "--preview-sheet", maps,
+                                  "--epoch", "36000", "--scenes", scenes, "--ray-forms",
+                                  taper.replace("track focus", "track focus epoch-focus"), data=shaped))
+            assert tick["previewSheet"] == layer
+            for capabilities, reference, reason in [
+                (profiles, profiled, "sheet-taper"), (forms, row, "sheet-band"),
+                (taper.replace("sheet-profile ", ""), full, "sheet-profile"),
+                (taper.replace("sheet-detail ", ""), coarse, "sheet-detail"),
+            ]:
+                untapered(view(shaped, capabilities), reference, reason)
+            # A reader can support detail even if the tile cannot be saved.
+            tile_path.unlink()
+            tile_path.mkdir()
+            untapered(view(shaped, taper), coarse, "write failed")
+            tile_path.rmdir()
+            assert view(shaped, taper)["render"][host]["sheet"] == layer
+            for conflict in [("upper-east-wind=0 m/s",), ("ice-slip=0",),
+                             ("upper-east-wind=0 m/s", "ice-deformation=0")]:
+                mixed = catalogue(wind, extinction, "ice-taper=0", *conflict)
+                omitted(view(mixed, flow.replace("sheet-flow", "sheet-flow sheet-taper")))
+    else:
+        assert "profile" in omitted(view(shaped, taper))["reason"]
     split = catalogue(wind, extinction, "upper-east-wind=-75 m/s")
     for capabilities, reference in [(profiles, profiled), (details, full), (forms, row), (shear, profiled)]:
         if resolved and capabilities == shear:
@@ -319,13 +369,16 @@ def test(seed, host, place, settings, maps, resolved):
         assert thin["geometry"] == "thin" and "precision" in thin["reason"]
         assert "thicknessRatio" not in thin and "detail" not in thin and "(thickness " not in limited["scene"]
         # An unresolved profile edge alone need not lose the uniform slab.
-        near = catalogue(wind, "ice-extinction=1 m2/kg", profile=[
+        rounded = [
             "pressure=100000 Pa", "radius=65646785 m", "molar-mass=2.3 g/mol",
-            "water-fraction-min=0.002", "water-fraction-max=0.004"])
+            "water-fraction-min=0.002", "water-fraction-max=0.004"]
+        near = catalogue(wind, "ice-extinction=1 m2/kg", profile=rounded)
         limited = view(near, profiles)
         assert limited["render"][host]["sheet"]["geometry"] == "band"
         assert limited["scene"] == view(near, details)["scene"]
         assert any("precision" in note for note in limited["said"])
+        near = catalogue(wind, "ice-extinction=1 m2/kg", "ice-taper=0.5", profile=rounded)
+        untapered(view(near, taper), limited, "precision")
         assert "refused" in json.loads(run(looks, host, "--at=0,0", "--scenes", scenes, "--ray-forms", forms, data=raw))
 
 
@@ -383,7 +436,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "10" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "11" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):
