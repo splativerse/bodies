@@ -332,6 +332,14 @@ ID independently of the species pool and placement keys. Resources
 without it replay the earlier calculation in the requesting page's
 chart. Those pages can name a parent missing from its home at a vertex.
 
+New living resources and their receipts carry `rootContactRevision: 1`.
+The worker resolves the 10 cm stem spacing rule before spread. For
+level-zero requests include the same 36-cell border for canopy and
+full detail. Without that border only internal contacts can be resolved.
+Omitting the revision restores the previous per-cell rule. An unknown
+revision fails to load. Static coasts report `lifePopulation.rootContactRevision`
+and count excluded roots in `lifePopulation.contactRejected`.
+
 For a distant canopy estimate, send `"woodyOnly":true` and
 `"surveyLevel":L` without a halo or facts. Levels 1 through 9 index
 a tile spanning 2ᴸ regions on each axis. The worker echoes both `home`

@@ -5,6 +5,7 @@
 #include "../system/stars.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <stdexcept>
 
@@ -180,6 +181,54 @@ void survey(graph::Graph& world, graph::Entry& host, const Region& region,
     }
 }
 
+struct Candidate {
+    life::Placement root;
+    const RegionPlot* plot;
+    double x, z; // metres in the receiving chart
+
+    const life::GrowthShape& shape() const { return plot->growth->shapes[root.shape]; }
+};
+
+// Only stems within a stem gap of a cell edge can touch a neighbour.
+// Evaluate each occupied edge in its owner's chart. At a cube vertex the
+// two borrowed strips share an edge that looks diagonal to the requester.
+std::vector<bool> contacts(const std::vector<Candidate>& roots, double pitchM) {
+    using Key = std::array<int,3>;
+    std::map<Key,std::vector<size_t>> edges;
+    for (size_t i=0; i<roots.size(); ++i) {
+        const auto& p = roots[i].root;
+        if (std::max(std::abs(p.eastM),std::abs(p.northM)) < .5*pitchM-life::stemGapM) continue;
+        const auto& cell = *roots[i].plot->owner;
+        edges[{cell.face,cell.x,cell.z}].push_back(i);
+    }
+    std::vector<bool> excluded(roots.size());
+    std::vector<life::RootContact> local;
+    for (const auto& [key,own] : edges) {
+        local.clear();
+        const auto [face,x,z] = key;
+        for (auto i : own) {
+            const auto& p = roots[i].root;
+            local.push_back({p.id,roots[i].shape().stratum,p.eastM,p.northM});
+        }
+        for (int j=-1; j<=1; ++j) for (int i=-1; i<=1; ++i) {
+            if (!i && !j) continue;
+            const auto other = cellAddress(face,x+i,z+j);
+            if (!other) continue;
+            const auto it = edges.find({other->face,other->x,other->z});
+            if (it==edges.end()) continue;
+            for (auto n : it->second) {
+                const auto& p = roots[n].root;
+                const auto [u,v] = rotate(p.eastM,p.northM,other->turns);
+                local.push_back({p.id,roots[n].shape().stratum,i*pitchM+u,j*pitchM+v});
+            }
+        }
+        if (local.size()==own.size()) continue;
+        const auto lost = life::excludedRoots(local);
+        for (size_t k=0; k<own.size(); ++k) excluded[own[k]] = lost[k];
+    }
+    return excluded;
+}
+
 // Integrate each tuft's Gaussian deposit over the cells it overlaps.
 // Do this before reducing the layer to a saturated area fraction.
 void deposit(std::array<double,64>& layer, double x, double z, double height, double pitchM) {
@@ -214,7 +263,10 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
     const auto key = graph::keyed(graph::keyed(graph::keyed(host.seed,reality),revision),host.id);
     Field field;
     field.pitchM = pitch*scale;
-    field.border = region.halo.has_value() && !woodyOnly;
+    // A distant survey samples separated plots. Their neighbours in the
+    // reduction grid are not neighbours on the ground.
+    const bool compete = region.rootContact && !region.surveyLevel;
+    field.border = region.halo.has_value() && (!woodyOnly || compete);
     field.ownerHalo = region.ownerHalo;
     for (int face=0; face<6; ++face) {
         field.faces[face] = "land/1/"+std::to_string(key)+"/"+std::to_string(face);
@@ -231,6 +283,8 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
     std::vector<life::Stem> stems;
     struct Source { const life::GrowthShape& shape; const RegionPlot& plot; };
     std::vector<Source> sources;
+    std::vector<Candidate> roots;
+    roots.reserve(woodyOnly ? 512 : 8192);
     const double half = .5*width*scale;
     for (auto& plot : field.plots) {
         if (!plot.owner) continue;
@@ -249,24 +303,34 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         const auto population = forPlacement(growth,plot.tuftCover);
         // Life preserves ground competition in the placement order even
         // when the caller only wants the canopy.
-        for (const auto& p : life::place(population,id,field.pitchM,6,woodyOnly ? 0 : 128,region.placementRevision)) {
+        for (auto& p : life::place(population,id,field.pitchM,6,woodyOnly ? 0 : 128,region.placementRevision)) {
             const auto& shape = growth.shapes[p.shape];
             const auto [dx,dz] = rotate(p.eastM,p.northM,cell.turns);
             const double x = (col+.5)*field.pitchM+dx, z = (row+.5)*field.pitchM+dz;
-            // At most 1.65 m of spread, 1.5 m of organic deposition and
-            // extra room for the 18 cm crowding test. Never emit a ghost.
-            if (!local && std::max(std::abs(x-half),std::abs(z-half))>half+4.) continue;
-            const bool tuft = shape.form == life::Form::Tuft;
-            if (tuft && !life::establishTuft(field.fine(x,z),p.id)) continue;
-            const double height = stageHeight(growth,shape,p.id);
-            if (tuft) deposit(out.mat,x/field.pitchM,z/field.pitchM,height,field.pitchM);
-            if (!woodyOnly) {
-                stems.push_back({p.id,x-half,z-half,tuft ? height : 0.,tuft ? shape.fraction : 0.,cell.turns});
-                sources.push_back({shape,plot});
-            }
-            if (local) members.push_back({p.id,shape.lineageId,{},shape.form,shape.stratum,
-                                              x/scale,-z/scale,p.turnDeg,height,tuft});
+            // Keep one additional stem gap for neighbours that can veto
+            // a borrowed parent but cannot reach this region themselves.
+            const double margin = 4. + (compete ? life::stemGapM : 0.);
+            if (!local && std::max(std::abs(x-half),std::abs(z-half))>half+margin) continue;
+            if (shape.form==life::Form::Tuft && !life::establishTuft(field.fine(x,z),p.id)) continue;
+            roots.push_back({std::move(p),&plot,x,z});
         }
+    }
+    const auto lost = compete ? contacts(roots,field.pitchM) : std::vector<bool>{};
+    for (size_t i=0; i<roots.size(); ++i) {
+        if (compete && lost[i]) continue;
+        const auto& [p,plot,x,z] = roots[i];
+        const bool local = inside(plot->col,plot->row);
+        if (!local && (woodyOnly || std::max(std::abs(x-half),std::abs(z-half))>half+4.)) continue;
+        const auto& shape = roots[i].shape();
+        const bool tuft = shape.form==life::Form::Tuft;
+        const double height = stageHeight(*plot->growth,shape,p.id);
+        if (tuft) deposit(out.mat,x/field.pitchM,z/field.pitchM,height,field.pitchM);
+        if (!woodyOnly) {
+            stems.push_back({p.id,x-half,z-half,tuft ? height : 0.,tuft ? shape.fraction : 0.,plot->owner->turns});
+            sources.push_back({shape,*plot});
+        }
+        if (local) members.push_back({p.id,shape.lineageId,{},shape.form,shape.stratum,
+                                      x/scale,-z/scale,p.turnDeg,height,tuft});
     }
     if (woodyOnly) {
         out.canopy = std::move(members);

@@ -105,16 +105,19 @@ struct Habitat {
     graph::Module module = stars::withBiosphere();
     std::unique_ptr<graph::Graph> world;
     graph::Entry* host = nullptr;
-    bool ownerHalo;
+    bool ownerHalo, rootContact;
     std::string reality, revision;
     double seconds;
     life::Pool pool;
     std::unique_ptr<MineralRegions> minerals;
 
     explicit Habitat(const QJsonObject& input)
-        : ownerHalo(input.contains("vertexHalo")), seconds(input["seconds"].toDouble()) {
+        : ownerHalo(input.contains("vertexHalo")), rootContact(input.contains("rootContactRevision")),
+          seconds(input["seconds"].toDouble()) {
         if (input["version"].toInt()!=1 || !input["seconds"].isDouble())
             throw std::runtime_error("Unknown surface resource");
+        if (rootContact && input["rootContactRevision"]!=life::rootContactRevision)
+            throw std::runtime_error("Unrecognized root contact revision");
         if (ownerHalo && input["vertexHalo"]!=1)
             throw std::runtime_error("Unrecognized vertex halo revision");
         QByteArray lines;
@@ -150,6 +153,7 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
     const auto home = request["home"].toArray();
     if (home.size()!=3) throw std::runtime_error("Expected face and two region indices");
     land::Region region{home[0].toInt(-1), home[1].toInt(-1), home[2].toInt(-1),scalar(request["radiusM"]),{}};
+    region.rootContact = h.rootContact;
     region.placementRevision = shapes.placementRevision;
     region.ownerHalo = h.ownerHalo;
     const auto cells = request["cells"].toArray();
@@ -271,6 +275,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
         summary["pool"]=input["pool"];
         summary["morphologyRevision"]=input["morphologyRevision"];
         summary["placementRevision"]=input["placementRevision"];
+        summary["rootContactRevision"]=input["rootContactRevision"];
         summary["vertexHalo"]=input["vertexHalo"];
     }
     report["surfaceStream"]=summary;
@@ -341,6 +346,7 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
 #ifdef BODIES_HAS_PLACEMENT
     input["key"]=body["biosphere-key"].toObject()["value"];
     input["vertexHalo"]=1;
+    input["rootContactRevision"]=life::rootContactRevision;
     Habitat h(input);
     auto resources=shapesFor(h.pool,input,pieces);
     if (h.minerals) {

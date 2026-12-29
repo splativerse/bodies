@@ -53,7 +53,7 @@ land::Region survey(Home home, const std::set<Home>& dry) {
     return out;
 }
 
-void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated) {
+void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated, bool legacyOverlap=false) {
     const auto first = survey(a,{a,b}), next = survey(b,{a,b});
     const auto run = [&](const land::Region& r, double seconds=0.) {
         return land::resolveRegion(world,host,r,"17305","1",seconds);
@@ -86,15 +86,40 @@ void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated)
     };
     for (const auto& e : left.entities()) add(e,false);
     for (const auto& e : right.entities()) add(e,true);
+    // Check all primary pairs, including those on interior cell edges.
+    std::vector<life::RootContact> primary;
+    for (const auto* page : {&left,&right}) for (const auto& root : page->entities())
+        if (root.parentId.empty()) {
+            const auto& xy = points.at(root.id);
+            primary.push_back({root.id,root.stratum,xy[0],xy[1]});
+        }
+    const auto excluded = life::excludedRoots(primary);
+    CHECK(std::find(excluded.begin(),excluded.end(),true)==excluded.end());
     auto dist = [&](XY pos) { return rotated ? pos[1] : pos[0]-128; };
     for (const auto& p : left.entities()) {
         const auto& x = points.at(p.id);
         if (std::abs(dist(x))>.18) continue;
         for (const auto& q : right.entities()) {
             const auto& y = points.at(q.id);
-            if (p.parentId.empty() && q.parentId.empty()) continue;
-            CHECK(std::hypot(x[0]-y[0],x[1]-y[1])>=.18);
+            const auto gap = p.parentId.empty() && q.parentId.empty() ? life::stemGapM : .18;
+            CHECK(std::hypot(x[0]-y[0],x[1]-y[1])>=gap);
         }
+    }
+    if (legacyOverlap) {
+        auto oldA = first, oldB = next;
+        oldA.rootContact = oldB.rootContact = false;
+        const auto previousA = run(oldA), previousB = run(oldB);
+        size_t contacts = 0;
+        for (const auto& p : previousA.entities()) {
+            if (!p.parentId.empty() || std::abs(dist({p.eastM,-p.northM}))>life::stemGapM) continue;
+            for (const auto& q : previousB.entities()) if (q.parentId.empty()) {
+                const auto peer = rotated ? XY{128+q.northM,q.eastM-128} : XY{128+q.eastM,-q.northM};
+                if (std::hypot(p.eastM-peer[0],-p.northM-peer[1])>=life::stemGapM) continue;
+                CHECK(points.contains(p.id)!=points.contains(q.id));
+                ++contacts;
+            }
+        }
+        CHECK(contacts==1);
     }
     auto verify = [&](const land::RegionPopulation& tile, const land::RegionPopulation& peer) {
         size_t borrowed = 0;
@@ -172,6 +197,8 @@ int main() try {
     auto& host = *world.find("p2");
     seam(world,host,{4,54613,32768},{4,54614,32768},false);
     seam(world,host,{0,32768,0},{2,65535,32767},true);
+    seam(world,host,{0,32807,0},{0,32808,0},false,true);
+    seam(world,host,{0,32830,0},{2,65535,32705},true,true);
     vertices(17305,"p2");
     vertices(5158,"p3");
     return 0;

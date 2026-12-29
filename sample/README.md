@@ -1044,10 +1044,16 @@ leave `page.population` empty.
   the other page's `key`, which ends in `/face/x/z`. Only that page
   counts the primary and supplies its placement.
   Soil blends across faces. Stand variation uses the destination face.
+- After soil establishment, compare primary stems across cell edges in
+  each owner's chart. Life excludes contacts closer than 10 cm before
+  spread and deposition. Canopy wins over ground, then stable IDs decide
+  priority within a layer. A rejected stem still participates in that
+  single comparison pass. A neighbour up to 10 cm outside the 4 m strip
+  can exclude a parent inside it. Only surviving parents can send shoots.
+  Set `rootContact` to false to replay the earlier per-cell rule.
 - The single ring bounds the calculation. Unusually small bodies can
-  have a cell narrower than the influence distance. Crowding chains
-  outside that ring, primary spacing across cell boundaries and spread
-  diagonally beyond a cube vertex are unresolved.
+  have a cell narrower than the influence distance. Conditions beyond
+  that ring and spread diagonally beyond a cube vertex remain unresolved.
 - Set `woodyOnly` to request canopy entities alone. Ground candidates
   still participate in primary placement competition. This mode skips
   fine material, ground entities, spread and organic deposits. Ignore
@@ -1055,7 +1061,7 @@ leave `page.population` empty.
 
 Run `ctest --test-dir build -R 'region-(population|seams)' -V` with Life
 enabled. These tests check release and regeneration, both detail modes, earlier epochs,
-neighbouring regions and the parent links and spacing of shoots across
+neighbouring regions, primary spacing and the parent links and spacing of shoots across
 both a flat seam and a rotated cube edge. At all eight vertices on
 17305/p2 and 5158/p3, three dry pages surrounded by wet ground check
 that every external parent exists on its declared page. The test

@@ -109,6 +109,8 @@ print(json.dumps(data))
                 assert ancestor is None and "morphology" not in label
                 assert {k:v for k,v in parent.items() if k != "morphology"} == label
     assert links == {"local", "external"}
+    assert dense["lifePopulation"]["rootContactRevision"] == 1
+    assert dense["lifePopulation"]["contactRejected"] >= 0
     shoot = dense["lifePopulation"]["firstShootId"]
     custom = generate(capabilities=provider, resources=folder, options=("--life-entity", shoot))
     member = custom["lifePopulation"]["entity"]

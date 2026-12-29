@@ -151,6 +151,8 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, int perc
     summary = {{"count",reading.number},{"host",QString::fromStdString(key)},{"pool",QString::fromStdString(pool)},
                {"seconds",seconds},{"revision",QString::fromStdString(revision)},{"reality",QString::fromStdString(origin.reality)},
                {"centre",QJsonArray{coast.origin.latitude,coast.origin.longitude}},{"widthM",2*soil::FinePatch::halfWidthM}};
+    summary["rootContactRevision"] = life::rootContactRevision;
+    summary["contactRejected"] = population.contactRejected;
     if (!population.roots.empty()) summary["firstId"] = QString::fromStdString(population.roots.front().id);
     if (!population.shoots.empty()) summary["firstShootId"] = QString::fromStdString(population.shoots.front().id);
     if (!entityId.isEmpty()) {

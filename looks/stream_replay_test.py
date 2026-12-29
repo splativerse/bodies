@@ -65,6 +65,9 @@ def sample(data, kept, placement=3):
     resource = result["files"]["surface.json"]
     manifest = json.loads(resource)
     assert manifest["placementRevision"] == result["surfaceStream"]["placementRevision"] == 3
+    assert manifest["rootContactRevision"] == result["surfaceStream"]["rootContactRevision"] == 1
+    if placement != 3:
+        del manifest["rootContactRevision"]
     if placement is None:
         del manifest["placementRevision"]
     else:
@@ -108,6 +111,9 @@ def vertex_replay(folder):
     restored = b"growth-1-4535080673702288787"
     current = parents()
     assert missing not in current and restored in current
+    resource.write_text(json.dumps(dict(manifest, rootContactRevision=2)))
+    assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2
+    del manifest["rootContactRevision"]
     del manifest["vertexHalo"]
     legacy = parents()
     assert missing in legacy and restored not in legacy

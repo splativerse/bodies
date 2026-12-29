@@ -89,6 +89,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   For coastal placement run `coastal-placement` in the enabled build and
   compare the resource ID with Ray's accepted roots after a restart.
   Keep soil resolution and tuft establishment upstream of mesh selection.
+  When changing root spacing, compare the same level-zero border at both
+  detail levels. Exercise legacy replay, rotated seams and all eight
+  vertices with `region-seams` and `looks-stream-replay`.
   Run `soil` and compare the actual `surface-mix` bytes across display
   budgets, including a reader without scatter support.
 

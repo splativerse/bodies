@@ -11,7 +11,7 @@ life::GrowthReport forPlacement(const life::GrowthReport& growth, double& tuftCo
 double stageHeight(const life::GrowthReport&, const life::GrowthShape&, const std::string& id);
 double matRadiusM(double heightM);
 
-// Revision 2 of the bounded coast population. The fine soil survey and
+// Revision 3 of the bounded coast population. The fine soil survey and
 // accepted roots precede viewer budgets, mesh choices and visibility tests.
 struct Root {
     std::string id;
@@ -23,7 +23,7 @@ struct Cover {
     std::vector<std::uint8_t> fine, mat;
     std::vector<Root> roots;
     std::vector<life::Shoot> shoots; // parent indexes roots
-    int primaryRejected = 0, secondaryRejected = 0;
+    int primaryRejected = 0, secondaryRejected = 0, contactRejected = 0;
 };
 struct Plot {
     int x, north;

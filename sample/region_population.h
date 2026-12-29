@@ -27,6 +27,8 @@ struct Region {
     // Earlier stream manifests evaluated all halo roots in the request
     // chart, even when two neighbours shared an edge at a cube vertex.
     bool ownerHalo = true;
+    // Streams without rootContactRevision retain per-cell placement.
+    bool rootContact = true;
 };
 struct CellAddress {
     int face, x, z; // 524288 cells per face axis

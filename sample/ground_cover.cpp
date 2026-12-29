@@ -69,11 +69,25 @@ Cover resolveCover(const Grid& survey, std::uint64_t seed, const std::vector<Plo
             const double x = plot.x*Grid::pitchM+plant.eastM, z = plot.north*Grid::pitchM+plant.northM;
             if (tuft && !established(x,z,plant.id)) { ++out.primaryRejected; continue; }
             const double height = stageHeight(growth,shape,plant.id);
-            if (tuft) deposit(layer,x,z,height);
-            stems.push_back({plant.id,x,z,tuft ? height : 0.,tuft ? shape.fraction : 0.});
             out.roots.push_back({plant.id,shape,plot.x,plot.north,x,z,plant.turnDeg,height,std::min(1.,cover)});
         }
     }
+    // Resolve cell-edge contacts before assigning parent indices or
+    // depositing any organic material. Keep the surviving order intact.
+    std::vector<life::RootContact> contacts;
+    for (const auto& r : out.roots)
+        contacts.push_back({r.id,r.shape.stratum,r.eastM,r.northM});
+    const auto excluded = life::excludedRoots(contacts);
+    size_t kept = 0;
+    for (size_t i=0; i<out.roots.size(); ++i) {
+        if (excluded[i]) { ++out.contactRejected; continue; }
+        if (i!=kept) out.roots[kept] = std::move(out.roots[i]);
+        const auto& r = out.roots[kept++];
+        const bool tuft = r.shape.form==life::Form::Tuft;
+        if (tuft) deposit(layer,r.eastM,r.northM,r.heightM);
+        stems.push_back({r.id,r.eastM,r.northM,tuft ? r.heightM : 0.,tuft ? r.shape.fraction : 0.});
+    }
+    out.roots.resize(kept);
     for (auto& shoot : life::spread(stems,2*Grid::halfWidthM,8*stems.size())) {
         if (!established(shoot.eastM,shoot.northM,shoot.id)) { ++out.secondaryRejected; continue; }
         deposit(layer,shoot.eastM,shoot.northM,shoot.heightM);
