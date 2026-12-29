@@ -77,4 +77,17 @@ struct Mesh {
 // level is centered in XZ, grounded and scaled to the requested span.
 Mesh specimen(const Site&, const Controls&, int level);
 
+// Position-only output for consumers that supply their own material.
+// Fresh fractures need no assumed constituent, density or optical response.
+// axisM is the longest span in metres and joints uses the v1 scale 0..100.
+struct Geometry {
+    struct Point { std::array<float, 3> positionM; };
+    std::uint32_t seed;
+    std::vector<Point> vertices;
+    std::vector<std::array<std::uint32_t, 3>> triangles;
+    std::array<double, 3> sizeM;
+};
+Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int level);
+Geometry geometry(const Site&, const Controls&, int level);
+
 } // namespace lithos

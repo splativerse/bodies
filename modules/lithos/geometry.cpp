@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <stdexcept>
+#include <type_traits>
 
 namespace lithos {
 namespace {
@@ -185,17 +186,17 @@ struct Formation {
         for (auto& rim : craters) rim = {point().unit(), .008 + .066*square(rng())};
     }
 
-    Vertex sample(Vec ray) const;
+    Vertex sample(Vec ray, bool colors) const;
 };
 
-Vertex Formation::sample(Vec ray) const {
+Vertex Formation::sample(Vec ray, bool colors) const {
     const auto [x,y,z] = ray;
     double face = 0;
     for (const auto& plane : planes)
         face = std::max(face, ray.dot(plane.normal)/plane.offset);
     const double skin = mix(1., 1/face, (.5 + .5*e.joint)*(1-e.rounding));
     const double large = noise({.93*x, 1.03*y, z}), medium = noise(ray*3.6);
-    const double small = noise(ray*12), grit = noise(ray*39), speck = noise(ray*92);
+    const double small = noise(ray*12), grit = noise(ray*39);
     const double texture = column || glass || salt ? .23 : 1.;
     double radius = skin * (1 + texture*(.034*large + e.relief*(.48*large + .15*medium
                                                             + .044*small + .009*grit)));
@@ -263,6 +264,8 @@ Vertex Formation::sample(Vec ray) const {
     radius = std::clamp(radius - e.scars*scar, .32, 1.65);
     const Vec position = Vec{x+.52*skew*y, y*vertical, depth*z}*radius;
 
+    if (!colors) return {position.pack(), {}, {}};
+    const double speck = noise(ray*92);
     // Carry the same fragments, strata and surface damage into linear RGB.
     const double grain = cooling
         ? std::floor((noise(ray*(19*frequency)) + grit*.34)*3 + .5)*.32
@@ -289,7 +292,7 @@ Vertex Formation::sample(Vec ray) const {
     return {position.pack(), {}, Vec{clamp(c.x), clamp(c.y), clamp(c.z)}.pack()};
 }
 
-void fit(Mesh& mesh) {
+template<class Output> void fit(Output& mesh, double axisM) {
     auto lo = mesh.vertices.front().positionM, hi = lo;
     for (const auto& vertex : mesh.vertices) {
         for (int i = 0; i < 3; ++i) {
@@ -298,7 +301,7 @@ void fit(Mesh& mesh) {
         }
     }
     const Vec span = unpack(hi) - unpack(lo);
-    const double scale = mesh.expression.axisM / std::max({span.x,span.y,span.z});
+    const double scale = axisM / std::max({span.x,span.y,span.z});
     Vec center = (unpack(hi) + unpack(lo))*.5;
     center.y = lo[1];
     // V1 writes a float buffer between translation and scaling.
@@ -309,6 +312,18 @@ void fit(Mesh& mesh) {
     for (auto& vertex : mesh.vertices) vertex.positionM = transform(vertex.positionM);
     const auto [x,y,z] = unpack(transform(hi)) - unpack(transform(lo));
     mesh.sizeM = {x,y,z};
+}
+
+template<class Output> void sample(Output& mesh, const Expression& expression, int level) {
+    const auto& sphere = directions(level);
+    const Formation formation(expression);
+    mesh.triangles = sphere.triangles;
+    mesh.vertices.reserve(sphere.rays.size());
+    for (const Vec ray : sphere.rays) {
+        if constexpr (std::is_same_v<Output, Mesh>) mesh.vertices.push_back(formation.sample(ray, true));
+        else mesh.vertices.push_back({formation.sample(ray, false).positionM});
+    }
+    fit(mesh, expression.axisM);
 }
 
 void measure(Mesh& mesh) {
@@ -331,16 +346,20 @@ void measure(Mesh& mesh) {
 
 } // namespace
 
+namespace detail {
+Geometry sampleGeometry(const Expression& expression, int level) {
+    Geometry result{};
+    result.seed = expression.seed;
+    sample(result, expression, level);
+    return result;
+}
+} // namespace detail
+
 Mesh specimen(const Site& site, const Controls& controls, int level) {
     Mesh mesh{};
     mesh.expression = express(site, controls);
     mesh.level = level;
-    const auto& sphere = directions(level);
-    const Formation formation(mesh.expression);
-    mesh.triangles = sphere.triangles;
-    mesh.vertices.reserve(sphere.rays.size());
-    for (const Vec ray : sphere.rays) mesh.vertices.push_back(formation.sample(ray));
-    fit(mesh);
+    sample(mesh, mesh.expression, level);
     measure(mesh);
     return mesh;
 }

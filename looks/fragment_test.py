@@ -113,6 +113,11 @@ with tempfile.TemporaryDirectory() as cache:
     assert "surfaceStream" not in unsupported and "surface.json" not in unsupported.get("files", {})
     for catalogue, host, material, radius in [(rock, "p5", "mineral", 2095517), (frozen, "p13", "water", 6371000)]:
         streamed = scene(catalogue, host, caps=caps, worker=looks)
+        shape = streamed["fragmentShape"]
+        assert shape["provider"] == "lithos" and shape["level"] == 2 and shape["assumptions"]
+        assert shape["form"] == ("freezing" if material == "water" else "fresh-fracture")
+        meshes = [text for name, text in streamed["files"].items() if name.endswith(".obj")]
+        assert len(meshes) == 24 and all(mesh.count("\nf ") == 320 for mesh in meshes)
         items = inspect(looks, cache, streamed, radius, "substrate.fragments/1/visible-2",
                         ["majorM", "minorM", "thicknessM", "burialM"])
         for label, parent, chip, (major, minor, thick, burial) in items.values():

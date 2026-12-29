@@ -26,6 +26,15 @@ auto stone = lithos::specimen(lithos::referenceSite("Titan"), p, 5);
 double sphericity = stone.sphericity;
 ```
 
+For a jointed shape with unresolved chemistry use
+`lithos::freshFracture(seed, axisM, joints, level)`. The span is in metres.
+It uses the fresh joint planes and relief with v1 default form and fabric,
+without layers, initial pores, wear or an origin-specific deformation.
+This is an illustrative intact fragment. Actual exposure remains unknown.
+For a resolved material, `lithos::geometry(site, controls, level)` samples
+the full recipe. Both return positions, triangle indices, spans and seed
+only. An adapter can supply independently observed reflectance.
+
 Pass a resolved `lithos::Site` directly for an authored setting. Its
 weights are independent of the recipe controls. `liquid` drives transport,
 `solvent` enables chemical attack and `volatileLoss` drives surface loss.
@@ -48,8 +57,10 @@ The library caches the welded sampling grid for each requested level.
 V1 fits each sampled mesh to the requested longest span, centered in XZ
 with Y up and its lowest point at zero. A different level can shift
 extrema, local vertex coordinates, area and volume. Keep physical
-placement and coverage independent of these measurements. Deposit
-placement, graph registration and scene integration remain separate work.
+placement and coverage independent of these measurements. The
+[streamed fragment adapter](../../looks/README.md#native-fragment-shapes)
+uses geometry from this library. It currently models fresh jointing and
+freezing. Regional deposition and wear histories remain unresolved.
 
 Build independently from the Bodies checkout. The native controls and
 geometry tests run without Python, Qt, Life, Latentverse or the original

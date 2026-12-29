@@ -296,7 +296,9 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
         input["albedo"]=frozen ? QJsonArray{iceReflectance[0],iceReflectance[1],iceReflectance[2]}
                               : body["ground-color"].toObject()["value"].toArray();
         if (!scene.populationSeaPercent) {
-            publish(input,MineralRegions(input),frozen ? "frozen-sea" : "ground",scene,files,report);
+            const auto resources = MineralRegions(input).resources();
+            publish(input,resources,frozen ? "frozen-sea" : "ground",scene,files,report);
+            report["fragmentShape"] = resources.shapeEvidence;
             return;
         }
     }
@@ -305,9 +307,11 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
     Habitat h(input);
     auto resources=shapesFor(h.pool,input);
     if (h.minerals) {
-        for (const auto declaration : h.minerals->declarations) resources.declarations.append(declaration);
-        for (auto i=h.minerals->files.begin(); i!=h.minerals->files.end(); ++i) resources.files.insert(i.key(),i.value());
-        resources.bindings+=h.minerals->bindings;
+        const auto rock = h.minerals->resources();
+        for (const auto declaration : rock.declarations) resources.declarations.append(declaration);
+        for (auto i=rock.files.begin(); i!=rock.files.end(); ++i) resources.files.insert(i.key(),i.value());
+        resources.bindings+=rock.bindings;
+        report["fragmentShape"] = rock.shapeEvidence;
     }
     publish(input,resources,{},scene,files,report);
 #endif

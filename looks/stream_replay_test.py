@@ -82,6 +82,10 @@ with TemporaryDirectory() as folder:
     kept = (Path(__file__).resolve().parents[1]/"system/kept-190.jsonl").read_bytes()
     sterile = scene(catalogue("-", kept), solid, "p12")
     assert sterile["surfaceStream"]["support"]=="ground" and "(bare " in sterile["scene"]
+    for result in (mixed, sterile):
+        assert result["fragmentShape"]["form"] == "fresh-fracture"
+        blocks = [v for k,v in result["files"].items() if k.startswith("mineral-") and k.endswith(".obj")]
+        assert len(blocks) == 12 and all(v.count("\nf ") == 320 for v in blocks)
     stones = inspect(looks, folder, sterile, 6371000, "substrate.fragments/1/plates-1",
                      ["majorM","minorM","thicknessM","burialM"])
     assert all(k.startswith("fragment-") for k in stones)

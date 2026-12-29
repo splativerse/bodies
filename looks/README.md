@@ -225,9 +225,28 @@ For dry relief and frozen seas the additional capability is
 supplies blocks, chips and area coverage for smaller particles. Each cell
 has a budget of six blocks and eighteen chips. Twenty-four reusable shapes
 approximate the sampled aspect ratio and thickness while preserving nominal
-plan area. The illustrative grain diameter is 1.5 mm. Area estimates do
+plan area in the placement records. The illustrative grain diameter is 1.5 mm. Area estimates do
 not locate individual grains. Unsupported materials retain bare terrain
 and a reason in the scene receipt. Life is optional.
+
+### Native fragment shapes
+
+The `fragmentShape` receipt identifies the provider, revision, sampling
+level, form and assumptions. [Lithos](../modules/lithos/README.md) supplies
+fresh fracture geometry for supported mineral ground and ice of unknown
+composition. Confirmed frozen water uses freezing relief. On mixed shores,
+12 mineral shapes share the palette with plants. The same contact rule
+used by the [site survey](../sample/README.md#survey-the-horizon-and-potential-drainage)
+screens the host. Placement also checks the rest of the cell for water.
+
+The body seed and prototype tag choose the joint planes. Each level 2
+mesh has 320 faces. The adapter fits thickness and burial to the bin and
+limits horizontal extent to the smallest reserved disk in it. The resulting
+silhouette can occupy less area than the nominal footprint. Ray receives
+standard OBJ triangles and the provider's linear diffuse reflectance.
+It computes normals and lighting at the fitted size. The study's baked
+colors stay out of the material. Chips currently share scaled block
+shapes. Neither regional wear nor individual grain geometry is resolved.
 
 The [worker protocol](#inspecting-a-streamed-surface) carries a host
 catalogue, terrain revision or species pool, simulation epoch and reusable

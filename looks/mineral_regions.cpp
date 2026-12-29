@@ -1,4 +1,5 @@
 #include "mineral_regions.h"
+#include "fragment_shape.h"
 #include "ground.h"
 #include "region_records.h"
 #include "../sample/frames.h"
@@ -8,9 +9,7 @@
 #include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
 #include <numbers>
-#include <sstream>
 #include <stdexcept>
 
 namespace looks {
@@ -36,7 +35,8 @@ QString modelName(bool icy, int aspect, int depth) {
     return QString("%1-%2-%3-").arg(icy ? "ice" : "mineral").arg(aspect).arg(depth);
 }
 
-void shape(MineralRegions& out, const substrate::FragmentScenario& rules, bool icy,
+void shape(MineralResources& out, const substrate::FragmentScenario& rules, bool icy,
+           const FragmentReference& reference,
            const RGB& color, int a, int d, int variant) {
     const auto name = modelName(icy,a,d);
     const auto symbol = name+QString::number(variant);
@@ -44,44 +44,16 @@ void shape(MineralRegions& out, const substrate::FragmentScenario& rules, bool i
     const double aspect = middle(a,aspects,rules.minAspect,1.);
     const double major = rules.diameterM[0]/std::sqrt(aspect), minor = major*aspect;
     const double thick = minor*middle(d,depths,rules.minThicknessRatio,rules.maxThicknessRatio);
-    const double base = -rules.burialFraction*thick, top = base+thick;
-    const auto seed = graph::keyed(1,tag);
-    auto draw = [seed](int slot) { return double(graph::mixed(seed+slot)>>11)*0x1p-53; };
-    std::ostringstream mesh, material;
-    mesh.imbue(std::locale::classic());
-    material.imbue(std::locale::classic());
-    mesh << std::fixed << std::setprecision(7) << "mtllib " << tag << ".mtl\n";
-    material << "newmtl " << tag << "\nKd " << color[0] << ' ' << color[1] << ' ' << color[2] << '\n';
-
-    // Two irregular fracture rings with a buried base and a slanted cap.
-    // The widest ring lies just above contact. Sharper ice shoulders
-    // give the shards a broader cap than the mineral fragments.
-    constexpr int sides = 8;
-    auto vertex = [&](double x, double y, double z) {
-        mesh << "v " << .5*major*x << ' ' << y << ' ' << .5*minor*z << '\n';
-    };
-    for (int ring=0; ring<2; ++ring) for (int k=0; k<sides; ++k) {
-        const double angle = k*2*std::numbers::pi/sides;
-        const double radius = ring ? (icy ? .70 : .49)+.23*draw(k+8) :
-            (k%2 ? .78+.22*draw(k) : 1.);
-        const double h = ring ? .62+.23*draw(k+16) : .04+.09*draw(k+24);
-        vertex(radius*std::cos(angle),top*h,radius*std::sin(angle));
-    }
-    vertex(0.,base,0.);
-    vertex(.5*draw(32)-.25,top,.5*draw(33)-.25);
-    mesh << "usemtl " << tag << '\n';
-    auto triangle = [&](int i, int j, int k) { mesh << "f " << i+1 << ' ' << j+1 << ' ' << k+1 << '\n'; };
-    for (int k=0; k<sides; ++k) {
-        const int next = (k+1)%sides;
-        triangle(k,next,2*sides);
-        triangle(k,k+sides,next);
-        triangle(next,k+sides,next+sides);
-        triangle(k+sides,2*sides+1,next+sides);
-    }
-    out.files[symbol+".obj"] = QString::fromStdString(mesh.str());
-    out.files[symbol+".mtl"] = QString::fromStdString(material.str());
+    // Uniform instance scaling preserves the minimum major-axis
+    // clearance for all sampled footprints sharing this aspect bin.
+    const double largestAspect = std::lerp(rules.minAspect,1.,double(a+1)/aspects);
+    const double radiusLimit = .5*rules.diameterM[0]/std::sqrt(largestAspect);
+    const auto resource = fragmentResource(reference,tag,{major,minor,thick},
+                                           rules.burialFraction*thick,radiusLimit,color);
+    out.files[symbol+".obj"] = QString::fromStdString(resource.obj);
+    out.files[symbol+".mtl"] = QString::fromStdString(resource.mtl);
     out.bindings += QString("(obj-mesh %1 \"%1.obj\")\n").arg(symbol);
-    out.declarations.append(QJsonObject{{"model",name},{"variant",variant},{"heightM",top},
+    out.declarations.append(QJsonObject{{"model",name},{"variant",variant},{"heightM",resource.heightM},
                                         {"trunkRadiusM",0.},{"flexible",false}});
 }
 } // namespace
@@ -95,6 +67,8 @@ struct MineralRegions::State {
     double seconds, radius;
     bool frozen, icy = false, plates;
     substrate::ShoreHost shore;
+    std::optional<FragmentReference> reference;
+    RGB color{};
 
     substrate::SurfaceEstimate estimate(double x, double y, double z, double widthM) {
         graph::Sample query(*world,providers,{host,{x*radius,y*radius,z*radius},seconds,widthM/2,
@@ -135,6 +109,9 @@ struct MineralRegions::State {
         if (plates) {
             shore = substrate::shoreHost(*world,*body);
             if (shore.status != graph::Status::Available) throw std::runtime_error(shore.reason);
+            // Only the palette is prepared here. The shared shore rule
+            // and contact samples decide which cells can use it.
+            reference = FragmentReference{surface::relief::bodySeed(world->seed,host),false};
             rules.revision = "plates-1";
             return;
         }
@@ -145,6 +122,8 @@ struct MineralRegions::State {
             (frozen ? site.material.value.text!="water" :
              site.material.value.text!="mineral" && site.material.value.text!="ice"))
             throw std::runtime_error("No confirmed solid substrate for "+host+" "+site.phase.value.none);
+        reference = fragmentReference(site);
+        if (!reference) throw std::runtime_error("No fragment shape for confirmed solid substrate");
         icy = frozen || site.material.value.text=="ice";
         rules.revision = "visible-2";
     }
@@ -153,14 +132,23 @@ struct MineralRegions::State {
 MineralRegions::MineralRegions(const QJsonObject& input) : state(std::make_unique<State>(input)) {
     const auto albedo = input["albedo"].toArray();
     if (albedo.size()!=3) throw std::runtime_error("Missing solid surface albedo");
-    RGB color;
+    auto& color = state->color;
     for (int i=0; i<3; ++i) {
         color[i] = scalar(albedo[i]);
         if (color[i]<0 || color[i]>1) throw std::runtime_error("Invalid solid surface albedo");
     }
+}
+
+MineralResources MineralRegions::resources() const {
+    MineralResources out;
+    const auto& reference = state->reference.value();
+    out.shapeEvidence = {{"provider","lithos"}, {"revision",1}, {"level",reference.level},
+                         {"form",reference.frozenWater ? "freezing" : "fresh-fracture"},
+                         {"assumptions",reference.assumptions()}};
     // Leave room for other providers in the shared 64 prototype palette.
     for (int a=0; a<aspects; ++a) for (int d=0; d<depths; ++d) for (int v=0; v<(state->plates ? 1 : variants); ++v)
-        shape(*this,state->rules,state->icy,color,a,d,v);
+        shape(out,state->rules,state->icy,reference,state->color,a,d,v);
+    return out;
 }
 
 MineralRegions::~MineralRegions() = default;

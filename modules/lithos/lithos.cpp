@@ -74,7 +74,34 @@ const char* grade(double mm) {
 
 double unit(double value) { return std::clamp(value, 0., 1.); }
 
+void applyJointing(Expression& out, double joints) {
+    out.joint = .01 * joints;
+    const double fresh = .055 + .32 * (1. - out.joint);
+    out.rounding = unit(fresh + .93 * out.roll + .19 * out.dissolve + .075 * out.cut);
+    const double rough = .038 + .125 * out.joint + .07 * out.cracks + .055 * out.scars;
+    out.relief = rough * (1. - .94 * out.rounding);
+}
+
 } // namespace
+
+// Implemented with the shared direction grid and fit in geometry.cpp.
+namespace detail { Geometry sampleGeometry(const Expression&, int level); }
+
+Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int level) {
+    if (!(.0000625 <= axisM && axisM <= 64 && 0 <= joints && joints <= 100))
+        throw std::invalid_argument("Invalid fresh fracture span or jointing");
+    Expression shape{};
+    shape.seed = seed;
+    shape.axisM = axisM;
+    shape.form = Controls{}.form;
+    shape.fabric = Controls{}.fabric;
+    applyJointing(shape, joints);
+    return detail::sampleGeometry(shape, level);
+}
+
+Geometry geometry(const Site& site, const Controls& controls, int level) {
+    return detail::sampleGeometry(express(site, controls), level);
+}
 
 Site referenceSite(std::string_view name) {
     struct Preset {
@@ -150,11 +177,7 @@ Expression express(const Site& site, const Controls& p) {
     out.pores = unit(initialPores * (.01 * p.pores) * (.5 + out.size) + .71 * out.dissolve);
     const bool banded = out.origin == "Sedimentation" || out.origin == "Metamorphism";
     out.layers = (.01 * p.bedding) * (banded ? 1. : .52 * m.layering) * (.24 + .87 * out.size);
-    out.joint = .01 * p.joints;
-    const double fresh = .055 + .32 * (1. - out.joint);
-    out.rounding = unit(fresh + .93 * out.roll + .19 * out.dissolve + .075 * out.cut);
-    const double rough = .038 + .125 * out.joint + .07 * out.cracks + .055 * out.scars;
-    out.relief = rough * (1. - .94 * out.rounding);
+    applyJointing(out, p.joints);
     return out;
 }
 
