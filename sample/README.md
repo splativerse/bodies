@@ -143,6 +143,28 @@ Changing the query height still returns bounds for the reference level
 alone. The sampler infers no vertical profile, full composition,
 condensation or motion.
 
+### Ice saturation at one reference level
+
+The [ice reference](ice_reference.h) evaluates the pure-water
+[IAPWS sublimation curve](https://iapws.org/public/documents/MdUFK/MeltSub2011.pdf)
+for ordinary ice Ih, equation 6. Table 3 gives 8.94735 Pa at 230 K.
+The entire temperature range must lie within 50 to 273.16 K. Outside
+that range the comparison is unsupported. Other observations remain
+available independently.
+
+- `bodies.column-ice-equilibrium` gives the equilibrium vapour pressure
+  at the low and high temperatures in Pa. This needs no water fraction.
+- `bodies.column-ice-ratio` divides the low water partial pressure by
+  the high equilibrium pressure and the high partial pressure by the low
+  equilibrium pressure. This treats the two input intervals independently.
+
+In the scenario above equilibrium spans 27.27 to 76.01 Pa, and the
+ratio spans 0 to 7.33. Both undersaturation and supersaturation fit
+the inputs. Raising the lower water fraction to 0.001 lifts the lower
+ratio to 1.32. These bounds include only the specified input ranges.
+They exclude fit uncertainty, other phases and nonideal mixture effects.
+A supersaturated estimate alone supplies no particle inventory.
+
 ## Surface at a point
 
 Within a rigid hierarchy the sampler composes the local transforms up to

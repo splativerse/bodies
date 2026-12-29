@@ -88,7 +88,8 @@ def column(seed, name, *settings, radius=0, replay=False):
     data = run(sample, name, "0", "0", "0", "0", str(radius), name, source=raw)
     target = json.loads(data)["targets"][0]
     units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2",
-             "temperature": "K", "water-fraction": "", "water-pressure": "Pa"}
+             "temperature": "K", "water-fraction": "", "water-pressure": "Pa",
+             "ice-equilibrium": "Pa", "ice-ratio": ""}
     result = {key: target["bodies.column-" + key] for key in units}
     for key, obs in result.items():
         assert obs["unit"] == units[key] and obs["uncertainty"] is None
@@ -173,3 +174,29 @@ for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
                 "level-water-fraction-min=-0.1", "level-water-fraction-max=1.01"):
     rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
     assert rejected.returncode, invalid
+
+
+# IAPWS R14-08(2011), Table 3 gives 8.94735e-6 MPa at 230 K.
+def cold(lo, hi, *fraction):
+    return column(278, "p7", pressure, level, f"level-temperature-min={lo} K",
+                  f"level-temperature-max={hi} K", *fraction)[1]
+
+
+reference = cold(230, 230)
+for p in reference["ice-equilibrium"]["value"]:
+    assert math.isclose(p, 8.94735, rel_tol=1.e-6)
+assert reference["ice-ratio"]["status"] == "unknown"
+ends = cold(50, 273.16, *water)
+lo, hi = ends["ice-equilibrium"]["value"]
+assert 0 < lo < 1.e-39 and math.isclose(hi, 611.657)
+for a, b in ((49, 250), (240, 274)):
+    outside = cold(a, b, *water)
+    assert outside["ice-equilibrium"]["status"] == outside["ice-ratio"]["status"] == "unsupported"
+    assert outside["water-pressure"]["value"] == [0, 200]
+assert dry["ice-ratio"]["value"] == [0, 0]
+assert bounded["ice-ratio"]["value"][0] == 0 < 1 < bounded["ice-ratio"]["value"][1]
+wet = cold(240, 250, "level-water-fraction-min=0.001", "level-water-fraction-max=0.002")
+low, high = wet["ice-ratio"]["value"]
+assert 1 < low < high
+assert math.isclose(low, 100/76.01267, rel_tol=1.e-6)
+assert math.isclose(high, 200/27.26684, rel_tol=1.e-6)
