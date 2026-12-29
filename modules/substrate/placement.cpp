@@ -25,13 +25,15 @@ SurfaceEstimate estimate(graph::Sample& sample, const std::string& host) {
             sample.inspect(host,"bodies.substrate-slope"),sample.inspect(host,"bodies.substrate-cover")};
 }
 
-std::optional<SurfaceEstimate> exposedMineral(const graph::Point& point, const Site& here, const Contact& c) {
+std::optional<SurfaceEstimate> exposedMineral(const ShoreHost& host, const graph::Point& point, const Site& here, const Contact& c) {
     auto fraction = [](double v) { return v>=0 && v<=1; };
     if (!(point.radius>0 && point.radius<=128 && here.radiusM>0) ||
         !std::isfinite(c.groundM-c.seaM) || !(std::isfinite(c.grade) && c.grade>=0) ||
         !fraction(c.wetShare) || !fraction(c.fineCover) || !fraction(c.organicCover))
         throw std::invalid_argument("Invalid local mineral contact");
-    if (c.groundM<=c.seaM || c.wetShare>0) return {};
+    if (c.wetShare>0) return {};
+    const auto centre = shoreContact(host,c.groundM,c.seaM);
+    if (centre.material.value.text!="mineral" || centre.phase.value.text!="solid") return {};
     const auto width = point.resolutionM.value_or(2*point.radius);
     auto areas = cover(here,false,c.grade,point.radius,width);
     // Illustrative erosion exposure on soil-bearing ground. A steep,
@@ -41,7 +43,7 @@ std::optional<SurfaceEstimate> exposedMineral(const graph::Point& point, const S
         areas[0] += areas[i]*(1.-exposed);
         areas[i] *= exposed;
     }
-    SurfaceEstimate out{point,point.frame,here.seed,"mineral","solid",c.grade,
+    SurfaceEstimate out{point,point.frame,here.seed,centre.material,centre.phase,c.grade,
                         std::vector<double>(areas.begin(),areas.end())};
     out.cover.resolutionM = width;
     out.cover.validity = "Assumed exposed mineral on surveyed dry rock. Weathering and transport unresolved.";

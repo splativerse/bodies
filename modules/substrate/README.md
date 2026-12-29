@@ -36,11 +36,30 @@ and mineral fragment sizes are illustrative in both cases.
 ### Rocky shores with a local survey
 
 On a rocky host with a partial liquid sea, `substrate::estimate` stays
-unknown without a local contact. The [regional adapter](../../looks/mineral_regions.cpp)
-can additionally provide a measured grade, contact elevation, sea level
-and wet fraction to `substrate::exposedMineral`. A cell touching water
-or centred at or below sea level supplies no exposed rock. A dry cell
-uses the existing dry cover partition. The assumed exposed fraction is
+unknown without a local contact. Use [shore.h](shore.h) for a surveyed
+centre. The graph overload reads `class`, `rock`, `sea`, `sea-of` and
+`sea-phase` from one host. The pure overload accepts those five
+`graph::Value` inputs in the same order.
+
+```cpp
+const auto host = substrate::shoreHost(world, body);
+const auto centre = substrate::shoreContact(host, groundM, seaLevelM);
+```
+
+Check the status of both `centre.material` and `centre.phase`. The model
+requires a rock-class host with a positive rock fraction and partial
+liquid water coverage. Heights must be in metres on the same datum.
+Above sea level the model assumes mineral support in the solid phase.
+At or below sea level it reports the liquid water interface. Missing
+or invalid inputs give `unknown`. A host outside the model, including a
+frozen sea, gives `unsupported`. The observation leaves local rock type,
+coatings, buried material and habitability unresolved.
+
+The [regional adapter](../../looks/mineral_regions.cpp) additionally
+supplies grade, centre elevation, sea level and wet fraction to
+`substrate::exposedMineral`. A dry centre can have wet neighbours.
+Placement skips the entire cell if any sample is wet. A wholly dry
+cell uses the existing dry cover partition. The assumed exposed fraction is
 `(0.025 + 0.25 × min(1, 3 × grade)) × (1 − fine cover) × (1 − organic cover)`.
 The rest stays in the underlying surface. On sterile ground the two soil
 layers are absent. This approximates greater exposure on slopes. Local
@@ -94,7 +113,13 @@ the actual contact, using the solid interface on frozen water. Surface
 height, material reflectance, geometry and visibility remain separate
 inputs.
 
-Build `fragment_test` and run `ctest --test-dir build -R substrate-fragments
---output-on-failure`. The [test](test.cpp) queries the registered
-providers on the reference bodies, checks area conservation and collision
-spacing, and compares time reversal and reduced budgets.
+Run the [centre contact checks](shore_test.cpp) and
+[fragment checks](test.cpp) from a configured Bodies checkout. The
+fragment test queries the registered providers on the reference bodies,
+checks area conservation and collision spacing, and compares time
+reversal and reduced budgets.
+
+```sh
+cmake --build build --target shore_contact_test fragment_test
+ctest --test-dir build -R 'substrate-(shore|fragments)' --output-on-failure
+```

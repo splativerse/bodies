@@ -1,6 +1,7 @@
 #pragma once
 
 #include "distribution.h"
+#include "shore.h"
 #include <sample.h>
 #include <optional>
 
@@ -24,7 +25,7 @@ struct Contact {
     double groundM, seaM, grade, wetShare;
     double fineCover, organicCover; // fractions already occupied by soil
 };
-std::optional<SurfaceEstimate> exposedMineral(const graph::Point&, const Site&, const Contact&);
+std::optional<SurfaceEstimate> exposedMineral(const ShoreHost&, const graph::Point&, const Site&, const Contact&);
 
 enum class Support { None, Ground, FrozenSea };
 enum class Layer { Block, Chip, Grain };

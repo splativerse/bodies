@@ -94,6 +94,7 @@ struct MineralRegions::State {
     std::string host, reality, revision;
     double seconds, radius;
     bool frozen, icy = false, plates;
+    substrate::ShoreHost shore;
 
     substrate::SurfaceEstimate estimate(double x, double y, double z, double widthM) {
         graph::Sample query(*world,providers,{host,{x*radius,y*radius,z*radius},seconds,widthM/2,
@@ -132,12 +133,8 @@ struct MineralRegions::State {
         rules.blockAreaSpread = .70;
         rules.diameterM[1] = .12;
         if (plates) {
-            const auto& sea = world->get(*body,"sea");
-            const auto& rock = world->get(*body,"rock");
-            if (world->get(*body,"class").text!="rock" || !rock.is() || !(rock.number>0) ||
-                !(sea.is() && sea.number>0 && sea.number<1) || world->get(*body,"sea-of").text!="water" ||
-                world->get(*body,"sea-phase").text!="liquid")
-                throw std::runtime_error("Expected partial liquid water and a rocky mineral inventory");
+            shore = substrate::shoreHost(*world,*body);
+            if (shore.status != graph::Status::Available) throw std::runtime_error(shore.reason);
             rules.revision = "plates-1";
             return;
         }
@@ -214,7 +211,7 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
             const auto here = substrate::site(degree*std::atan2(b,std::hypot(a,d)),degree*std::atan2(a,d),displayed,seed);
             graph::Point point{state->host,{a*displayed,b*displayed,d*displayed},state->seconds,
                                widthM/2,widthM,state->reality,state->revision};
-            sample = substrate::exposedMineral(point,here,{height,sea,grade,wet,
+            sample = substrate::exposedMineral(state->shore,point,here,{height,sea,grade,wet,
                 occupied ? occupied->fines[i] : 0.,occupied ? occupied->mat[i] : 0.});
             if (!sample) continue;
         } else sample = state->estimate(a,b,d,widthM);

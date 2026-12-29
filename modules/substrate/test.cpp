@@ -92,15 +92,17 @@ int main(int argc, char** argv) try {
     // The same world can have local evidence in a ground survey.
     const graph::Point point{"p12",{0,0,6371000},0,8,16,"kept","plates"};
     const auto here = site(0,0,6371000,42);
-    CHECK(!exposedMineral(point,here,{15.,15.,.3,0,0,0}));
-    CHECK(!exposedMineral(point,here,{22.,15.,.3,.2,0,0}));
-    const auto open = exposedMineral(point,here,{22.,15.,.3,0,0,0});
-    const auto soil = exposedMineral(point,here,{22.,15.,.3,0,.5,.5});
+    const auto shore = shoreHost("rock",.6,.11,"water","liquid");
+    CHECK(!exposedMineral(ShoreHost{},point,here,{22.,15.,.3,0,0,0}));
+    CHECK(!exposedMineral(shore,point,here,{15.,15.,.3,0,0,0}));
+    CHECK(!exposedMineral(shore,point,here,{22.,15.,.3,.2,0,0}));
+    const auto open = exposedMineral(shore,point,here,{22.,15.,.3,0,0,0});
+    const auto soil = exposedMineral(shore,point,here,{22.,15.,.3,0,.5,.5});
     CHECK(open && soil && open->cover.resolutionM==16 && open->slope.value.number==.3);
     CHECK(open->cover.value.list[2] > soil->cover.value.list[2]);
     const auto fragments = place(cell,*open,rules,limits);
     CHECK(fragments.support==Support::Ground && !fragments.fragments.empty());
-    const auto buried = exposedMineral(point,here,{22.,15.,.3,0,1,0});
+    const auto buried = exposedMineral(shore,point,here,{22.,15.,.3,0,1,0});
     CHECK(buried && place(cell,*buried,rules,limits).fragments.empty());
     missing(contact(kept,"p4"),Status::Inapplicable); // envelope
     frozen.phase = "liquid";

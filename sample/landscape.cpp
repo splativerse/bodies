@@ -3,6 +3,8 @@
 #include "../modules/surface/landscape.h"
 #include "../modules/exposure/exposure.h"
 #include <drainage/drainage.h>
+#include <substrate/shore.h>
+#include "../system/sea_material.h"
 #include <QJsonArray>
 
 namespace landscape {
@@ -14,12 +16,14 @@ constexpr auto grid = "bodies.landscape-spacing";
 constexpr auto area = "bodies.catchment-area";
 constexpr auto view = "bodies.sky-view";
 
-void requireGrid(Module& m, Providers& p, const char* name) {
+void requireGrid(Module& m, Providers& p, const char* name, std::vector<Requirement> needs = {}) {
     const auto* rule = p.find(grid);
     if (!rule || rule->unit != "m" || !rule->footprints || (rule->kinds & hosts) != hosts ||
         !m.extensions.count("bodies.surface.landscape"))
         throw std::invalid_argument("Missing landscape grid in metres");
-    m.extend(name,m.extensions.at("bodies.surface.landscape"),[](auto&){});
+    const auto& survey = m.extensions.at("bodies.surface.landscape");
+    needs.insert(needs.end(),survey.begin(),survey.end());
+    m.extend(name,needs,[](auto&){});
 }
 
 template<class F>
@@ -54,6 +58,39 @@ void related(Providers& p, const char* parent, const char* name, const char* uni
 const drainage::Cell& centre(const drainage::Result& result) {
     return result.cells.at(result.cells.size()/2);
 }
+}
+
+// Broad substrate observations remain valid at their original scale. A
+// partial sea instead needs a confirmed centre at the requested filter.
+void registerInterface(Module& m, Providers& p) {
+    constexpr auto substrateKey = "bodies.sample.substrate";
+    if (!m.extensions.count(substrateKey))
+        throw std::invalid_argument("Site interface needs substrate observations");
+    for (auto key : {"bodies.substrate-material","bodies.substrate-phase"}) {
+        const auto* source = p.find(key);
+        if (!source || !source->unit.empty() || !source->footprints || (source->kinds & hosts) != hosts)
+            throw std::invalid_argument(std::string("Invalid substrate observation ") + key);
+    }
+    requireGrid(m,p,"bodies.surface.interface",m.extensions.at(substrateKey));
+    for (bool phase : {false,true}) {
+        const auto name = phase ? "bodies.interface-phase" : "bodies.interface-material";
+        p.add({name,"",hosts,[phase](Sample& s, Entry& e) -> Observation {
+            const auto fraction = stars::material::coverage(s.graph.get(e,"ground"),s.graph.get(e,"sea"));
+            if (!fraction.is() || fraction.number == 0 || fraction.number == 1)
+                return s.inspect(e.id,phase ? "bodies.substrate-phase" : "bodies.substrate-material");
+            const auto host = substrate::shoreHost(s.graph,e);
+            if (host.status != Status::Available) return Observation::absent(host.status,host.reason);
+            const auto& sample = s.inspect(e.id,grid);
+            if (!sample.value.is()) return sample;
+            const auto patch = std::static_pointer_cast<const Landscape>(sample.value.whole);
+            if (!patch || patch->groundM.empty()) return Observation::absent(Status::Missing,"No terrain grid");
+            const auto centre = substrate::shoreContact(host,patch->groundM[patch->groundM.size()/2],patch->seaLevelM);
+            auto out = phase ? centre.phase : centre.material;
+            out.resolutionM = sample.resolutionM;
+            return out;
+        },true,true,"1",phase ? "Estimated phase of the upper surface at the centre"
+                               : "Estimated material of the upper surface at the centre"});
+    }
 }
 
 void registerDrainage(Module& m, Providers& p) {

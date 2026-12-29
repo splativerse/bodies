@@ -1,6 +1,7 @@
 #include "stream.h"
 #include "mineral_regions.h"
 #include "ground.h"
+#include <substrate/shore.h>
 #include "../system/physics.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "prototypes.h"
@@ -270,10 +271,14 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
     const bool mineral=solid && (frozen || dry) && scene.text.contains("(bare ");
     const auto prop=[&](const char* key) { return body[key].toObject().value("value"); };
     const auto sea=seaFraction(body);
+    const auto rockyShore=[&] {
+        return sea && substrate::shoreHost(prop("class").toString().toStdString(),
+            prop("rock").toDouble(-1),*sea,prop("sea-of").toString().toStdString(),
+            prop("sea-phase").toString().toStdString()).status == graph::Status::Available;
+    };
     const bool plate=solid && scene.text.contains("(landforms plates)") &&
         (scene.populationSeaPercent || (scene.text.contains("(bare ") && prop("biosphere")=="sterile")) &&
-        prop("class")=="rock" && prop("rock").toDouble()>0 && prop("sea-of")=="water" &&
-        prop("sea-phase")=="liquid" && sea && *sea>0. && *sea<1. && groundColor(body);
+        rockyShore() && groundColor(body);
     if (!scene.populationSeaPercent && !mineral && !plate) return;
     QJsonArray rows;
     for (const auto value : catalogue) {

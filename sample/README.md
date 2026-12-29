@@ -378,6 +378,7 @@ retains the half-degree limit and has a null sea level.
 
 | Question | Read these fields under `bodies.` |
 | --- | --- |
+| What meets the observer at the centre? | `interface-material` and `interface-phase` retain the dry or whole-sea estimate. On a [supported rocky shore](../modules/substrate/README.md#rocky-shores-with-a-local-survey), the centre can instead resolve solid mineral support or liquid water. |
 | How much sky can a horizontal surface see? | `sky-view` and `horizon` at 5° bearing intervals out to the radius |
 | Does the primary light the slope now? | `slope-incidence` and its `primary` direction and visibility, with slope measured over two grid intervals |
 | Where could material drain? | `catchment-area` includes the dry centre. Its `route` has one receiver index per sample, −1 at outlets. Read `catchment-edge`, `drain-length` and `drain-outlet` together. |
@@ -387,7 +388,10 @@ An open edge can cut off contributing land. Areas and volumes use the
 planar sample spacing. Geometry alone supplies no evidence of precipitation,
 liquid, sediment supply or rooting depth. A submerged centre makes both
 ground analyses inapplicable. If terrain cannot be sampled, inspect the
-status and reason before interpreting any other field.
+status and reason before interpreting any other field. A dry centre with
+wet neighbours can have mineral support while the larger cell remains
+unsuitable for fragment placement. The `substrate-*` observations keep
+their original scope.
 
 ## Generated candidates
 

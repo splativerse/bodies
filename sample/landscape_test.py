@@ -38,6 +38,8 @@ original = at(profiles=())
 assert "bodies.landscape-spacing" not in original
 dry = at()
 assert all(dry[k] == v for k,v in original.items())
+assert dry["bodies.interface-material"]["value"] == "mineral"
+assert dry["bodies.interface-phase"]["value"] == "solid"
 spacing = dry["bodies.landscape-spacing"]
 grid = spacing["grid"]
 n = grid["side"]
@@ -74,6 +76,15 @@ missing(at(radius=500000), "unsupported")
 missing(at("p12"), "missing")
 missing(at("p13",data=b'{"id":"star","seed":10}\n'), "inapplicable")
 missing(at("p7",data=b'{"id":"star","seed":278}\n'), "inapplicable")
+for seed, host, status, material in (
+    (1,"p5.m1","available","ice"), (10,"p13","available","water"),
+    (10,"p3","unknown",None), (5158,"p6","unknown",None),
+    (685713,"p2","unknown",None), (278,"p7","inapplicable",None),
+):
+    row = at(host,radius=8,data=json.dumps(dict(id="star",seed=seed)).encode())
+    assert row["bodies.interface-material"]["status"] == status, row["bodies.interface-material"]
+    assert row["bodies.interface-material"]["value"] == material
+    assert row["bodies.interface-phase"]["value"] == ("solid" if material else None)
 with TemporaryDirectory() as tmp:
     probe = Path(tmp)/"probe"
     probe.write_bytes((here/"terrain_fixture.py").read_bytes())
@@ -177,6 +188,11 @@ else:
         missing(answer["targets"][0], "missing")
     assert not requests.exists()
     measured = compare_seam(probe)
+    land_row = measured["targets"][0]
+    assert land_row["bodies.interface-material"]["value"] == "mineral"
+    assert land_row["bodies.interface-material"]["resolutionM"] == 2
+    assert land_row["bodies.interface-phase"]["value"] == "solid"
+    assert land_row["bodies.substrate-material"]["status"] == "unknown"
     assert measured["shoreline"] == ordinary["shoreline"]
     assert all(measured["targets"][0][k] == v for k,v in ordinary["targets"][0].items())
     # A capped 31 by 31 survey uses one batch, even for the largest grid.
@@ -211,6 +227,8 @@ else:
     assert bowl[volume]["status"] == "available" and bowl[volume]["unit"] == "m3"
     assert bowl[volume]["value"] == 32 and bowl[volume]["resolutionM"] == 2
     wet = seam(probe, 180, mode="wet")["targets"][0]
+    assert wet["bodies.interface-material"]["value"] == "water"
+    assert wet["bodies.interface-phase"]["value"] == "liquid"
     assert wet["bodies.landscape-spacing"]["status"] == "available"
     assert wet[volume]["status"] == "inapplicable" and wet[volume]["value"] is None
     assert wet[volume]["none"] == wet["bodies.catchment-area"]["none"]
