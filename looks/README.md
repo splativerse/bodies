@@ -324,6 +324,13 @@ field as revision 2, which budgets mature crown area. The resource hash
 changes when placement rules change. The species pool and stable root
 keys use their original revisions.
 
+On planted surfaces, `vertexHalo: 1` in the resource and receipt
+selects the [three-face soil calculation](../sample/README.md#resolve-a-region-of-established-plants)
+for roots and shoots near cube vertices. The field changes the resource
+ID independently of the species pool and placement keys. Resources
+without it replay the earlier calculation in the requesting page's
+chart. Those pages can name a parent missing from its home at a vertex.
+
 For a distant canopy estimate, send `"woodyOnly":true` and
 `"surveyLevel":L` without a halo or facts. Levels 1 through 9 index
 a tile spanning 2ᴸ regions on each axis. The worker echoes both `home`

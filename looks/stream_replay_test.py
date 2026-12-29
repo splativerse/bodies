@@ -1,4 +1,5 @@
 """A saved draw and an explicit statement must yield the same local population."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -80,6 +81,40 @@ def sample(data, kept, placement=3):
 
 
 generated = catalogue("17305")
+
+
+def vertex_replay(folder):
+    # A controlled dry survey at the -X,+Y,-Z vertex. The legacy
+    # requester chart accepted a ghost parent absent from the +Y page.
+    resource = Path(folder) / "vertex.json"
+    result = scene(generated)
+    manifest = json.loads(result["files"]["surface.json"])
+    assert manifest["vertexHalo"] == result["surfaceStream"]["vertexHalo"] == 1
+    u = 1 / 3**.5
+    cell = [-u, u, -u, 5, 0, .1, 0]
+    query = dict(radiusM=6371000, cells=[cell]*64, halo=[cell]*36, home=[1, 0, 0], facts=True)
+    requests = "\n".join(map(json.dumps, (query, dict(query, facts=False))))+"\n"
+    command = [looks, "--surface-worker", resource]
+
+    def parents():
+        resource.write_text(json.dumps(manifest))
+        replies = subprocess.check_output(command, input=requests, text=True, timeout=10)
+        detailed, plain = map(json.loads, replies.splitlines())
+        facts = detailed.pop("facts")
+        assert detailed == plain
+        return base64.b64decode(facts["rows"])
+
+    missing = b"growth-1-3653577442488200423"
+    restored = b"growth-1-4535080673702288787"
+    current = parents()
+    assert missing not in current and restored in current
+    del manifest["vertexHalo"]
+    legacy = parents()
+    assert missing in legacy and restored not in legacy
+    resource.write_text(json.dumps(dict(manifest, vertexHalo=2)))
+    assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2
+
+
 unsupported = scene(generated, forms.replace(" scatter-layered", ""))
 assert "surfaceStream" not in unsupported and "surface.json" not in unsupported.get("files", {})
 rows = list(map(json.loads, generated.splitlines()))
@@ -106,6 +141,7 @@ assert legacy["records"] != current["records"]
 solid = forms.replace(" scatter-stream", " scatter-stream scatter-solid-stream")
 pieces = solid.replace(" scatter-stream", " scatter-stream scatter-pieces-v1")
 with TemporaryDirectory() as folder:
+    vertex_replay(folder)
     plants = inspect(looks, folder, scene(generated), 6371000, "land.population/1", ["heightM"])
     assert any(desc.get("morphology") == "flowering-herb" for desc, *_ in plants.values())
     mixed = scene(generated, solid)

@@ -25,6 +25,9 @@ struct Region {
     // Returned offsets remain in the 8 x 8 sample chart, never world IDs.
     int surveyLevel = 0;
     int placementRevision = life::placementRevision;
+    // Earlier stream manifests evaluated all halo roots in the request
+    // chart, even when two neighbours shared an edge at a cube vertex.
+    bool ownerHalo = true;
 };
 struct CellAddress {
     int face, x, z; // 524288 cells per face axis

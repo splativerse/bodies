@@ -5,6 +5,7 @@
 #include <cmath>
 #include <iostream>
 #include <numbers>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -28,29 +29,32 @@ void addresses() {
     }
 }
 
-// Two neighbouring regions of dry land, wet outside. Directions are
+// Neighbouring regions of dry land, wet outside. Directions are
 // computed in the owner chart, independent of which region requested them.
-land::Region survey(Home home, Home peer) {
+land::Region survey(Home home, const std::set<Home>& dry) {
     land::Region out{home[0],home[1],home[2],6371000.,{}};
     auto& ring = out.halo.emplace();
     int edge = 0;
     for (int z=-1; z<=8; ++z) for (int x=-1; x<=8; ++x) {
-        const auto p = land::cellAddress(home[0],home[1]*8+x,home[2]*8+z).value();
+        auto& cell = x>=0 && x<8 && z>=0 && z<8 ? out.cells[z*8+x] : ring.at(edge++);
+        const auto owner = land::cellAddress(home[0],home[1]*8+x,home[2]*8+z);
+        if (!owner) continue;
+        const auto& p = *owner;
         const auto slope = [](int a){ return std::tan(((a+.5)/n-.5)*std::numbers::pi/2); };
         const double u = slope(p.x), v = slope(p.z), r = std::hypot(u,v,1.);
-        const std::array<double,3> direction = p.face==0 ? std::array{1./r,-v/r,-u/r} :
-            p.face==2 ? std::array{u/r,1./r,v/r} : std::array{u/r,-v/r,1./r};
+        const std::array<double,3> directions[] = {
+            {1./r,-v/r,-u/r},{-1./r,-v/r,u/r},{u/r,1./r,v/r},
+            {u/r,-1./r,-v/r},{u/r,-v/r,1./r},{-u/r,-v/r,-1./r}};
         const Home address{p.face,p.x/8,p.z/8};
-        const bool water = address!=home && address!=peer;
-        auto& cell = x>=0 && x<8 && z>=0 && z<8 ? out.cells[z*8+x] : ring.at(edge++);
-        cell = {direction,water ? -1.:5.,0.,.1,water ? 1.:0.};
+        const bool water = !dry.contains(address);
+        cell = {directions[p.face],water ? -1.:5.,0.,.1,water ? 1.:0.};
     }
     CHECK(edge==36);
     return out;
 }
 
 void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated) {
-    const auto first = survey(a,b), next = survey(b,a);
+    const auto first = survey(a,{a,b}), next = survey(b,{a,b});
     const auto run = [&](const land::Region& r, double seconds=0.) {
         return land::resolveRegion(world,host,r,"17305","1",seconds);
     };
@@ -111,8 +115,43 @@ void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated)
     for (const auto& e : left.entities) if (e.stratum==life::Stratum::Canopy)
         CHECK(coarse.entities.at(canopy++).id==e.id);
     CHECK(canopy==coarse.entities.size());
-    const auto wetEdge = run(survey(a,a));
+    const auto wetEdge = run(survey(a,{a}));
     CHECK(wetEdge.externalParents.empty() && wetEdge.fines!=left.fines && wetEdge.mat!=left.mat);
+}
+
+void vertices(int seed, const std::string& body) {
+    graph::Graph world(stars::withBiosphere(),seed);
+    world.parts.insert("climate");
+    world.parts.insert("biosphere");
+    auto& host = *world.find(body);
+    std::size_t crossings = 0;
+    for (int x : {-1,1}) for (int y : {-1,1}) for (int z : {-1,1}) {
+        // Every real neighbour is present. The dry area ends at the
+        // outer edges of the three pages so every parent must be here.
+        auto end = [](int sign) { return sign>0 ? 65535 : 0; };
+        const std::set<Home> dry{
+            {x>0 ? 0 : 1,end(-x*z),end(-y)},
+            {y>0 ? 2 : 3,end(x),end(y*z)},
+            {z>0 ? 4 : 5,end(x*z),end(-y)}};
+        std::unordered_map<std::string,Home> roots;
+        std::vector<std::pair<std::string,Home>> borrowed;
+        for (const auto& home : dry) {
+            const auto page = land::resolveRegion(world,host,survey(home,dry),std::to_string(seed),"1",0.);
+            for (const auto& e : page.entities)
+                if (e.parentId.empty()) CHECK(roots.emplace(e.id,home).second);
+            for (const auto& link : page.externalParents) {
+                CHECK(link.second!=home);
+                borrowed.push_back(link);
+            }
+        }
+        for (const auto& [id,home] : borrowed) {
+            if (!roots.contains(id)) throw std::runtime_error("Missing vertex parent "+id);
+            CHECK(roots.at(id)==home);
+        }
+        crossings += borrowed.size();
+    }
+    std::cout << seed << "/" << body << " verified " << crossings << " cross-face parents at eight vertices\n";
+    CHECK(crossings>0);
 }
 } // namespace
 
@@ -124,6 +163,8 @@ int main() try {
     auto& host = *world.find("p2");
     seam(world,host,{4,54613,32768},{4,54614,32768},false);
     seam(world,host,{0,32768,0},{2,65535,32767},true);
+    vertices(17305,"p2");
+    vertices(5158,"p3");
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

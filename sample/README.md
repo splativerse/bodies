@@ -826,6 +826,11 @@ Unresolved soil or growth evidence raises an error.
   adjacent face's sample. The diagonal beyond a cube vertex is ignored.
   Without a border, interpolation holds the outermost centres and
   spread stops at the region edge.
+- Three faces meet at each cube vertex. A root borrowed from one
+  neighbour can depend on soil from the other neighbour. The sampler
+  unfolds the shared edge of those two faces in the root's own chart.
+  It uses the same soil blend as the home page without inventing a
+  fourth cell. Set `ownerHalo` to false only to replay older streams.
 - A receiving region uses the neighbouring cell's canonical ID and
   rotates root offsets and dispersal into its own axes. The 4 m border
   used for competition includes the 1.65 m spread and 1.5 m organic
@@ -846,4 +851,7 @@ Unresolved soil or growth evidence raises an error.
 Run `ctest --test-dir build -R 'region-(population|seams)' -V` with Life
 enabled. These tests check the two detail modes, earlier epochs,
 neighbouring regions and the parent links and spacing of shoots across
-both a flat seam and a rotated cube edge.
+both a flat seam and a rotated cube edge. At all eight vertices on
+17305/p2 and 5158/p3, three dry pages surrounded by wet ground check
+that every external parent exists on its declared page. The test
+supplies the ground measurements independently of terrain generation.

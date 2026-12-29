@@ -64,7 +64,7 @@ struct RegionPlot {
 struct Field {
     std::array<RegionPlot,side*side> plots{};
     double pitchM;
-    bool border;
+    bool border, ownerHalo;
     std::array<std::string,6> faces;
     std::array<std::uint64_t,6> soilSeeds;
 
@@ -83,8 +83,8 @@ struct Field {
         auto axis = [pad](double a) { return std::clamp(a-.5,double(-pad),double(span-1+pad)); };
         const double u = axis(x/pitchM), v = axis(z/pitchM);
         const int i = std::min(int(std::floor(u)),span-2+pad), j = std::min(int(std::floor(v)),span-2+pad);
-        auto weight = [&](const RegionPlot& p) {
-            const auto [east,north] = position(p,x,z);
+        auto weight = [&](const RegionPlot& p,double px,double pz) {
+            const auto [east,north] = position(p,px,pz);
             return soil::fineWeight(soilSeeds[p.owner->face],east,north);
         };
         // Blend each face's field over the same interval as soil
@@ -92,9 +92,28 @@ struct Field {
         const auto &a = at(i,j), &b = at(i+1,j), &c = at(i,j+1), &d = at(i+1,j+1);
         const bool same = a.owner && b.owner && c.owner && d.owner &&
             a.owner->face==b.owner->face && a.owner->face==c.owner->face && a.owner->face==d.owner->face;
-        auto share = [&](const RegionPlot& p) { return same ? p.rooting : p.owner ? p.rooting*weight(p) : 0.; };
-        const double blend = std::lerp(std::lerp(share(a),share(b),u-i),std::lerp(share(c),share(d),u-i),v-j);
-        return same ? blend*weight(a) : blend;
+        auto share = [&](const RegionPlot& p) { return same ? p.rooting : p.owner ? p.rooting*weight(p,x,z) : 0.; };
+        std::array<double,4> values{share(a),share(b),share(c),share(d)};
+        if (ownerHalo && !(a.owner && b.owner && c.owner && d.owner)) {
+            // At the vertex the two halo faces touch each other. Unfold
+            // their shared edge directly when evaluating a borrowed root
+            // or shoot. The empty quadrant moves opposite the point's face.
+            const double vx = (i+1)*pitchM, vz = (j+1)*pitchM;
+            const int sx = i<0 ? 1 : -1, sz = j<0 ? 1 : -1;
+            const double dx = sx*(x-vx), dz = sz*(z-vz);
+            if (dx<0 || dz<0) {
+                // Bit 0 selects the right column, bit 1 the bottom row.
+                const int empty = (sx<0) + 2*(sz<0);
+                const int other = empty ^ (dx<0 ? 1 : 2);
+                const auto& p = at(i+other%2,j+other/2);
+                const double px = vx+sx*(dx<0 ? -dz : dz);
+                const double pz = vz+sz*(dx<0 ? dx : -dx);
+                values[empty] = p.rooting*weight(p,px,pz);
+                values[other] = 0.;
+            }
+        }
+        const double blend = std::lerp(std::lerp(values[0],values[1],u-i),std::lerp(values[2],values[3],u-i),v-j);
+        return same ? blend*weight(a,x,z) : blend;
     }
 };
 
@@ -178,6 +197,7 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
     Field field;
     field.pitchM = pitch*scale;
     field.border = region.halo.has_value() && !woodyOnly;
+    field.ownerHalo = region.ownerHalo;
     for (int face=0; face<6; ++face) {
         field.faces[face] = "land/1/"+std::to_string(key)+"/"+std::to_string(face);
         field.soilSeeds[face] = graph::keyed(key,field.faces[face]);
