@@ -12,6 +12,40 @@ static void line(const char* what, double v, double lo, double hi) {
 static double least(const std::vector<double>& v) { return *std::min_element(v.begin(), v.end()); }
 static double most(const std::vector<double>& v) { return *std::max_element(v.begin(), v.end()); }
 
+// Compare the forcing in the VPLanet IceBelts orbit and a lower tilt
+// control. The reference evolves ice sheets. We test the sunlight that
+// can support a belt, without prescribing a temperature or ice mask.
+static void tiltedOrbit(double tilt, bool polarBright) {
+    Body body;
+    constexpr double distance = 1.02;
+    body.light = 1 / (distance * distance);
+    body.period = 365.25 * std::pow(distance, 1.5);
+    body.eccentricity = 0;
+    body.day = 24;
+    body.tilt = tilt;
+    body.sea = .71;
+    const auto c = climateOf(body);
+    std::printf("Circular orbit at %.2f AU, tilt %.2f degrees\n", distance, tilt);
+    line("settled with seasonal land", c.settled && bool(c.seasonal), 1, 1);
+    if (!c.seasonal) return;
+    const auto& sun = c.seasonal->incidentWm2;
+    const auto mean = [](const auto& row) {
+        double total = 0;
+        for (auto flux : row) total += flux;
+        return total / row.size();
+    };
+    const double equator = mean(sun[Climate::places / 2]);
+    const double pole = mean(sun.back());
+    // This is downwelling light on land after reflection and attenuation
+    // by the atmosphere. It cannot be compared to flux above the air.
+    line("opposite polar annual means, W/m2 apart", std::abs(pole - mean(sun.front())), 0, .1);
+    line(polarBright ? "north minus equator on land, W/m2" : "equator minus north on land, W/m2",
+         polarBright ? pole - equator : equator - pole,
+         1, 1361 * body.light);
+    std::printf("  Annual incident W/m2, equator %.2f, north %.2f. Snow line m, equator %.0f, north %.0f\n",
+                equator, pole, c.snowLine[Climate::places / 2], c.snowLine.back());
+}
+
 // Share of sea for each 10 degrees from the south pole, rounded. Together .71 of the ball, as measured
 static Causes earth() { Causes c; c.seas = {0, .24, .90, .99, .97, .89, .77, .78, .76, .77, .74, .62, .57, .48, .43, .29, .71, .90}; return c; }
 static Causes mars() {
@@ -20,6 +54,8 @@ static Causes mars() {
 }
 
 int main() {
+    tiltedOrbit(23.44, false);
+    tiltedOrbit(55, true);
     const Model model(earth()); Model world = model; const Result r = world.run(); const int n = int(r.bands.size());
     const auto at = [&](double lat) -> const Band& { return r.bands[std::clamp(int((lat + 90) / 180 * n), 0, n - 1)]; };
     const auto snow = [&](double lat) { return (world.snowLine(at(lat)) + world.snowLine(at(-lat))) / 2000; };

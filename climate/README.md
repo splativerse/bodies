@@ -229,6 +229,35 @@ The limits were set before the first run. `ctest` checks them.
 
 **The Earth proves nothing.** Eleven constants were fitted to it: warmth, light sent back, caps, snow lines and the 6 °C of the last ice age. The fit was also asked not to turn white at .97 of the light. Mars was never asked, and neither was the way back from white.
 
+### Can the equator receive less sunlight than the poles?
+
+The [VPLanet ice belt example](https://virtualplanetarylaboratory.github.io/vplanet/examples/IceBelts.html)
+suggests a useful control. Keep the [circular orbit at 1.02 AU](https://github.com/VirtualPlanetaryLaboratory/vplanet/blob/a893b4987768af89a9a1ea6099e62f107a4681e0/examples/IceBelts/earth.in#L25-L69)
+and change only the tilt. These are **Bodies** runs with a Sun-like star,
+a 24-hour day, 71% ocean at every latitude and a warm start.
+
+```sh
+./build/bin/climate tilt=23.44 eccentricity=0 distance=1.02 period=376.2621
+./build/bin/climate tilt=55 eccentricity=0 distance=1.02 period=376.2621
+ctest --test-dir build -V -R '^climate$'
+```
+
+| Tilt | Annual sunlight at equator | At north pole | Snow survives a year at equator | At north pole |
+| --- | ---: | ---: | ---: | ---: |
+| 23.44° | 333 W/m² | 160 W/m² | 3,895 m | 0 m |
+| 55° | 276 W/m² | 291 W/m² | 2,707 m | 11,452 m |
+
+The test reports shortwave light reaching land before ground absorption.
+The pole uses the last latitude band, centred at 85°. The test checks that
+the annual contrast reverses and the two poles agree on a circular orbit.
+It leaves the snow height free to change.
+
+At 55° the equator averages 287.4 K and the poles 287.6 K. Snow still
+melts at sea level on the equator. VPLanet describes an equatorial ice
+belt with evolving land ice and a 70 m mixed ocean layer. Bodies tracks
+seasonal snow and uses a 50 m mixed layer. We used the published orbit
+as a reference without running VPLanet or calibrating to its ice extent.
+
 ## What fails
 
 - **Dense air, as on Venus,** is outside of its range. The model gives 309 K there instead of 737: such air sends nearly all light back here, and the greenhouse is gray, one number for all colors. So `climateOf()` gives no numbers above 2 bar.
