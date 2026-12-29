@@ -1,11 +1,82 @@
 #include "drainage.h"
+#include "descent.h"
 #include <iostream>
+#include <random>
 
 #define CHECK(cond) do { if (!(cond)) throw std::runtime_error(#cond); } while (false)
 
 using drainage::analyze;
 using drainage::depressionVolumeM3;
 constexpr double dry = -std::numeric_limits<double>::infinity();
+
+void checkDescent() {
+    // Count calls independently and reject any repeated or out-of-grid read.
+    const auto trace = [](int n, const std::vector<double>& z, int start, double sea, int budget) {
+        std::vector<bool> read(n*n);
+        int calls = 0;
+        auto route = drainage::descent(n,start,sea,budget,[&](int i) {
+            CHECK(calls < budget && !read.at(i));
+            read[i] = true;
+            ++calls;
+            return z.at(i);
+        });
+        CHECK(route.samples == calls && route.certified == !route.path.empty());
+        return route;
+    };
+    // A high edge drains through the interior. Overlapping neighbourhoods
+    // require exactly three rows, including at the dry outlet.
+    std::vector<double> z(25);
+    for (int i = 0; i < 25; ++i) z[i] = 4-i%5;
+    const auto slope = trace(5,z,10,dry,15);
+    CHECK(slope.samples == 15 && slope.path == std::vector<int>({10,11,12,13,14}));
+    for (int budget = 0; budget < 15; ++budget) {
+        const auto shortfall = trace(5,z,10,dry,budget);
+        CHECK(!shortfall.certified && shortfall.samples == budget);
+    }
+    CHECK(trace(5,z,12,2,1).path == std::vector<int>({12}));
+    // Equal cardinal drops pick the lower index. Clipping to sea level
+    // prevents the deeper diagonal from winning on a submerged bed.
+    z.assign(25,5);
+    z[6] = -20;
+    z[7] = 0;
+    z[11] = -1;
+    CHECK(trace(5,z,12,0,9).path == std::vector<int>({12,7}));
+    CHECK(!trace(5,z,12,dry,25).certified); // diagonal leads to an interior pit
+    CHECK(!trace(5,z,6,dry,25).certified);
+    z[0] = -21;
+    CHECK(trace(5,z,12,dry,25).path == std::vector<int>({12,6,0}));
+    z.assign(25,0);
+    CHECK(!trace(5,z,12,dry,25).certified);
+    CHECK(trace(5,z,0,dry,4).path == std::vector<int>({0}));
+
+    // Quantized heights exercise ties, pits and competing flooded paths.
+    std::mt19937 rng(5319);
+    for (int trial = 0; trial < 100; ++trial) {
+        const int n = 3+2*(trial%5);
+        const double sea = trial%2 ? dry : -2.;
+        z.resize(n*n);
+        for (double& h : z) h = int(rng()%11)-5;
+        const auto full = analyze(n,3,z,sea);
+        for (int start = 0; start < n*n; ++start) {
+            const auto route = trace(n,z,start,sea,n*n);
+            if (!route.certified) continue;
+            int i = start;
+            for (int step : route.path) {
+                CHECK(step == i && full.cells[i].fillM == 0);
+                i = full.cells[i].receiver;
+            }
+            CHECK(i == -1);
+        }
+    }
+    const auto rejects = [](int n, int start, double sea, int budget, double z = 0) {
+        try { drainage::descent(n,start,sea,budget,[=](int) { return z; }); }
+        catch (const std::invalid_argument&) { return true; }
+        return false;
+    };
+    CHECK(rejects(4,0,dry,1) && rejects(std::numeric_limits<int>::max(),0,dry,1));
+    CHECK(rejects(3,-1,dry,1) && rejects(3,9,dry,1) && rejects(3,0,dry,-1));
+    CHECK(rejects(3,0,-dry,1) && rejects(3,0,dry,1,std::numeric_limits<double>::quiet_NaN()));
+}
 
 // Independently walk each dry origin all the way to its terminal sample.
 void checkRoutes(const drainage::Result& result, int n, double spacing) {
@@ -46,6 +117,7 @@ void checkRoutes(const drainage::Result& result, int n, double spacing) {
 }
 
 int main() try {
+    checkDescent();
     // Parallel eastward slopes. The west edge can supply unknown inflow.
     std::vector<double> z(49);
     for (int i = 0; i < 49; ++i) z[i] = 6-i%7;

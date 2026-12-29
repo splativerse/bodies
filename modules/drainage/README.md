@@ -33,6 +33,38 @@ These are geometric potentials. A closed basin can retain water indefinitely
 if it never fills to its spill height. The model assumes overflow for routing
 and estimates no actual water, runoff rate, infiltration or erosion.
 
+## Verify one route with a sample budget
+
+Use [descent.h](descent.h) when each height is costly and only one route
+matters. Supply the same grid, datum and sea convention as for `analyze`.
+Uniform spacing cancels when comparing slopes.
+
+```cpp
+auto route = drainage::descent(n, start, seaLevelM, budget,
+    [&](int i) { return elevationM.at(i); });
+```
+
+The reader supplies a finite ground elevation in metres at a row-major
+index. Keep the terrain fixed during the call. The verifier caches each
+requested index once. `samples` counts distinct reads up to the budget.
+Zero budget makes no reads. Invalid grid size, start index, sea level,
+negative budget or invalid sampled heights throw `std::invalid_argument`.
+Unvisited heights remain unchecked.
+
+When `certified` is true, `path` includes the start and the final sea cell
+or dry edge. A sea start takes one sample. A high edge can drain inland.
+Budget exhaustion, interior pits and flats with no strict descent leave
+`certified` false and `path` empty. Use the full survey to resolve these
+cases or to obtain contributing areas, fill depths and tributaries.
+
+At each step the verifier raises submerged heights to sea level and
+selects the steepest downhill neighbour with the same diagonal weight
+and tie order as `analyze`. A sea outlet or a dry edge with no downward
+step retains its height and ends the route during flooding. Working
+backwards, each preceding cell already has a lower outlet via that
+suffix, so its own height also holds. Other neighbours can only rise.
+The selected downhill step therefore remains the full survey's choice.
+
 ## Space below the spill surface
 
 `drainage::depressionVolumeM3(result, index)` sums fill depth times the
