@@ -245,6 +245,42 @@ def seasonal(maps, latitude=80, *extra, keep=False):
             assert image.size == (512, 1024)
             assert hashlib.sha256(image.convert("RGBA").tobytes()).hexdigest() == loaded["rgbaSha256"]
 
+    if keep:
+        return
+    # This boundary changes both the centroid and the instantaneous slab
+    # thickness enough to change a tile count derived from that step alone.
+    # Keep the same patterns and let only the declared wind turn them.
+    drift = 25/loaded["bodyRadiusM"]
+    year = int(source["yearSeconds"])
+    assert loaded["revision"] == "4" and loaded["detail"]["repeats"] == 128
+    for offset in (100*year, -100*year):
+        previous = None
+        for seconds in (offset+3583113, offset+3583114, offset+3583113):
+            target = json.loads(run(sample, "p2", "0", "0.984807753012208", "0.17364817766693041",
+                                    str(seconds), "0", "p2", data=raw))["targets"][0]
+            field = target["bodies.column-ice-sheet"]
+            row = json.loads(run(looks, "p2", "--place", "globe", "--epoch", str(seconds),
+                                 "--ray-forms", details, "--scenes", scenes, "--plate", plate,
+                                 "--maps", maps, data=raw))
+            layer = row["render"]["p2"]["sheet"]
+            assert field["band"]["step"] == (12 if seconds-offset == 3583113 else 13)
+            assert field["band"] == layer["band"]
+            assert layer["picture"] == loaded["picture"] and layer["detail"] == loaded["detail"]
+            assert field["rgbaSha256"] == loaded["rgbaSha256"]
+            assert field["detail"]["repeats"] == layer["detail"]["repeats"]
+            assert field["phaseRad"] == layer["phaseRad"]
+            assert field["driftRadPerSec"] == layer["driftRadPerSec"] == drift
+            assert float(re.search(r"\(drift ([^)]+)\)", row["scene"])[1]) == drift
+            if previous:
+                delta = math.remainder(field["phaseRad"]-previous["phaseRad"], math.tau)
+                assert math.isclose(delta, (seconds-before)*drift, abs_tol=1e-11)
+                assert field["radiusRatio"] != previous["radiusRatio"]
+                assert field["value"] != previous["value"]
+            else:
+                original = field
+            previous, before = field, seconds
+        assert field == original
+
 
 with tempfile.TemporaryDirectory() as folder:
     seasonal(folder)

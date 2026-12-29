@@ -6,8 +6,11 @@ namespace frames {
 struct EpochIce {
     int latitudeDeg, step;
     double yearFraction, yearSeconds, solarDeclinationDeg;
-    double pressurePa, radiusM;
+    double pressurePa;
     weather::Parcel parcel;
+    // Keep the spring-aligned starts for consumers that need a stable
+    // scale across the orbital year, including when queried out of order.
+    climate::ParcelSeason season;
 };
 
 inline graph::Observation iceAtLatitude(graph::Sample& s, graph::Entry& e, int latitude) {
@@ -47,7 +50,7 @@ inline graph::Observation iceAtLatitude(graph::Sample& s, graph::Entry& e, int l
     Observation out = parcel->iceKgM2;
     out.value.whole = std::make_shared<EpochIce>(EpochIce{
         latitude, step, phase, period.number*86400, declination*180/places::pi,
-        year->pressurePa, year->radiusM, *parcel});
+        year->pressurePa, *parcel, *year});
     out.resolutionM = year->resolutionM;
     out.validity = "Primary orbit only. Equal time steps from northern spring or periapsis for zero tilt. "
                    "End-of-step sea-level land conditions with fixed climate composition, model humidity "

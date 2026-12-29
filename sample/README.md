@@ -276,8 +276,22 @@ filtered mask with spherical area weights. The margins allow the filter
 to reach zero at each boundary. The mask has 1,024 rows and 2,048 columns,
 falling to 1,024 columns from 60° and 512 from 80° in either hemisphere.
 The shape and fine detail are illustrative. The trial estimates neither
-horizontal coverage nor particle sizes. For the slab geometry, drift and
-probe conventions see below.
+horizontal coverage nor particle sizes.
+
+For this seasonal source, `level-east-wind` is the speed at the bulk
+equator. Divide by the bulk radius to obtain the angular speed. The
+same radius sets the band spacing. Otherwise a change of cloud height
+would change the computed drift for every second since the origin.
+The centroid, thickness and peak depth still follow the current step.
+
+To keep wisps in place when the thickness changes, compute the angular
+width of each resolved slab in the same spring-aligned year. Divide
+its thickness by the radius at its centroid. Use 32 times the mean of
+those widths as the target angular period of the detail mask, with the
+even rounding below. A rejected or unresolved step contributes no width.
+The current step must itself resolve a slab for detail to appear. The
+24-step inventory can still change abruptly. During continuous preview
+the existing masks drift until the next full scene update.
 
 ### Suspended ice and optical depth
 
@@ -338,11 +352,12 @@ sample point in the rotating body frame. For instance,
 At the centre or without a direction on the target, the probe defaults
 to 0° north, 0° east. Bilinear sampling wraps longitude and extends the
 edge rows to the poles. It uses the original mask before GPU compression.
-The pattern drifts rigidly by wind times elapsed seconds divided by
-layer radius. Rewinding changes the phase and preserves the map hash.
+For a supplied parcel the pattern drifts rigidly by wind times elapsed
+seconds divided by layer radius. Rewinding changes the phase and
+preserves the map hash.
 
 For a resolved slab, `detail` describes a second 512 × 512 repeating
-mask. Its period targets 32 slab widths at the equator. Divide the
+mask. For a supplied parcel its period targets 32 slab widths at the equator. Divide the
 centroid circumference by this period and round to the nearest even
 `repeats` between 2 and 16,384. Use half as many periods from pole
 to pole. Warped noise at several scales produces illustrative wisps.

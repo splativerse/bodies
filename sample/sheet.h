@@ -23,6 +23,25 @@ inline QString rgbaSha256(const auto& sheet) {
 } // namespace weather
 
 namespace frames {
+// Changing the repeat count at a season boundary would move every wisp
+// even in still air. Use the mean angular thickness of the resolved slabs
+// in this same orbital solution. Rejected and thin steps supply no width.
+inline double seasonalWidth(const EpochIce& trial) {
+    double total = 0;
+    int count = 0;
+    // Sum in calendar order at every epoch, reusing the current ascent.
+    for (int step = 0; step < int(trial.season.starts.size()); ++step) {
+        std::string reason;
+        const auto parcel = step == trial.step ? std::optional{trial.parcel} :
+                                                 weather::seasonalIce(trial.season,step,reason);
+        if (parcel && parcel->slabM > 0) {
+            total += parcel->slabM/(trial.season.radiusM + parcel->centroidM);
+            ++count;
+        }
+    }
+    return total/count; // The current step always supplies a resolved width.
+}
+
 inline void registerSheet(graph::Module& module, graph::Providers& providers) {
     using graph::Entry, graph::Observation, graph::Sample, graph::Status;
     constexpr auto hosts = stars::Planet | stars::Moon;
@@ -55,7 +74,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         if (seasonal) {
             const auto trial = std::static_pointer_cast<const EpochIce>(source.value.whole);
             low = trial->parcel;
-            referenceM = trial->radiusM;
+            referenceM = trial->season.radiusM;
             band = {trial->latitudeDeg,trial->step,low.iceKgM2};
         } else {
             const auto cases = std::static_pointer_cast<const weather::Stock>(source.value.whole);
@@ -94,20 +113,26 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const double width = low.slabM/bodyRadiusM;
         if (width > 0 && field->radiusRatio-width/2 > 1 && field->radiusRatio+width/2 <= 2)
             field->thicknessRatio = width;
-        field->driftRadPerSec = wind.number/r;
+        // The seasonal centroid can change at each step. Applying its
+        // current angular speed to all elapsed time would jump in longitude.
+        const double windRadiusM = seasonal ? bodyRadiusM : r;
+        field->driftRadPerSec = wind.number/windRadiusM;
         field->phaseRad = std::remainder(s.point.seconds*field->driftRadPerSec,2*stars::physics::pi);
         if (!(field->radiusRatio > 1 && field->radiusRatio <= 2 && std::abs(field->driftRadPerSec) <= 1 &&
               std::isfinite(field->phaseRad)))
             return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
         const auto& day = s.graph.get(e,"day");
         const double spin = column::positive(day) ? 2*stars::physics::pi/(3600*day.number) : 0;
-        const double bands = weather::pattern::bandCount(r,spin,std::abs(wind.number));
+        const double bands = weather::pattern::bandCount(windRadiusM,spin,std::abs(wind.number));
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
         field->band = band;
         const auto latitude = band ? std::optional<int>(band->latitudeDeg) : std::nullopt;
         if (!weather::distribute(*field,key,bands,low.iceKgM2*extinction.number,latitude) || field->depth > 100)
             return Observation::absent(Status::Unsupported,"Sheet peak optical depth outside (0,100]");
-        weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id));
+        std::optional<double> angularWidth;
+        if (seasonal && field->thicknessRatio > 0)
+            angularWidth = seasonalWidth(*std::static_pointer_cast<const EpochIce>(source.value.whole));
+        weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id),angularWidth);
         const auto direction = radialSite(s,e);
         if (direction.value.is()) {
             field->probeLatitudeDeg = direction.value.list[0];
@@ -118,7 +143,8 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         if (band) {
             out.resolutionM = source.resolutionM;
             out.validity = "Coarse peak optical depth for one seasonal band. Hypothetical sea-level ascent, "
-                           "full retention, stated extinction and rigid wind. No local cloud forecast.";
+                           "full retention, stated extinction and rigid wind at the bulk equator. "
+                           "Detail pitch uses the year's resolved slabs. No local cloud forecast.";
         } else out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
                        "its ice centroid. Illustrative structure, rigid drift in the rotating body frame.";
         if (field->thicknessRatio > 0)
@@ -128,6 +154,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         else
             out.validity += " Thin sheet, vertical spread unresolved.";
         return out;
-    },false,false,"3","Visible ice optical depth at the crest of the drifting field"});
+    },false,false,"4","Visible ice optical depth at the crest of the drifting field"});
 }
 } // namespace frames

@@ -176,12 +176,13 @@ inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
     return std::isfinite(out.depth) && out.depth > 0;
 }
 
-inline void addDetail(Sheet& field, uint64_t key) {
+inline void addDetail(Sheet& field, uint64_t key, std::optional<double> angularWidth = {}) {
     if (!(field.thicknessRatio > 0)) return;
     auto& tile = field.detail;
     // Target a period of 32 slab widths at the equator. The same angular
     // pitch in both directions requires an even number of repeats.
-    const double half = pattern::pi*field.radiusRatio/(32*field.thicknessRatio);
+    const double half = angularWidth ? pattern::pi/(32 * *angularWidth) :
+                                      pattern::pi*field.radiusRatio/(32*field.thicknessRatio);
     tile.repeats = 2*int(std::round(std::clamp(half,1.,8192.)));
     constexpr int n = Detail::width, count = n*n;
     std::vector<double> values(count);
