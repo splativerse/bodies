@@ -278,6 +278,20 @@ height. For an accepted flowering root, inspection adds
 annotation describes appearance only. Revision 2 manifests still
 select their original models.
 
+When a stream renderer also advertises `planet scatter-pieces-v1`,
+Looks requests optional face groups from Life. Each herb OBJ keeps
+all its faces and appends `# ray-piece-v1 FIRST COUNT` lines. Each
+line identifies one interval of a blade or petal by zero-based
+triangle index and positive triangle count. Groups are ordered,
+disjoint and restricted to one material each. Ungrouped faces keep
+their ordinary rendering path.
+
+The optical resource ID in `surface.scatter.json` includes the OBJ
+bytes, so it changes when a model gains hints. The placement manifest
+in `surface.json`, worker responses, root IDs and parent links stay
+identical. Omitting the capability preserves the original OBJ files
+and resource ID. Mineral-only streams are unchanged in either mode.
+
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.

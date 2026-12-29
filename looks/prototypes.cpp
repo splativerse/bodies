@@ -54,7 +54,7 @@ Model Prototypes::add(const life::Prototype& spec,const std::string& modelKey) {
         const auto& face=g.triangles.at(i);
         mesh << "f " << face[0]+1 << ' ' << face[1]+1 << ' ' << face[2]+1 << '\n';
     };
-    if (g.trunkRadiusM>0) {
+    if (g.trunkRadiusM>0 && g.pieces.empty()) {
         // Group the many interleaved leaves and twigs by material. The
         // original ribbon assets retain their face order and file bytes.
         for (size_t m=0; m<g.colors.size(); ++m) {
@@ -66,6 +66,19 @@ Model Prototypes::add(const life::Prototype& spec,const std::string& modelKey) {
         if (!i || g.materials.at(i) != g.materials.at(i-1))
             mesh << "usemtl " << tag << unsigned(g.materials.at(i)) << '\n';
         triangle(i);
+    }
+    // Ranges address the original face order, so never regroup hinted meshes.
+    if (g.pieces.size()>65536) throw std::runtime_error("Too many surface mesh pieces");
+    size_t end=0;
+    for (const auto& piece : g.pieces) {
+        if (!piece.count || piece.first<end || piece.first>=g.triangles.size() ||
+            piece.count>g.triangles.size()-piece.first)
+            throw std::runtime_error("Invalid surface mesh piece");
+        end=size_t(piece.first)+piece.count;
+        for (size_t i=piece.first; i<end; ++i)
+            if (g.materials.at(i)!=g.materials.at(piece.first))
+                throw std::runtime_error("Surface mesh piece crosses materials");
+        mesh << "# ray-piece-v1 " << piece.first << ' ' << piece.count << '\n';
     }
     files[symbol+".obj"] = QString::fromStdString(mesh.str());
     files[symbol+".mtl"] = QString::fromStdString(palette.str());

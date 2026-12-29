@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
         return fail("Use --preview-only ID with --quick and --epoch.");
     bool beltView = false;
     auto fragments = looks::Fragments::Unsupported;
-    bool stream = false, solidStream = false;
+    bool stream = false, solidStream = false, pieces = false;
 #ifdef BODIES_HAS_PLACEMENT
     auto scatter = looks::Scatter::Unsupported;
     bool material = false;
@@ -215,6 +215,7 @@ int main(int argc, char** argv) {
             stream = module.supports("ray","planet",{"scatter-v1","scatter-layered","scatter-prototypes","scatter-stream"})
                 && !qEnvironmentVariableIsEmpty("SPLATIVERSE_REGION_WORKER");
             solidStream = stream && module.supports("ray","planet",{"scatter-solid-stream"});
+            pieces = stream && module.supports("ray","planet",{"scatter-pieces-v1"});
 #ifdef BODIES_HAS_PLACEMENT
             material = module.supports("ray","planet",{"surface-mix"});
             if (module.supports("ray","planet",{"scatter-v1"}))
@@ -336,7 +337,7 @@ int main(int argc, char** argv) {
                 // generated catalogues unmarked to replay full-precision draws.
                 auto rows = bodies;
                 if (made.populationSeaPercent && !kept.isEmpty()) rows.prepend(kept);
-                looks::attachStream(rows,body,epoch.value_or(0),solidStream,made,files,out);
+                looks::attachStream(rows,body,epoch.value_or(0),solidStream,pieces,made,files,out);
                 if (made.populationSeaPercent && !out.contains("surfaceStream"))
                     throw std::runtime_error("No population provider in this build");
             } catch (const std::exception& error) {

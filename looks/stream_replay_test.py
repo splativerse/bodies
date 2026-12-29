@@ -21,6 +21,43 @@ def scene(data, capabilities=forms, name="p2"):
         env=dict(os.environ, SPLATIVERSE_REGION_WORKER=looks)))
 
 
+def check_pieces(plain, hinted):
+    before, after = plain["files"], hinted["files"]
+    assert before.keys() == after.keys()
+    old, new = (json.loads(files["surface.scatter.json"]) for files in (before, after))
+    assert old.pop("id") != new.pop("id") and old == new
+    assert plain["surfaceStream"]["id"] != hinted["surfaceStream"]["id"]
+    changed = 0
+    for name, mesh in before.items():
+        if name == "surface.scatter.json":
+            continue
+        assert "# ray-piece-v1" not in mesh
+        if mesh == after[name]:
+            continue
+        assert name.startswith("shape-") and name.endswith(".obj")
+        assert after[name].startswith(mesh)
+        changed += 1
+        materials = []
+        material = None
+        for line in mesh.splitlines():
+            if line.startswith("usemtl "):
+                material = line.split()[1]
+            if line.startswith("f "):
+                assert material and len(line.split()) == 4
+                materials.append(material)
+        end = 0
+        hints = after[name][len(mesh):].splitlines()
+        assert hints and len(hints) % 3 == 0
+        for line in hints:
+            marker, version, start, size = line.split()
+            assert (marker, version) == ("#", "ray-piece-v1")
+            first, count = int(start), int(size)
+            assert end <= first and count > 0
+            end = first + count
+            assert end <= len(materials) and len(set(materials[first:end])) == 1
+    assert changed == 6  # one herb per ground lineage
+
+
 def sample(data, kept, placement=3):
     result = scene(data)
     assert "terrain" not in result  # the substitute coast has no generated relief
@@ -67,11 +104,15 @@ assert legacy["records"] != current["records"]
 # Rock exposure needs both local dry evidence and a renderer with solid
 # prototypes. Root placement and canopy-only surveys remain independent.
 solid = forms.replace(" scatter-stream", " scatter-stream scatter-solid-stream")
+pieces = solid.replace(" scatter-stream", " scatter-stream scatter-pieces-v1")
 with TemporaryDirectory() as folder:
     plants = inspect(looks, folder, scene(generated), 6371000, "land.population/1", ["heightM"])
     assert any(desc.get("morphology") == "flowering-herb" for desc, *_ in plants.values())
     mixed = scene(generated, solid)
     items = inspect(looks, folder, mixed, 6371000, "land.population/1", ["heightM"])
+    hinted = scene(generated, pieces)
+    check_pieces(mixed, hinted)
+    assert inspect(looks, folder, hinted, 6371000, "land.population/1", ["heightM"]) == items
     assert {k:v for k,v in items.items() if not k.startswith("fragment-")} == plants
     assert len(items) > len(plants)
     path = Path(folder) / "surface.json"
@@ -81,7 +122,9 @@ with TemporaryDirectory() as folder:
                           input=json.dumps(spec).encode(), timeout=10))
         assert all(name.startswith("shape-") for name,_ in page["models"])
     kept = (Path(__file__).resolve().parents[1]/"system/kept-190.jsonl").read_bytes()
-    sterile = scene(catalogue("-", kept), solid, "p12")
+    bare = catalogue("-", kept)
+    sterile = scene(bare, solid, "p12")
+    assert scene(bare, pieces, "p12")["files"] == sterile["files"]
     assert sterile["surfaceStream"]["support"]=="ground" and "(bare " in sterile["scene"]
     for result in (mixed, sterile):
         assert result["fragmentShape"]["form"] == "fresh-fracture"

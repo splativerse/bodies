@@ -29,11 +29,12 @@ QString hash(const QByteArray& data) {
 #ifdef BODIES_HAS_PLACEMENT
 // Serialize the mesh library once when publishing the scene. Workers
 // verify the pool-bound table against Life before accepting requests.
-Prototypes shapesFor(const life::Pool& pool,QJsonObject& input) {
+Prototypes shapesFor(const life::Pool& pool,QJsonObject& input,bool pieces) {
     Prototypes resources;
     QJsonArray palette;
+    const auto mode = pieces ? life::surface::Pieces::Include : life::surface::Pieces::Omit;
     for (const auto& l : pool.lineages)
-        for (const auto& spec : life::surface::palette(l)) {
+        for (const auto& spec : life::surface::palette(l,life::surface::morphologyRevision,mode)) {
             const auto model=resources.add(spec,spec.modelKey());
             palette.append(QJsonArray{QString::fromStdString(l.id),model.variant,model.name,model.height});
         }
@@ -274,7 +275,7 @@ int serve(Resolve compute) {
 }
 } // namespace
 
-void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double seconds,bool solid,
+void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double seconds,bool solid,[[maybe_unused]] bool pieces,
                   Scene& scene,QJsonObject& files,QJsonObject& report) {
     const bool frozen=scene.ground=="continuous sea" && groundOf(body)==Ground::Frozen &&
         seaFraction(body)==1. && body["sea-of"].toObject()["value"]=="water" && scene.text.contains("(ice ");
@@ -317,7 +318,7 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
 #ifdef BODIES_HAS_PLACEMENT
     input["key"]=body["biosphere-key"].toObject()["value"];
     Habitat h(input);
-    auto resources=shapesFor(h.pool,input);
+    auto resources=shapesFor(h.pool,input,pieces);
     if (h.minerals) {
         const auto rock = h.minerals->resources();
         for (const auto declaration : rock.declarations) resources.declarations.append(declaration);
