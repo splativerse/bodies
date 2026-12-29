@@ -2,13 +2,14 @@
 #include "looks.h"
 
 namespace looks {
-struct Sheets {
+struct Layers {
     bool sheet = false, band = false;
     bool detail = false, profile = false; // Independent refinements of a band.
     bool shear = false; // Two winds require a profile.
+    bool veil = false; // Independent of sheet and picture.
 };
-Sheets registerSheet(graph::Module& module);
-QString sheet(const QJsonArray& catalogue, const QJsonObject& kept, const QJsonObject& body,
-              double radiusM, std::optional<double> epoch, Sheets supported, const QString& maps,
-              QJsonObject& record, QStringList& notices);
+Layers registerLayers(graph::Module& module);
+QString layers(const QJsonArray& catalogue, const QJsonObject& kept, const QJsonObject& body,
+               double radiusM, std::optional<double> epoch, Layers supported, const QString& maps,
+               QJsonObject& record, QStringList& notices);
 }

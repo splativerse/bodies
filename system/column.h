@@ -29,6 +29,13 @@ inline void install(graph::Module& module) {
         input("level-dry-exponent","","Dry carrier gas constant divided by constant-pressure heat capacity",{0,1,true});
         input("level-east-wind","m/s","Equatorial eastward speed relative to the rotating host",{-HUGE_VAL,HUGE_VAL});
         input("level-upper-east-wind","m/s","Equatorial eastward speed in the upper half of the ice profile",{-HUGE_VAL,HUGE_VAL});
+        input("level-haze-fraction","","Fraction of column mass in suspended aerosol",{0,1});
+        input("level-haze-extinction","m2/kg","Aerosol mass extinction in the visible band",{0,HUGE_VAL});
+        input("level-haze-base","m","Bottom of the aerosol layer above the pressure reference",{0,HUGE_VAL});
+        input("level-haze-top","m","Top of the aerosol layer above the pressure reference");
+        input("level-haze-red","","Aerosol single-scattering albedo in red",{0,1});
+        input("level-haze-green","","Aerosol single-scattering albedo in green",{0,1});
+        input("level-haze-blue","","Aerosol single-scattering albedo in blue",{0,1});
         input("level-ice-slip","","Fraction of torque-free drift difference between ice profile halves",{0,1});
         input("level-ice-latitude","degree","Select a sea-level seasonal ascent on the 10 degree climate grid",{-90,90});
         input("level-ice-retained","","Fraction of available ice remaining suspended",{0,1});

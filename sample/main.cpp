@@ -11,6 +11,7 @@
 #include "supply.h"
 #include "ice_optics.h"
 #include "sheet.h"
+#include "haze.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
 #include "../system/biosphere.h"
@@ -120,6 +121,8 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
             out["band"] = weather::describeBand({band->latitudeDeg,band->step,band->parcel.iceKgM2});
     }
     if (provider.name == "bodies.column-ice-optics" && v.whole) out["optics"] = frames::describeIceOptics(v);
+    if (provider.name == "bodies.column-haze" && v.whole)
+        out["haze"] = frames::describeHaze(*std::static_pointer_cast<const frames::Haze>(v.whole));
     if (provider.name == "bodies.column-ice-sheet" && v.whole) {
         const auto field = std::static_pointer_cast<const weather::Sheet>(v.whole);
         if (field->band) out["band"] = weather::describeBand(*field->band);
@@ -218,6 +221,7 @@ int main(int argc, char** argv) try {
     QJsonObject shoreline;
     graph::Providers providers;
     frames::registerProviders(providers);
+    frames::registerHaze(module,providers);
     frames::registerLift(module,providers);
     frames::registerStock(module,providers);
     frames::registerSeasonalIce(module,providers);

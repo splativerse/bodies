@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
     if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
         return fail("Use --preview-only ID with --quick and --epoch.");
     bool beltView = false;
-    looks::Sheets sheets;
+    looks::Layers layers;
     auto fragments = looks::Fragments::Unsupported;
     bool stream = false, solidStream = false, pieces = false;
 #ifdef BODIES_HAS_PLACEMENT
@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
         auto module = stars::systems();
         try {
             configure(module, options.value("ray-forms"), wish);
-            sheets = looks::registerSheet(module);
+            layers = looks::registerLayers(module);
             beltView = looks::registerDebris(module);
             fragments = looks::registerFragments(module);
             stream = module.supports("ray","planet",{"scatter-v1","scatter-layered","scatter-prototypes","scatter-stream"})
@@ -326,13 +326,9 @@ int main(int argc, char** argv) {
         wish.summary = !preview.isEmpty() && preview != id;
         QJsonObject out{{"id", id}};
         const auto body = catalogue.value(id);
-        wish.sheet = {};
-        if (!wish.names && (body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
-                            body.contains("level-ice-retained") || body.contains("level-ice-particles") ||
-                            body.contains("level-ice-latitude") || body.contains("level-upper-east-wind") ||
-                            body.contains("level-ice-slip"))) {
-            wish.sheet = [&,body](double radiusM, QJsonObject& record, QStringList& notices) {
-                return looks::sheet(bodies, kept, body, radiusM, epoch, sheets, wish.maps, record, notices);
+        if (!wish.names) {
+            wish.layers = [&,body](double radiusM, QJsonObject& record, QStringList& notices) {
+                return looks::layers(bodies, kept, body, radiusM, epoch, layers, wish.maps, record, notices);
             };
         }
         auto made = [&] {

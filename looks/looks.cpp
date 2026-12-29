@@ -268,10 +268,10 @@ QString inSky(const sky::Sky& now, const looks::Wish& wish, Render& render, doub
         }
         // A map holds the whole color.
         text += map.isEmpty() ? " (color " + three(o.color, 5) + ")" : " (picture \"" + map + "\")";
-        if (wish.sheet && o.id == focus && wish.place != "moons") {
+        if (wish.layers && o.id == focus && wish.place != "moons") {
             auto record = render.records.value(o.id).toObject();
-            text += wish.sheet(radius.toDouble() * metres, record, render.notices);
-            render.records[o.id] = record;
+            text += wish.layers(radius.toDouble() * metres, record, render.notices);
+            if (!record.isEmpty()) render.records[o.id] = record;
         }
         text += "\n  (light (toward " + three(o.sun, 9) + ") (strength " + plain(o.light, 9) + "))";
         // Ray takes one ring for a body, so of several it is the broadest.

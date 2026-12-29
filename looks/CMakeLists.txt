@@ -37,6 +37,9 @@ set_tests_properties(looks-system PROPERTIES FIXTURES_SETUP kept)
 add_test(NAME looks COMMAND looks_test ${CMAKE_CURRENT_SOURCE_DIR}/scenes kept.jsonl)
 set_tests_properties(looks PROPERTIES FIXTURES_REQUIRED kept)
 if(Python3_FOUND)
+    add_test(NAME looks-haze COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/haze_test.py
+             $<TARGET_FILE:system> $<TARGET_FILE:sample> $<TARGET_FILE:looks> $<TARGET_FILE:plate>
+             ${CMAKE_CURRENT_SOURCE_DIR}/scenes $<TARGET_EXISTS:Qt6::Gui>)
     if(TARGET Qt6::Gui)
         add_test(NAME looks-sheet COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/sheet_test.py
                  $<TARGET_FILE:system> $<TARGET_FILE:sample> $<TARGET_FILE:looks> $<TARGET_FILE:plate> ${CMAKE_CURRENT_SOURCE_DIR}/scenes)
