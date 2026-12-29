@@ -28,14 +28,14 @@ std::optional<Model> Prototypes::select(const life::Entity& entity) {
     if (entity.form!=life::Form::Tuft) return std::nullopt;
     const auto spec = life::prototypeOf(entity);
     if (!spec) return std::nullopt;
-    return add(*spec);
+    return add(*spec,spec->lineageId);
 }
-Model Prototypes::add(const life::Prototype& spec) {
-    const auto key = std::pair{spec.lineageId,spec.variant};
+Model Prototypes::add(const life::Prototype& spec,const std::string& modelKey) {
+    const auto key = std::pair{modelKey,spec.variant};
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     if (cache.size()>=64 || spec.variant>3) throw std::runtime_error("Surface prototype limit exceeded");
     const auto g = spec.generate(spec.lineageId,spec.variant);
-    const auto name = modelName(spec.lineageId);
+    const auto name = modelName(modelKey);
     const auto symbol = name + QString::number(spec.variant);
     if (files.contains(symbol+".obj")) throw std::runtime_error("Ambiguous prototype name");
     const auto tag = symbol.toStdString();

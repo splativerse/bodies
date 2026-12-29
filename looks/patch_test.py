@@ -103,7 +103,11 @@ print(json.dumps(data))
         if owner:
             links.add("local" if owner in plants else "external")
             if owner in plants:
-                assert plants[owner][:2] == (label, None)
+                # An established parent may carry a blossom. A young
+                # shoot inherits its lineage, form and stratum.
+                parent, ancestor = plants[owner][:2]
+                assert ancestor is None and "morphology" not in label
+                assert {k:v for k,v in parent.items() if k != "morphology"} == label
     assert links == {"local", "external"}
     shoot = dense["lifePopulation"]["firstShootId"]
     custom = generate(capabilities=provider, resources=folder, options=("--life-entity", shoot))

@@ -38,11 +38,11 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
     assert facts["version"] == 1 and facts["revision"] == revision and facts["measurements"] == measurements
     palette = {}
     if measurements == ["heightM"]:
-        assert manifest["morphologyRevision"] == scene["surfaceStream"]["morphologyRevision"] == 2
+        assert manifest["morphologyRevision"] == scene["surfaceStream"]["morphologyRevision"] == 3
         assert manifest["pool"] == scene["surfaceStream"]["pool"]
         palette = {(model, v): (line, height) for line, v, model, height in manifest["palette"]}
         declared = json.loads(scene["files"]["surface.scatter.json"])["prototypes"]
-        assert len(palette) == 42 and len(declared) == (54 if plates else 42)
+        assert len(palette) == 48 and len(declared) == (60 if plates else 48)
         assert sum(p["trunkRadiusM"] > 0 for p in declared) == 18
         for p in declared:
             name, v = p["model"], p["variant"]
@@ -55,6 +55,33 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
                 mtl = scene["files"][name+str(v)+".mtl"]
                 assert "translucent 0\n" in mtl and "translucent 0.6\n" in mtl
     if palette and not plates:
+        # Revision 3 adds one independent shape per ground lineage,
+        # keeping the four ordinary variants and the original record order.
+        base = [r for r in manifest["palette"] if (r[2],1) in palette]
+        assert len(base)==42
+        revised = dict(manifest, morphologyRevision=2, palette=base)
+        resource.write_text(json.dumps(revised))
+        command = [looks, "--surface-worker", resource]
+        prior = json.loads(subprocess.check_output(command, text=True, input=json.dumps(queries[1]), timeout=10))
+        assert prior["rg8"] == plain["rg8"]
+        assert all((m,v) in {(r[2],r[1]) for r in base} for m,v in prior["models"])
+        # Normalize only the annotation and label index. IDs, parents,
+        # measured heights, coordinates and turns must replay exactly.
+        def physical(page, metadata):
+            rows = base64.b64decode(metadata["rows"])
+            packed = base64.b64decode(page["records"])
+            r, f = 4, 0
+            while r < len(packed):
+                end = r + packed[r] + 1
+                label, parent = struct.unpack_from("<BH", rows, f)
+                desc = metadata["labels"][label].copy()
+                desc.pop("morphology", None)
+                extra = 1 + rows[f+3] if parent == 65534 else 0
+                yield (packed[r:end], packed[end+1:end+10], packed[end+14:end+18],
+                       desc, rows[f+1:f+7+extra])
+                r, f = end + 18, f + 7 + extra
+            assert f == len(rows)
+        assert list(physical(prior, prior["facts"])) == list(physical(plain, facts))
         # A revision 1 resource selects stock woody meshes. The worker
         # still returns identical IDs, parent links and physical dimensions.
         original = dict(manifest)
@@ -62,11 +89,11 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
         resource.write_text(json.dumps(original))
         command = [looks, "--surface-worker", resource]
         previous = json.loads(subprocess.check_output(command, text=True, input=json.dumps(queries[1]), timeout=10))
-        assert previous["facts"] == facts and previous["rg8"] == plain["rg8"]
+        assert previous["facts"] == prior["facts"] and previous["rg8"] == plain["rg8"]
         assert any(not name.startswith("shape-") for name, _ in previous["models"])
         altered = [row.copy() for row in manifest["palette"]]
         next(row for row in altered if row[3] > 1)[3] = 1.
-        for invalid in (dict(manifest, pool="wrong"), dict(manifest, palette=manifest["palette"][:-1]),
+        for invalid in (dict(manifest, morphologyRevision=4), dict(manifest, pool="wrong"), dict(manifest, palette=manifest["palette"][:-1]),
                         dict(manifest, palette=altered)):
             resource.write_text(json.dumps(invalid))
             assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2
@@ -104,6 +131,11 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
             line, height = palette[tuple(plain["models"][model])]
             assert items[key][0]["lineageId"] == line
             target = items[key][-1][0]
+            if (plain["models"][model][0],1) not in palette:
+                assert items[key][0]["morphology"] == "flowering-herb"
+                assert not secondary and owner is None and .15 <= target <= 1.6
+            else:
+                assert "morphology" not in items[key][0]
             assert math.isclose(scale, max(.010001, min(2., 52./height, target/height)), rel_tol=2e-6)
         ids.append(key)
         f += dims.size

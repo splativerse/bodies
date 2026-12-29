@@ -69,6 +69,7 @@ assert legacy["records"] != current["records"]
 solid = forms.replace(" scatter-stream", " scatter-stream scatter-solid-stream")
 with TemporaryDirectory() as folder:
     plants = inspect(looks, folder, scene(generated), 6371000, "land.population/1", ["heightM"])
+    assert any(desc.get("morphology") == "flowering-herb" for desc, *_ in plants.values())
     mixed = scene(generated, solid)
     items = inspect(looks, folder, mixed, 6371000, "land.population/1", ["heightM"])
     assert {k:v for k,v in items.items() if not k.startswith("fragment-")} == plants

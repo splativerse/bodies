@@ -5,6 +5,7 @@
 #include "../system/physics.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "prototypes.h"
+#include <life/surface.h>
 #include "delivery.h"
 #include "../sample/region_population.h"
 #include "../system/biosphere.h"
@@ -32,12 +33,12 @@ Prototypes shapesFor(const life::Pool& pool,QJsonObject& input) {
     Prototypes resources;
     QJsonArray palette;
     for (const auto& l : pool.lineages)
-        for (const auto& spec : life::prototypesOf(l)) {
-            const auto model=resources.add(spec);
+        for (const auto& spec : life::surface::palette(l)) {
+            const auto model=resources.add(spec,spec.modelKey());
             palette.append(QJsonArray{QString::fromStdString(l.id),model.variant,model.name,model.height});
         }
     input["pool"]=QString::fromStdString(pool.id);
-    input["morphologyRevision"]=life::morphologyRevision;
+    input["morphologyRevision"]=life::surface::morphologyRevision;
     input["placementRevision"]=life::placementRevision;
     input["palette"]=palette;
     return resources;
@@ -47,22 +48,24 @@ struct Shapes {
     std::map<std::string,std::array<Model,4>> variants;
     std::map<std::string,double> baseRatio;
     bool legacy;
-    int placementRevision;
+    int placementRevision, morphologyRevision;
     Shapes(const life::Pool& pool,const QJsonObject& input)
         : legacy(!input.contains("palette") && !input.contains("morphologyRevision")),
-          placementRevision(input.contains("placementRevision") ? input["placementRevision"].toInt() : 2) {
+          placementRevision(input.contains("placementRevision") ? input["placementRevision"].toInt() : 2),
+          morphologyRevision(legacy ? life::morphologyRevision : input["morphologyRevision"].toInt()) {
         if (placementRevision!=2 && placementRevision!=life::placementRevision)
             throw std::runtime_error("Unrecognized surface placement revision");
         if (input["pool"].toString()!=QString::fromStdString(pool.id))
             throw std::runtime_error("Surface resource belongs to a different species pool");
-        if (!legacy && input["morphologyRevision"].toInt()!=life::morphologyRevision)
+        if (morphologyRevision!=life::morphologyRevision && morphologyRevision!=life::surface::morphologyRevision)
             throw std::runtime_error("Unrecognized surface morphology");
         const auto palette=input["palette"].toArray();
         int i=0;
         for (const auto& l : pool.lineages) {
             if (legacy && l.form!=life::Form::Tuft) continue;
-            const auto name=modelName(l.id);
-            for (const auto& spec : life::prototypesOf(l)) {
+            for (const auto& spec : life::surface::palette(l,morphologyRevision)) {
+                const auto key=spec.modelKey();
+                const auto name=modelName(key);
                 const auto v=spec.variant;
                 // First-generation streams used these measured tuft tops
                 // and stock woody models. No geometry is needed to replay.
@@ -84,15 +87,15 @@ struct Shapes {
                             radius=std::max(radius,std::hypot(vertex[0],vertex[2])/height);
                     }
                 }
-                variants[l.id].at(v)={name,int(v),height,0.};
+                variants[key].at(v)={name,int(v),height,0.,QString::fromStdString(std::string(spec.detail))};
             }
         }
         if (i!=palette.size() || i>64) throw std::runtime_error("Invalid surface palette size");
     }
     Model model(const life::Entity& e) const {
         if (!legacy || e.form==life::Form::Tuft)
-            if (const auto spec=life::prototypeOf(e))
-                return variants.at(spec->lineageId).at(spec->variant);
+            if (const auto spec=life::surface::select(e,morphologyRevision))
+                return variants.at(spec->modelKey()).at(spec->variant);
         return stock(e.form,e.heightM,e.lineageId);
     }
 };
@@ -171,6 +174,7 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
     RegionRecords records;
     const bool facts=request["facts"].toBool();
     std::unordered_map<std::string_view,quint8> labels;
+    std::map<QString,quint8> detailLabels;
     std::unordered_map<std::string_view,quint16> roots;
     if (facts) {
         records.beginFacts("land.population/1",{"heightM"});
@@ -202,7 +206,13 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         limited += scale != e.heightM/model.height;
         const auto row=records.append(e.id,model.name,model.variant,e.eastM,-e.northM,scale,e.turnDeg,!e.parentId.empty());
         if (!facts) continue;
-        const auto label=labels.at(e.lineageId);
+        auto label=labels.at(e.lineageId);
+        if (!model.detail.isEmpty()) {
+            auto [it,added]=detailLabels.try_emplace(model.name);
+            if (added) it->second=records.label({{"lineageId",QString::fromStdString(e.lineageId)},
+                {"form",life::nameOf(e.form)},{"stratum",life::nameOf(e.stratum)},{"morphology",model.detail}});
+            label=it->second;
+        }
         if (e.parentId.empty()) {
             roots.emplace(e.id,row);
             records.describe(label,{e.heightM});

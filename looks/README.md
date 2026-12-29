@@ -267,6 +267,17 @@ prototype and discards the geometry. Regional requests reuse the verified
 table and need no OBJ files. Older manifests without a palette or
 morphology revision use the original tuft names and stock trees.
 
+Revision 3 adds six flexible flowering herbs. The table now has 48
+plant models and can share a scene with the 12 mineral shapes. A
+lineage can have multiple models with the same variant index. Use
+the model name and variant together when resolving geometry. Life
+chooses the shape after establishment and supplies the measured top.
+The worker preserves the lineage, root ID, parent and supported
+height. For an accepted flowering root, inspection adds
+`morphology: flowering-herb` to the ordinary tuft properties. The
+annotation describes appearance only. Revision 2 manifests still
+select their original models.
+
 **Sea coverage** in the Ray landscape is a visual approximation. An exact fraction of one uses a continuous ocean when Ray advertises `planet sea-full` and can represent the phase. The `surface` camera starts 3 m above the equator at longitude zero and can settle to walking height. There is no coast. The seabed is a substitute. Partial seas use whole percentages limited to 3–95%. Engines without the capability use that range even for a complete sea and report the approximation. For each share, [shares.h](shares.h) stores a starting point and a coast taken from Ray's seed 1 terrain. An address there names the share too, such as `1-plates-sea0.11`.
 
 When sea coverage is unavailable, Ray can still show fallback mountains. The adapter reports this substitution in `said`. The mountains and any white ice cover in this view give no evidence about conditions at a particular site. An explicit unknown ground reference prevents surface placement. A space view is still possible when the renderer supports it.

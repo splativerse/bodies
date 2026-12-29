@@ -11,7 +11,7 @@ target_link_libraries(looks PRIVATE looks_of_bodies substrate_sites surface_adap
 if(TARGET land_sites)
     target_sources(looks PRIVATE patch.cpp prototypes.cpp)
     target_compile_definitions(looks PRIVATE BODIES_HAS_PLACEMENT)
-    target_link_libraries(looks PRIVATE land_sites)
+    target_link_libraries(looks PRIVATE land_sites life_surface)
 endif()
 
 if(TARGET Qt6::Gui)
