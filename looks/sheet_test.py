@@ -19,6 +19,7 @@ forms = legacy.replace("picture", "picture sheet")
 bands = forms.replace("sheet", "sheet sheet-band")
 details = bands.replace("sheet-band", "sheet-band sheet-detail")
 profiles = details.replace("sheet-detail", "sheet-detail sheet-profile")
+shear = profiles.replace("sheet-profile", "sheet-profile sheet-shear")
 
 
 def run(*args, data=None):
@@ -35,6 +36,8 @@ assert registered(forms) == ["light", "picture", "sheet"]
 assert registered(bands) == [*registered(forms), "sheet-band"]
 assert registered(details) == [*registered(bands), "sheet-detail"]
 assert registered(profiles) == [*registered(details), "sheet-profile"]
+assert registered(shear) == [*registered(profiles), "sheet-shear"]
+assert registered(shear.replace("sheet-profile ", "")) == registered(details)
 coarse_profiles = profiles.replace("sheet-detail ", "")
 assert registered(coarse_profiles) == [*registered(bands), "sheet-profile"]
 assert registered(coarse_profiles.replace("sheet-band ", "")) == registered(forms)
@@ -79,16 +82,24 @@ def check_probes(raw, host, observed, path, tile_path):
         if tile_path:
             assert 0 <= probe["resolvedDepth"] <= 2*depths[-1]
         if Image:
-            u = .5 + (b-observed["phaseRad"])/math.tau
             v = .5 - lat/180
-            expected = bilinear(pixels, u, v, False)*field["value"]
+            phases = [(1, observed["phaseRad"])]
+            if "upperPhaseRad" in observed:
+                shares = observed["profile"]["fractions"]
+                phases = [(sum(shares[:2]), observed["phaseRad"]), (sum(shares[2:]), observed["upperPhaseRad"])]
+            expected = resolved = 0
+            for weight, phase in phases:
+                u = .5 + (b-phase)/math.tau
+                depth = weight * bilinear(pixels, u, v, False)*field["value"]
+                expected += depth
+                if tile_path:
+                    n = info["repeats"]
+                    sample_value = bilinear(tile, n*u, n*v/2, True)
+                    t = min(1, math.cos(a)/.1)
+                    resolved += depth * (1 + (2*sample_value-1)*t*t*(3-2*t))
             assert math.isclose(depths[-1], expected, abs_tol=1e-12)
             if tile_path:
-                n = info["repeats"]
-                sample_value = bilinear(tile, n*u, n*v/2, True)
-                t = min(1, math.cos(a)/.1)
-                multiplier = 1 + (2*sample_value-1)*t*t*(3-2*t)
-                assert math.isclose(probe["resolvedDepth"], expected*multiplier, abs_tol=1e-8)
+                assert math.isclose(probe["resolvedDepth"], resolved, abs_tol=1e-8)
     assert depths[0] == observed["probe"]["opticalDepth"] and len(set(depths)) > 1
     assert math.isclose(depths[-1], depths[-2], abs_tol=1e-12)
 
@@ -119,6 +130,7 @@ def test(seed, host, place, layer, maps, resolved):
     old = view(raw, legacy)
     assert "Ray" in omitted(old)["reason"]
     assert omitted(view(catalogue(wind)))["status"] == "unknown"
+    assert omitted(view(catalogue("upper-east-wind=0 m/s"), shear))["status"] == "unknown"
     assert omitted(view(catalogue(wind, "ice-extinction=0 m2/kg")))["depth"] == 0
     rows = list(map(json.loads, raw.splitlines()))
     # Scene uses a stale derived radius. The provider recomputes it from the graph.
@@ -186,6 +198,30 @@ def test(seed, host, place, layer, maps, resolved):
         assert "profile" not in observed and applied == loaded and profiled["scene"] == full["scene"]
         assert loaded == rendered == sheet and full["scene"] == capable["scene"] == scene
     check_probes(raw, host, observed, path, tile_path)
+    assert view(raw, shear)["render"][host]["sheet"] == applied
+    split = catalogue(wind, extinction, "upper-east-wind=-75 m/s")
+    for capabilities, reference in [(profiles, profiled), (details, full), (forms, row), (shear, profiled)]:
+        if resolved and capabilities == shear:
+            continue
+        fallback = view(split, capabilities)
+        layer = fallback["render"][host]["sheet"]
+        assert fallback["scene"] == reference["scene"]
+        assert any(layer["shearReason"] in note for note in fallback["said"])
+        assert "upperDriftRadPerSec" not in layer and "upperPhaseRad" not in layer
+    if resolved:
+        field = json.loads(run(sample, host, "0", "0", "0", "36000", "0", host,
+                               data=split))["targets"][0]["bodies.column-ice-sheet"]
+        check_probes(split, host, field, path, tile_path)
+        for capabilities, reference in [(shear, profiled), (shear.replace("sheet-detail ", ""), coarse)]:
+            result = view(split, capabilities)
+            layer = result["render"][host]["sheet"]
+            assert layer == dict(reference["render"][host]["sheet"], validity=field["validity"],
+                                 upperDriftRadPerSec=field["upperDriftRadPerSec"], upperPhaseRad=field["upperPhaseRad"])
+            form = re.search(r" \(upper-drift (-0\.\d+)\)", result["scene"])
+            assert float(form[1]) == layer["upperDriftRadPerSec"] == -layer["driftRadPerSec"]/2
+            assert result["scene"].replace(form[0], "") == reference["scene"]
+        held = view(catalogue(wind, extinction, "upper-east-wind=0 m/s"), shear)
+        assert "(upper-drift 0)" in held["scene"] and held["render"][host]["sheet"]["upperPhaseRad"] == 0
     if Image:
         with Image.open(path) as image:
             assert image.size == (sheet["width"], sheet["height"]) == (512, 256)
@@ -283,7 +319,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "6" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "7" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):

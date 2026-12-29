@@ -59,6 +59,20 @@ int main() try {
     for (int lat=-90; lat<=90; lat+=10)
         CHECK(std::abs(depthAt(field,lat,-180,true)-depthAt(field,lat,180,true)) < 1e-10);
 
+    // Longitude shifts of either half preserve each row's area. Use
+    // unequal optical weights and a non-integral shift in both masks.
+    field.profile = weather::OpticalProfile{1.002,.001,{.04,.22,.35,.39}};
+    field.upper = Sheet::Drift{-1e-5,-.185};
+    CHECK(std::abs(integral(field)/2-mean) < 1e-11);
+    for (int lat=-90; lat<=90; lat+=10) {
+        const auto column = weather::depthsAt(field,lat,-180,true);
+        CHECK(std::abs(column.total-(.26*column.lower+.74*column.upper)) < 1e-12);
+        CHECK(std::abs(column.total-depthAt(field,lat,180,true)) < 1e-10);
+        if (std::abs(lat) == 90) CHECK(column.lower == column.upper);
+    }
+    field.upper.reset();
+    field.profile.reset();
+
     for (int lat=-90; lat<=90; lat+=10) {
         CHECK(weather::distribute(field,859,12,mean,lat));
         const int w = field.width, h = field.height;

@@ -134,15 +134,28 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         }
         out["driftRadPerSec"] = field->driftRadPerSec;
         out["phaseRad"] = field->phaseRad;
+        if (field->upper) {
+            out["upperDriftRadPerSec"] = field->upper->radPerSec;
+            out["upperPhaseRad"] = field->upper->phaseRad;
+        }
         out["rgbaSha256"] = weather::rgbaSha256(*field);
         const double lat = field->probeLatitudeDeg, lon = field->probeLongitudeDeg;
-        QJsonObject probe{{"latitudeDeg",lat},{"longitudeDeg",lon},
-                          {"opticalDepth",weather::depthAt(*field,lat,lon)}};
+        const auto coarse = weather::depthsAt(*field,lat,lon);
+        QJsonObject probe{{"latitudeDeg",lat},{"longitudeDeg",lon},{"opticalDepth",coarse.total}};
+        if (field->upper) {
+            probe["lowerOpticalDepth"] = coarse.lower;
+            probe["upperOpticalDepth"] = coarse.upper;
+        }
         const auto& tile = field->detail;
         if (tile.repeats) {
             out["detail"] = QJsonObject{{"width",tile.width},{"height",tile.height},
                                         {"repeats",tile.repeats},{"rgbaSha256",weather::rgbaSha256(tile)}};
-            probe["resolvedDepth"] = weather::depthAt(*field,lat,lon,true);
+            const auto resolved = weather::depthsAt(*field,lat,lon,true);
+            probe["resolvedDepth"] = resolved.total;
+            if (field->upper) {
+                probe["lowerResolvedDepth"] = resolved.lower;
+                probe["upperResolvedDepth"] = resolved.upper;
+            }
         }
         out["probe"] = probe;
     }

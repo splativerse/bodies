@@ -397,7 +397,7 @@ sampled interval puts about 4%, 22%, 35% and 39% of the depth in its bins.
 The [spherical field](../modules/weather/sheet.h) distributes this mean
 over a 512 × 256 global mask. The seed and host select the pattern. Rotation
 and wind set a characteristic band spacing when both are available.
-Revision 6 integrates each quantised row's linear interpolation weight
+The provider integrates each quantised row's linear interpolation weight
 over the sphere and gives each pole a single value at all longitudes.
 This conserves the coarse mean before fine detail and GPU compression.
 `bodies.column-ice-sheet` gives the peak vertical depth of the coarse
@@ -407,9 +407,22 @@ sample point in the rotating body frame. For instance,
 At the centre or without a direction on the target, the probe defaults
 to 0° north, 0° east. Bilinear sampling wraps longitude and extends the
 edge rows to the poles. It uses the original mask before GPU compression.
-For a supplied parcel the pattern drifts rigidly by wind times elapsed
-seconds divided by layer radius. Rewinding changes the phase and
-preserves the map hash.
+
+By default the entire mask drifts at `driftRadPerSec`. Divide the wind
+by the radius at the ice centroid for a supplied parcel, or the bulk
+radius for a seasonal band. Multiply by the absolute epoch in seconds
+and wrap to ±π to get `phaseRad`. Returning to an epoch restores its phase.
+
+Revision 7 accepts a second speed for the upper half of a four-bin
+profile. Try `--set 'p5.level-upper-east-wind=-75 m/s'` with the
+150 m/s example. The top two bins move west at half the angular speed
+of the bottom two. Both speeds use the same reference radius. Read
+`upperDriftRadPerSec` and `upperPhaseRad` for the second motion. Zero
+holds the upper bins still. Without a profile the provider reports that
+only the lower wind applies. The lower wind still sets band spacing.
+Changing the upper wind leaves both masks and the four fractions fixed.
+This is a prescribed change of speed at mid-height. It does not predict
+wind or mixing.
 
 For a resolved slab, `detail` describes a second 512 × 512 repeating
 mask. For a supplied parcel its period targets 32 slab widths at the equator. Divide the
@@ -423,9 +436,17 @@ change the area mean slightly.
 `probe.resolvedDepth` includes this detail. Multiply the coarse depth
 by twice the linearly sampled tile value in [0,1]. Blend that multiplier
 back to one toward the poles using `smoothstep(0, 0.1, cos(latitude))`
-as the weight on the detail. Both masks share the same phase. The
+as the weight on the detail. Both masks share the same phase in each half. The
 resolved depth can reach twice the coarse peak. These textures and the
 uniform slab do not predict local cloud boundaries or particle supply.
+
+With two winds the probe also returns `lowerOpticalDepth` and
+`upperOpticalDepth`, the full coarse mask sampled at each phase before
+weighting. Multiply the first by the sum of fractions 0 and 1 and the
+second by the sum of fractions 2 and 3. Their sum is `opticalDepth`.
+Use the same weights for `lowerResolvedDepth` and `upperResolvedDepth`
+to obtain `resolvedDepth`. The mask peak bounds the combined coarse
+column even when the two maxima move apart.
 
 ## Surface at a point
 

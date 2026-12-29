@@ -192,7 +192,8 @@ for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
                 "level-dry-exponent=0", "level-dry-exponent=1",
                 "level-ice-retained=1.01", "level-ice-retained=-0.1",
                 "level-ice-particles=-1 1/m2", "level-ice-particles=3 kg/m2",
-                "level-east-wind=10 m", "level-ice-extinction=1 kg/m2", "level-ice-extinction=-1 m2/kg",
+                "level-east-wind=10 m", "level-upper-east-wind=10 m",
+                "level-ice-extinction=1 kg/m2", "level-ice-extinction=-1 m2/kg",
                 "level-water-fraction-min=-0.1", "level-water-fraction-max=1.01"):
     rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
     assert rejected.returncode, invalid
@@ -229,7 +230,7 @@ assert math.isclose(high, 200/27.26684, rel_tol=1.e-6)
 schema = json.loads(run(sample, "--schema"))
 carrier = {"level-molar-mass": "g/mol", "level-dry-exponent": ""}
 optics = {"level-ice-retained": "", "level-ice-particles": "1/m2", "level-ice-extinction": "m2/kg"}
-mask = {"level-east-wind": "m/s", "radius": "earth", "day": "hour"}
+mask = {"level-east-wind": "m/s", "level-upper-east-wind": "m/s", "radius": "earth", "day": "hour"}
 for key, unit, needs in (("lift", "", carrier), ("stock", "kg/m2", carrier),
                          ("optics", "", optics), ("sheet", "", mask)):
     module, = [m for m in schema["extensions"] if m["name"] == "bodies.atmosphere.ice-" + key]
@@ -380,7 +381,7 @@ for bounds in [(0, 0), (1e-7, 2e-7)]:
 uncertain = giant(*temperature, *trace(0, 0.0002), molar, exponent, east, extinction)
 assert uncertain["ice-stock"]["value"] == [0, full[1]["iceKgM2"]]
 assert uncertain["ice-sheet"]["status"] == "unknown"
-for partial in ([], [east], [extinction]):
+for partial in ([], [east], [extinction], [extinction, "level-upper-east-wind=0 m/s"]):
     assert giant(*parcel, *partial)["ice-sheet"]["status"] == "unknown"
 assert giant(*parcel, "level-ice-extinction=0 m2/kg")["ice-sheet"]["value"] == 0
 assert giant(*parcel, east, "level-ice-extinction=10000 m2/kg")["ice-sheet"]["status"] == "unsupported"
@@ -452,13 +453,44 @@ for seconds, speed, sheet in [(86400, 150, advanced), (86400, -150, backward),
     assert 0 <= probe["opticalDepth"] <= sheet["value"]
 
 
+# The two winds share a radius and the same map. A rigid field sampled
+# at a different time independently predicts the upper contribution.
+def sheared(seconds, speed, **options):
+    return giant(*parcel, east, extinction, f"level-upper-east-wind={speed} m/s",
+                 seconds=seconds, **options)["ice-sheet"]
+
+
+assert "upperPhaseRad" not in advanced and "upperDriftRadPerSec" not in advanced
+assert "upperResolvedDepth" not in advanced["probe"] and "lowerOpticalDepth" not in advanced["probe"]
+assert sheared(0, 1e9)["status"] == "unsupported"
+upper_only = giant(*parcel, still, extinction, "level-upper-east-wind=150 m/s", seconds=86400)["ice-sheet"]
+assert upper_only["phaseRad"] == 0 and upper_only["upperPhaseRad"] == advanced["phaseRad"]
+assert upper_only["probe"]["lowerResolvedDepth"] == sheet_at(0, still)["probe"]["resolvedDepth"]
+for speed, upper in [(0, first), (-150, backward), (150, advanced)]:
+    drifted = sheared(86400, speed)
+    assert drifted["upperDriftRadPerSec"] == speed/r
+    assert drifted["upperPhaseRad"] == upper["phaseRad"]
+    for key in ("rgbaSha256", "detail", "value", "profile", "phaseRad", "driftRadPerSec"):
+        assert drifted[key] == advanced[key]
+    probe = drifted["probe"]
+    fractions = drifted["profile"]["fractions"]
+    for key, suffix in (("opticalDepth", "OpticalDepth"), ("resolvedDepth", "ResolvedDepth")):
+        lo, hi = advanced["probe"][key], upper["probe"][key]
+        assert probe["lower"+suffix] == lo and probe["upper"+suffix] == hi
+        assert math.isclose(probe[key], sum(fractions[:2])*lo + sum(fractions[2:])*hi, rel_tol=1e-12)
+    assert (probe["opticalDepth"] == advanced["probe"]["opticalDepth"]) == (speed == 150)
+assert sheared(-86400, -150)["upperPhaseRad"] == advanced["phaseRad"]
+assert sheared(86400, -150, replay=True) == sheared(86400, -150)
+assert sheared(0, -150)["probe"]["resolvedDepth"] == first["probe"]["resolvedDepth"]
+
+
 def check_slab(seed, name, carrier, molar, water, occupied, limit):
     host, fields = column(seed, name, *carrier, *temperature, *trace(water, 2*water),
                           f"level-molar-mass={molar} g/mol", "level-dry-exponent=0.28", east,
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "6" and sheet["value"] > 0
+    assert sheet["revision"] == "7" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324

@@ -55,6 +55,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
     std::vector<R> needs;
     for (const auto* kind : {"planet","moon"}) {
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
+        needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"day","hour"});
     }
@@ -104,6 +105,17 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         if (!(field->radiusRatio > 1 && field->radiusRatio <= 2 && std::abs(field->driftRadPerSec) <= 1 &&
               std::isfinite(field->phaseRad)))
             return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
+        const bool upper = e.stated.contains("level-upper-east-wind") || e.given.contains("level-upper-east-wind");
+        if (upper && field->profile) {
+            const auto& speed = s.graph.get(e,"level-upper-east-wind");
+            if (!column::scalar(speed) || speed.origin != graph::Origin::Stated)
+                return graph::Value::nothing("Need stated level-upper-east-wind");
+            const double rate = speed.number/windRadiusM;
+            const double phase = std::remainder(s.point.seconds*rate,2*stars::physics::pi);
+            if (!(std::abs(rate) <= 1 && std::isfinite(phase)))
+                return Observation::absent(Status::Unsupported,"Unsupported upper sheet speed or epoch");
+            field->upper = {rate,phase};
+        }
         const auto& day = s.graph.get(e,"day");
         const double spin = column::positive(day) ? 2*stars::physics::pi/(3600*day.number) : 0;
         const double bands = weather::pattern::bandCount(windRadiusM,spin,std::abs(wind.number));
@@ -126,10 +138,16 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         if (band) {
             out.resolutionM = source.resolutionM;
             out.validity = "Coarse peak optical depth for one seasonal band. Hypothetical sea-level ascent, "
-                           "rigid wind at the bulk equator. "
+                           "wind at the bulk equator. "
                            "Detail pitch uses the year's resolved slabs. No local cloud forecast.";
         } else out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
-                       "its ice centroid. Illustrative structure, rigid drift in the rotating body frame.";
+                       "its ice centroid. Illustrative structure in the rotating body frame.";
+        if (field->upper)
+            out.validity += " Two winds at a common reference radius. Upper wind applies to the top two bins. "
+                            "The coarse peak bounds their combined column.";
+        else if (upper)
+            out.validity += " No four-bin profile. Only the lower wind applies.";
+        else out.validity += " Rigid drift.";
         out.validity += " " + optics.validity;
         if (field->thicknessRatio > 0)
             out.validity += " Uniform slab from the ice variance, bounded by the ascent. Illustrative detail can double local depth.";
@@ -140,6 +158,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         if (field->profile)
             out.validity += " Optional four-bin profile integrates ice linearly between pressure samples.";
         return out;
-    },false,false,"6","Visible ice optical depth at the crest of the drifting field"});
+    },false,false,"7","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

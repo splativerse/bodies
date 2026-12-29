@@ -329,7 +329,7 @@ int main(int argc, char** argv) {
         wish.sheet = {};
         if (!wish.names && (body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
                             body.contains("level-ice-retained") || body.contains("level-ice-particles") ||
-                            body.contains("level-ice-latitude"))) {
+                            body.contains("level-ice-latitude") || body.contains("level-upper-east-wind"))) {
             wish.sheet = [&,body](double radiusM, QJsonObject& record, QStringList& notices) {
                 return looks::sheet(bodies, kept, body, radiusM, epoch, sheets, wish.maps, record, notices);
             };

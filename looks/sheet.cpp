@@ -22,6 +22,8 @@ looks::Sheets looks::registerSheet(graph::Module& module) {
     if (detail) forms.emplace_back("sheet-detail");
     const bool profile = band && module.supports("ray","distant",{"sheet-profile"});
     if (profile) forms.emplace_back("sheet-profile");
+    const bool shear = profile && module.supports("ray","distant",{"sheet-shear"});
+    if (shear) forms.emplace_back("sheet-shear");
     using R = graph::Requirement;
     std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
@@ -31,9 +33,10 @@ looks::Sheets looks::registerSheet(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-ice-particles","1/m2"});
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
+        needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
-    return {true,band,detail,profile};
+    return {true,band,detail,profile,shear};
 }
 
 namespace {
@@ -149,6 +152,13 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
             return float(layer.radiusRatio-half) > 1 && inner > 1 && inner < outer && outer <= 2;
         };
         const bool profile = supported.profile && sheet->profile && fits(*sheet->profile);
+        if (body.contains("level-upper-east-wind") && (!profile || !supported.shear)) {
+            detail["shearReason"] = !sheet->profile ? "No four-bin ice profile." :
+                                    !supported.profile ? "Ray lacks distant sheet-band or sheet-profile support." :
+                                    !profile ? "Profile faces outside Ray's precision." :
+                                    "Ray lacks distant sheet-shear support.";
+            notices << id + " uses only the lower atmospheric wind. " + detail["shearReason"].toString();
+        }
         const double radius = profile ? sheet->profile->radiusRatio : sheet->radiusRatio;
         if (!(sheet->thicknessRatio > 0)) fallback = "No supported width from the ice profile.";
         else if (!supported.band) fallback = "Ray lacks distant sheet-band support.";
@@ -165,6 +175,11 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
                 thickness += " (profile";
                 for (double share : sheet->profile->fractions) thickness += " " + number(share);
                 thickness += ")";
+                if (sheet->upper && supported.shear) {
+                    detail["upperDriftRadPerSec"] = sheet->upper->radPerSec;
+                    detail["upperPhaseRad"] = sheet->upper->phaseRad;
+                    thickness += " (upper-drift " + number(sheet->upper->radPerSec) + ")";
+                }
             } else if (supported.profile && sheet->profile) {
                 notices << id + " uses a uniform atmospheric band. Profile faces outside Ray's precision.";
             }

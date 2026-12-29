@@ -551,6 +551,15 @@ reports the actual midpoint and width in `radiusRatio` and
 The profile works with or without a detail map. Without a usable
 profile Looks keeps the uniform slab when it fits.
 
+With a usable profile and `sheet-shear`, a stated
+`level-upper-east-wind` adds `(upper-drift RATE)` in radians per second.
+The lower two bins follow `drift` and the upper two follow `upper-drift`,
+including an explicit zero. Read `upperDriftRadPerSec` and `upperPhaseRad`
+on the sheet record. Both masks keep their original filenames. If the
+profile or renderer support is missing, the whole sheet follows the
+lower wind and `shearReason` explains why. Without the second input the
+scene keeps its single drift.
+
 Run `ctest --test-dir build -R '^looks-sheet$'` to compare the orbital view
 of 5775/p5 and the globe of 276/p1 against independent point queries.
 At 276/p1, the supplied water fractions 0.001 and 0.002 leave only one

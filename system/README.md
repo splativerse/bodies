@@ -285,7 +285,10 @@ surface composition or bulk hydrogen content cannot fix both values.
 
 To distribute [suspended ice](../sample/README.md#suspended-ice-and-optical-depth)
 over a globe, state `level-east-wind` in m/s relative to the rotating
-equator. Choose either nonnegative `level-ice-extinction` in `m2/kg`
+equator. Optionally state `level-upper-east-wind` in m/s for the top
+half of a resolved four-bin profile. Zero holds that half still.
+Without an upper speed the entire field follows the first wind.
+Choose either nonnegative `level-ice-extinction` in `m2/kg`
 or a fraction `level-ice-retained` and a remaining particle count
 `level-ice-particles` in `1/m2`. These inputs have no generated defaults.
 

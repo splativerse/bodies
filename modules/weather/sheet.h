@@ -65,6 +65,8 @@ struct Sheet {
     struct Band { int latitudeDeg, step; double iceKgM2; };
     std::optional<Band> band;
     std::optional<OpticalProfile> profile;
+    struct Drift { double radPerSec, phaseRad; };
+    std::optional<Drift> upper;
 };
 
 namespace pattern {
@@ -261,8 +263,8 @@ inline double bilinear(const auto& map, double x, double y, bool repeatY) {
     return pattern::blend(row((top+h)%h),row((top+1)%h),v-top)/255;
 }
 
-inline double depthAt(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved = false) {
-    const double u = .5 + longitudeDeg/360-field.phaseRad/(2*pattern::pi);
+inline double depthAtPhase(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved, double phaseRad) {
+    const double u = .5 + longitudeDeg/360-phaseRad/(2*pattern::pi);
     const double v = .5 - latitudeDeg/180;
     const double depth = bilinear(field,u,v,false)*field.depth;
     if (!resolved || !field.detail.repeats) return depth;
@@ -270,5 +272,22 @@ inline double depthAt(const Sheet& field, double latitudeDeg, double longitudeDe
     const double detail = bilinear(field.detail,u*n,v*n/2,true);
     const double fade = pattern::smooth(std::clamp(std::cos(latitudeDeg*pattern::pi/180)/.10,0.,1.));
     return depth*(1+(2*detail-1)*fade);
+}
+
+struct Depths { double lower, upper, total; };
+
+inline Depths depthsAt(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved = false) {
+    const double lower = depthAtPhase(field,latitudeDeg,longitudeDeg,resolved,field.phaseRad);
+    if (!field.upper || !field.profile || field.upper->phaseRad == field.phaseRad) return {lower,lower,lower};
+    const double upper = depthAtPhase(field,latitudeDeg,longitudeDeg,resolved,field.upper->phaseRad);
+    const auto& f = field.profile->fractions;
+    // Weight whole columns, with the detail sampled at each column's phase.
+    // Bound the result even when the four shares round to just over one.
+    const double total = (f[0]+f[1])*lower + (f[2]+f[3])*upper;
+    return {lower,upper,std::clamp(total,std::min(lower,upper),std::max(lower,upper))};
+}
+
+inline double depthAt(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved = false) {
+    return depthsAt(field,latitudeDeg,longitudeDeg,resolved).total;
 }
 } // namespace weather
