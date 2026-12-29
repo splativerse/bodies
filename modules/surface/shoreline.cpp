@@ -1,6 +1,6 @@
 #include "shoreline.h"
 #include "plates.h"
-#include "relief.h"
+#include "landscape.h"
 #include "../../system/places.h"
 #include "../../system/sea_material.h"
 #include <QDeadlineTimer>
@@ -107,6 +107,7 @@ Observation validate(const QJsonObject& data, const PlateSea& plates, double lat
         const double ground = point["groundM"].toDouble(NAN), level = point["seaLevelM"].toDouble(NAN);
         const double depth = point["depthM"].toDouble(-1);
         if (!std::isfinite(ground) || !std::isfinite(level) || !std::isfinite(depth) || depth < 0 ||
+            ground <= -terrainRadiusM || level <= -terrainRadiusM ||
             !point["seaCovered"].isBool() || point["seaCovered"].toBool() != (ground <= level) ||
             std::abs(depth - std::max(0., level - ground)) > 1e-6 ||
             (i && level != points.first().toObject()["seaLevelM"].toDouble()))
@@ -236,6 +237,7 @@ void registerShoreline(graph::Module& module, graph::Providers& providers, Proje
     if (!supportsV1("point")) return;
     graph::Module::Forms forms{{"point", {"1"}}};
     if (supportsV1("footprint")) forms["footprint"] = {"1"};
+    if (supportsV1("footprint") && supportsV1("footprints")) forms["footprints"] = {"1"};
     module.registerCapabilities("ray.terrain", std::move(forms));
     using R = graph::Requirement;
     std::vector<R> needs{{R::Capability,"ray.terrain","point",{},{"1"}}};
@@ -257,11 +259,10 @@ void registerShoreline(graph::Module& module, graph::Providers& providers, Proje
     }, true, true, "1", "Fraction covered at the center and four cardinal points on Ray plate terrain"});
 }
 
-namespace {
 // Match the physical inputs of terrain::fromPrinted directly on the graph.
 // Shapes are analytic. The dry map's half-degree spacing bounds the support
 // we advertise even if the caller asks for a much finer filter.
-landform::Survey drySurvey(graph::Sample& sample, graph::Entry& target, double latitude, double longitude) {
+DryResult dryField(graph::Sample& sample, graph::Entry& target) {
     auto& g = sample.graph;
     const auto& material = g.get(target,"class").text;
     const auto& air = g.get(target,"air").text;
@@ -290,8 +291,18 @@ landform::Survey drySurvey(graph::Sample& sample, graph::Entry& target, double l
     const bool icy = relief::icySurface(material,ice.number,balance.number);
     const relief::Shape shape{relief::Odds{relief::bodySeed(g.seed,target.id)},air == "can stay",icy,age.number};
     const auto limit = shape.limitM(reference,gravity.number);
+    return DryField{shape,reference,limit};
+}
+
+namespace {
+landform::Survey drySurvey(graph::Sample& sample, graph::Entry& target, double latitude, double longitude) {
+    const auto field = dryField(sample,target);
+    if (auto failed = std::get_if<Observation>(&field)) return {*failed};
+    const auto& model = std::get<DryField>(field);
+    const double reference = model.radiusM;
+    const double spacing = reference * (degree/2);
     const auto points = sites(latitude,longitude == 180 ? -180 : longitude,sample.point.radius,reference);
-    const auto height = [&](int i) {return shape.elevationM(points[i].up,limit);};
+    const auto height = [&](int i) {return model.shape.elevationM(points[i].up,model.limitM);};
     Observation centre = height(0);
     centre.resolutionM = spacing;
     centre.validity = "Modeled dry-v1 ground relative to the body reference sphere, half-degree support. "

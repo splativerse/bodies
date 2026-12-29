@@ -1,0 +1,224 @@
+"""Check dry and plate landscapes. Optionally pass wind_fetch as a third argument."""
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+sample, enabled, *ray = sys.argv[1:]
+here = Path(__file__).resolve().parent
+world = (here.parent / "system/kept-190.jsonl").read_bytes()
+land = "--with=landscape"
+life = "--with=biosphere"
+
+
+def run(*args, data=world, probe="", mode=""):
+    env = dict(os.environ, SPLATIVERSE_TERRAIN_PROBE=str(probe), PROBE_RESULT=mode)
+    return json.loads(subprocess.check_output([sample, *map(str,args)], input=data, env=env, timeout=8))
+
+
+def at(body="p5", radius=240000, seconds=0, origin=None, xyz=(0,0,1), profiles=(land,), **kwargs):
+    result = run(*profiles, origin or body, *xyz, seconds, radius, "--resolution=2", body, **kwargs)
+    return result["targets"][0]
+
+
+def missing(row, status):
+    for k in ("landscape-spacing", "catchment-area", "slope-incidence", "horizon", "sky-view",
+              "drain-outlet", "catchment-edge", "spill-depth", "depression-volume"):
+        v = row["bodies."+k]
+        assert v["status"] == status and v["value"] is None and v["none"], (k,v)
+
+
+schema = run(land,"--schema")
+names = {m["name"] for m in schema["extensions"]}
+assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure"} <= names
+original = at(profiles=())
+assert "bodies.landscape-spacing" not in original
+dry = at()
+assert all(dry[k] == v for k,v in original.items())
+spacing = dry["bodies.landscape-spacing"]
+grid = spacing["grid"]
+n = grid["side"]
+assert 5 <= n <= 31 and n%2 and grid["seaLevelM"] is None
+assert len(grid["groundM"]) == n*n and spacing["value"] >= spacing["resolutionM"]
+assert grid["groundM"][n*n//2] == dry["bodies.site-elevation"]["value"]
+assert dry["bodies.drain-outlet"]["value"] == "boundary"
+assert len(dry["bodies.horizon"]["value"]) == 72 and 0 <= dry["bodies.sky-view"]["value"] <= 1
+assert dry["bodies.slope-incidence"]["resolutionM"] == 2*spacing["value"]
+primary = dry["bodies.slope-incidence"]["primary"]
+assert -90 <= primary["elevationDeg"] <= 90 and 0 <= primary["azimuthDeg"] < 360
+assert 0 <= primary["horizonDeg"] <= 90
+assert (primary["visibility"] == "lit") == (dry["bodies.slope-incidence"]["value"] > 0)
+route = dry["bodies.catchment-area"]["route"]
+assert math.isclose(
+    sum(a for a,r in zip(route["areasM2"],route["receivers"]) if r == -1), n*n*spacing["value"]**2)
+assert dry["bodies.catchment-area"]["value"] == route["areasM2"][n*n//2]
+changed = at(seconds=21600)
+assert changed["bodies.catchment-area"] == dry["bodies.catchment-area"]
+assert changed["bodies.sky-view"] == dry["bodies.sky-view"]
+assert changed["bodies.slope-incidence"]["value"] != dry["bodies.slope-incidence"]["value"]
+assert at() == dry
+anchor = dict(id="site",kind="scene",asset="survey/reference",parent="p5",latitude=0,longitude=0,height=5)
+above = at(origin="site", xyz=(0,1e6,0), data=world+b"\n"+json.dumps(anchor).encode())
+for key in ("landscape-spacing","catchment-area","slope-incidence","horizon"):
+    assert above["bodies."+key] == dry["bodies."+key]
+if enabled == "1":
+    active = at(profiles=(life,land))
+    assert active == at(profiles=(land,life))
+    assert active["bodies.catchment-area"] == dry["bodies.catchment-area"]
+missing(at(radius=0), "inapplicable")
+missing(at(radius=8), "unsupported")
+missing(at(radius=500000), "unsupported")
+missing(at("p12"), "missing")
+missing(at("p13",data=b'{"id":"star","seed":10}\n'), "inapplicable")
+missing(at("p7",data=b'{"id":"star","seed":278}\n'), "inapplicable")
+with TemporaryDirectory() as tmp:
+    probe = Path(tmp)/"probe"
+    probe.write_bytes((here/"terrain_fixture.py").read_bytes())
+    probe.chmod(0o700)
+    partial = at("p12",radius=100,probe=probe)
+    assert partial["bodies.site-grade"]["status"] == "available"
+    missing(partial, "missing")
+
+
+def seam(probe, lon, lat=45, mode="", profiles=(land,), radius=4):
+    # At 45 N, 180 E the date line meets the +Y / -Z cube edge.
+    site = dict(anchor, parent="p3", latitude=lat, longitude=lon, height=0)
+    catalogue = b'{"id":"star","seed":5158}\n' + json.dumps(site).encode()
+    return run(*profiles, "site", 0, 0, 0, 0, radius, "--resolution=2", "p3",
+               data=catalogue, probe=probe, mode=mode)
+
+
+def compare_seam(probe):
+    east, west = (seam(probe, lon) for lon in (180, -180))
+    a, b = (answer["targets"][0] for answer in (east, west))
+    for answer, lon in ((east, 180), (west, -180)):
+        assert answer["anchor"]["longitudeDeg"] == lon
+        grid = answer["targets"][0]["bodies.landscape-spacing"]["grid"]
+        assert grid["side"] == 5 and grid["order"] == "east then north from southwest"
+        # An independently measured footprint hits the ends of both axes.
+        for point, index in zip(answer["shoreline"]["points"], (12,14,10,22,2), strict=True):
+            assert math.isclose(point["groundM"], grid["groundM"][index], abs_tol=1e-5)
+    for x,y in ((a["bodies.landscape-spacing"]["grid"]["groundM"], b["bodies.landscape-spacing"]["grid"]["groundM"]),
+                (a["bodies.horizon"]["value"], b["bodies.horizon"]["value"])):
+        assert all(math.isclose(i,j,abs_tol=1e-6) for i,j in zip(x,y,strict=True))
+    assert a["bodies.catchment-area"]["route"] == b["bodies.catchment-area"]["route"]
+    assert a["bodies.drain-outlet"]["value"] == b["bodies.drain-outlet"]["value"]
+    for field in ("sky-view","slope-incidence"):
+        assert math.isclose(a["bodies."+field]["value"], b["bodies."+field]["value"], abs_tol=1e-7)
+    return east
+
+
+with TemporaryDirectory() as tmp:
+    # Use a spherical destination formula independent of the sampler's basis
+    # vectors. The probe sees only the requested coordinates and the filter.
+    probe = Path(tmp)/"plates"
+    probe.write_text("""#!/usr/bin/env python3
+import json, math, os, sys
+mode = os.environ["PROBE_RESULT"]
+if sys.argv[1:] == ["--forms"]:
+    versions = {"old":["2"], "mixed":["1",1]}.get(mode, ["2","1"])
+    print(json.dumps({"ray.terrain": {"point":["1"],"footprint":["1"],"footprints":versions}}))
+    sys.exit()
+_, flag, terrain, *coords, radius, cell = sys.argv
+assert terrain == "1-plates-sea0.5" and float(cell) == 2
+base = dict(provider="ray.terrain", revision=1, terrain=terrain, referenceRadiusM=6371000,
+            seaFraction=.5, radiusM=float(radius), cellM=float(cell))
+def footprint(lat, lon):
+    points = []
+    phi, arc = math.radians(lat), float(radius)/6371000
+    for name, bearing in (("center",None),("east",90),("west",-90),("north",0),("south",180)):
+        a, b = lat, lon
+        if bearing is not None:
+            t = math.radians(bearing)
+            v = math.sin(phi)*math.cos(arc) + math.cos(phi)*math.sin(arc)*math.cos(t)
+            a = math.degrees(math.asin(v))
+            dl = math.atan2(math.sin(t)*math.sin(arc)*math.cos(phi), math.cos(arc)-math.sin(phi)*v)
+            b = math.remainder(lon+math.degrees(dl),360)
+        z = round(10+10000*(a-45)+5000*math.remainder(b-180,360),7)
+        if mode in ("bowl","wet"):
+            centre = abs(a-45) < 1e-6 and abs(math.remainder(b-180,360)) < 1e-6
+            z = (2 if mode == "bowl" else 0) if centre else 10
+        points.append(dict(base, name=name, latitudeDeg=a, longitudeDeg=b, radiusM=0,
+                           seaLevelM=0, groundM=z, seaCovered=z<=0, depthM=max(0,-z)))
+    return dict(base, latitudeDeg=lat, longitudeDeg=lon, points=points)
+if flag == "--footprint":
+    print(json.dumps(footprint(*map(float,coords))))
+else:
+    assert flag == "--footprints" and not coords
+    sites = json.load(sys.stdin)
+    assert 1 <= len(sites) <= 1024
+    with open(sys.argv[0]+".batch","a") as log: print(json.dumps(sites),file=log)
+    rows = [footprint(*site) for site in sites]
+    if mode == "short": rows.pop()
+    if mode == "reversed": rows.reverse()
+    if mode == "filter": rows[-1]["cellM"] += 1
+    if mode == "depth": rows[-1]["points"][-1]["depthM"] += 1
+    if mode == "centre": rows[len(rows)//2]["points"][0]["groundM"] += 1
+    if mode == "east": rows[14]["points"][0]["groundM"] += 10
+    if mode == "radius": rows[-1]["points"][0].update(groundM=-6371000,depthM=6371000,seaCovered=True)
+    if mode == "datum":
+        for point in rows[-1]["points"]: point["seaLevelM"] -= 1
+    print(json.dumps(rows))
+""")
+    probe.chmod(0o700)
+    requests = probe.with_suffix(".batch")
+    extensions = {e["name"]: e["requires"] for e in run(land,"--schema",probe=probe)["extensions"]}
+    for suffix in ("landscape","drainage","exposure"):
+        needs = extensions["bodies.surface."+suffix]
+        assert any(r["kind"] == "ray.terrain" and r["name"] == "footprints" and r["fields"] == ["1"]
+                   for r in needs)
+    ordinary = seam(probe, 180, profiles=())
+    for mode in ("old","mixed"):
+        answer = seam(probe, 180, mode=mode)
+        assert answer["shoreline"] == ordinary["shoreline"]
+        missing(answer["targets"][0], "missing")
+    assert not requests.exists()
+    measured = compare_seam(probe)
+    assert measured["shoreline"] == ordinary["shoreline"]
+    assert all(measured["targets"][0][k] == v for k,v in ordinary["targets"][0].items())
+    # A capped 31 by 31 survey uses one batch, even for the largest grid.
+    large = seam(probe, 180, radius=60)["targets"][0]["bodies.landscape-spacing"]
+    assert large["value"] == 4 and large["resolutionM"] == 2 and large["grid"]["side"] == 31
+    east, west, full = map(json.loads,requests.read_text().splitlines())
+    assert len(full) == 31**2
+    for sites in (east, west):
+        assert len(sites) == 25 and sites[10][1] > 179 and sites[14][1] < -179
+        for i, (a,b) in enumerate(sites):
+            lat, lon = math.radians(a), math.radians(b)
+            x, y, z = math.cos(lat)*math.sin(lon), math.sin(lat), math.cos(lat)*math.cos(lon)
+            assert abs(-6371000*x - 2*(i%5-2)) < 1e-5
+            assert abs(6371000*(y+z)/math.sqrt(2) - 2*(i//5-2)) < 1e-5
+    for mode, why in (("short","Incomplete terrain batch"), ("reversed","location"),
+                      ("filter","filter"), ("depth","height and coverage"),
+                      ("centre","survey"), ("datum","sea levels disagree"),
+                      ("east","survey"), ("radius","height")):
+        failed = seam(probe, 180, mode=mode)
+        assert failed["shoreline"] == ordinary["shoreline"]
+        target = failed["targets"][0]
+        missing(target,"unknown")
+        assert why in target["bodies.landscape-spacing"]["none"], mode
+        assert "grid" not in target["bodies.landscape-spacing"] and "route" not in target["bodies.catchment-area"]
+
+    # Only the centre is below the rim. A 2 m square cell with 8 m to
+    # spill stores 32 cubic metres geometrically. Sea level removes support.
+    volume = "bodies.depression-volume"
+    assert measured["targets"][0][volume]["value"] == 0
+    bowl = seam(probe, 180, mode="bowl")["targets"][0]
+    assert bowl["bodies.spill-depth"]["value"] == 8
+    assert bowl[volume]["status"] == "available" and bowl[volume]["unit"] == "m3"
+    assert bowl[volume]["value"] == 32 and bowl[volume]["resolutionM"] == 2
+    wet = seam(probe, 180, mode="wet")["targets"][0]
+    assert wet["bodies.landscape-spacing"]["status"] == "available"
+    assert wet[volume]["status"] == "inapplicable" and wet[volume]["value"] is None
+    assert wet[volume]["none"] == wet["bodies.catchment-area"]["none"]
+
+if ray:
+    real = Path(ray[0]).resolve()
+    compare_seam(real)
+    wet = seam(real, 180, lat=-45)["targets"][0]
+    assert wet["bodies.landscape-spacing"]["status"] == "available"
+    for key in ("sky-view","catchment-area","slope-incidence","depression-volume"):
+        assert wet["bodies."+key]["status"] == "inapplicable"

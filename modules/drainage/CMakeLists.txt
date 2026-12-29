@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(drainage CXX)
+    option(BODIES_TESTS "Build the tests" ON)
+    enable_testing()
+endif()
+
+add_library(bodies_drainage INTERFACE)
+target_include_directories(bodies_drainage INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_features(bodies_drainage INTERFACE cxx_std_17)
+
+if(BODIES_TESTS)
+    add_executable(drainage_test test.cpp)
+    target_link_libraries(drainage_test PRIVATE bodies_drainage)
+    add_test(NAME drainage COMMAND drainage_test)
+endif()

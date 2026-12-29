@@ -1,4 +1,6 @@
 #include "frames.h"
+#include "landscape.h"
+#include "../modules/surface/landscape.h"
 #include "thermal.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
@@ -47,6 +49,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         for (const auto x : v.list) a.append(checked(x));
         out["value"] = a;
     }
+    landscape::describe(out,sample,provider);
     if (!v.note.empty()) out["note"] = text(v.note);
     if (v.is()) out["origin"] = graph::nameOf(v.origin);
 #ifdef BODIES_HAS_LIFE
@@ -86,8 +89,13 @@ QJsonArray sources(graph::Sample& sample, const graph::Providers& providers) {
 }
 
 int main(int argc, char** argv) try {
-    const bool biosphere = argc > 1 && std::string_view(argv[1]) == "--with=biosphere";
-    if (biosphere) {
+    bool biosphere = false, terrain = false;
+    while (argc > 1) {
+        const std::string_view arg(argv[1]);
+        if (arg == "--with=biosphere" && !biosphere) biosphere = true;
+        else if (arg == "--with=landscape" && !terrain) terrain = true;
+        else if (arg.substr(0,7) == "--with=") throw std::invalid_argument("Unknown or duplicate sample profile");
+        else break;
         for (int i = 1; i < argc; ++i) argv[i] = argv[i+1];
         --argc;
     }
@@ -105,6 +113,11 @@ int main(int argc, char** argv) try {
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
     if (!probe.isEmpty()) surface::registerShoreline(module, providers, frames::radialSite, probe, shoreline);
     surface::registerLandform(module, providers, frames::radialSite);
+    if (terrain) {
+        surface::registerLandscape(module,providers,frames::radialSite,probe);
+        landscape::registerDrainage(module,providers);
+        landscape::registerExposure(module,providers);
+    }
 #ifdef BODIES_HAS_LIFE
     if (biosphere) land::registerProviders(module, providers);
 #endif

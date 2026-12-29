@@ -355,6 +355,40 @@ sea still requires a compatible footprint probe. Continuous seas and deep
 atmospheres lack a ground survey. Their phase and envelope properties
 remain independently queryable.
 
+### Survey the horizon and potential drainage
+
+Add `--with=landscape` before the frame. This registers a terrain grid
+and two independent consumers, [drainage](../modules/drainage/README.md)
+and [exposure](../modules/exposure/README.md). Life is optional. The
+usual point and five-point queries keep their original cost and shape.
+
+```sh
+printf '%s\n' '{"id":"star","seed":5158}' \
+  '{"id":"site","kind":"scene","parent":"p3","asset":"survey/reference","latitude":22.6988859,"longitude":-151.99261091238202,"height":0}' |
+  build/bin/sample --with=landscape site 0 0 0 33100 960 --resolution=2 p3
+```
+
+`bodies.landscape-spacing` reports the step in metres. Its `grid` runs
+east then north from the southwest corner. The radius reaches each side
+of the square. The corners extend farther. The chart uses great-circle
+offsets on the reported sphere. It requires at least two source intervals
+per half side, caps the side at 31 samples and limits the radius to 0.15
+radians. Partial seas require Ray's batched footprints v1. Dry relief
+retains the half-degree limit and has a null sea level.
+
+| Question | Read these fields under `bodies.` |
+| --- | --- |
+| How much sky can a horizontal surface see? | `sky-view` and `horizon` at 5° bearing intervals out to the radius |
+| Does the primary light the slope now? | `slope-incidence` and its `primary` direction and visibility, with slope measured over two grid intervals |
+| Where could material drain? | `catchment-area` includes the dry centre. Its `route` has one receiver index per sample, −1 at outlets. Read `catchment-edge`, `drain-length` and `drain-outlet` together. |
+| Does the path require overflow? | `drain-fill` covers the whole downstream route. `spill-depth` refers to the centre. `depression-volume` estimates the volume below spill across its connected hollow. |
+
+An open edge can cut off contributing land. Areas and volumes use the
+planar sample spacing. Geometry alone supplies no evidence of precipitation,
+liquid, sediment supply or rooting depth. A submerged centre makes both
+ground analyses inapplicable. If terrain cannot be sampled, inspect the
+status and reason before interpreting any other field.
+
 ## Generated candidates
 
 [offer.cpp](offer.cpp) exercises a test-only module that offers a dust cloud around a star.

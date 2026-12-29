@@ -1,0 +1,9 @@
+#pragma once
+#include "sample.h"
+#include <QJsonObject>
+
+namespace landscape {
+void registerExposure(graph::Module&, graph::Providers&);
+void registerDrainage(graph::Module&, graph::Providers&);
+void describe(QJsonObject&, const graph::Observation&, const graph::Provider&);
+}

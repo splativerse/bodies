@@ -1,0 +1,160 @@
+#include "landscape.h"
+#include "frames.h"
+#include "../modules/surface/landscape.h"
+#include "../modules/exposure/exposure.h"
+#include <drainage/drainage.h>
+#include <QJsonArray>
+
+namespace landscape {
+namespace {
+using namespace graph;
+using surface::Landscape;
+constexpr auto hosts = stars::Planet | stars::Moon;
+constexpr auto grid = "bodies.landscape-spacing";
+constexpr auto area = "bodies.catchment-area";
+constexpr auto view = "bodies.sky-view";
+
+void requireGrid(Module& m, Providers& p, const char* name) {
+    const auto* rule = p.find(grid);
+    if (!rule || rule->unit != "m" || !rule->footprints || (rule->kinds & hosts) != hosts ||
+        !m.extensions.count("bodies.surface.landscape"))
+        throw std::invalid_argument("Missing landscape grid in metres");
+    m.extend(name,m.extensions.at("bodies.surface.landscape"),[](auto&){});
+}
+
+template<class F>
+Observation onGround(Sample& s, Entry& e, F compute) {
+    const auto& spacing = s.inspect(e.id,grid);
+    if (!spacing.value.is()) return spacing;
+    const auto patch = std::static_pointer_cast<const Landscape>(spacing.value.whole);
+    if (!patch) return Observation::absent(Status::Missing,"No terrain grid");
+    if (patch->seaLevelM && patch->groundM[patch->groundM.size()/2] <= *patch->seaLevelM)
+        return Observation::absent(Status::Inapplicable,"The centre is covered by sea");
+    auto out = compute(*patch);
+    out.resolutionM = patch->spacingM;
+    return out;
+}
+
+// Cache the complete analysis on the first observation, independent of
+// query order. Other fields expose separate units, statuses and methods.
+template<class T, class F>
+void related(Providers& p, const char* parent, const char* name, const char* unit,
+             const char* method, F compute) {
+    p.add({name,unit,hosts,[parent,compute](Sample& s, Entry& e) -> Observation {
+        const auto& source = s.inspect(e.id,parent);
+        if (!source.value.is()) return source;
+        const auto data = std::static_pointer_cast<const T>(source.value.whole);
+        Observation out = compute(*data);
+        out.resolutionM = source.resolutionM;
+        out.validity = source.validity;
+        return out;
+    },true,true,"1",method});
+}
+
+const drainage::Cell& centre(const drainage::Result& result) {
+    return result.cells.at(result.cells.size()/2);
+}
+}
+
+void registerDrainage(Module& m, Providers& p) {
+    requireGrid(m,p,"bodies.surface.drainage");
+    using Flow = drainage::Result;
+    p.add({area,"m2",hosts,[](Sample& s, Entry& e) {
+        return onGround(s,e,[](const Landscape& t) {
+            auto flow = std::make_shared<Flow>(drainage::analyze(t.side,t.spacingM,t.groundM,
+                t.seaLevelM.value_or(-std::numeric_limits<double>::infinity())));
+            Observation out = centre(*flow).areaM2;
+            out.validity = "Potential routing on a bounded height grid with open edges. Includes centre. "
+                           "No evidence of liquid, precipitation or actual flow. Check catchment-edge and drain-fill.";
+            out.value.whole = std::move(flow);
+            return out;
+        });
+    },true,true,"1","Estimated upslope area in the surveyed square after filling depressions to spill"});
+    related<Flow>(p,area,"bodies.catchment-edge","1","1 if the upslope area touches a survey edge",
+        [](const Flow& r) {return centre(r).truncated ? 1. : 0.;});
+    related<Flow>(p,area,"bodies.drain-length","m","Horizontal path from centre to first sea or terminal edge cell",
+        [](const Flow& r) {return centre(r).pathM;});
+    related<Flow>(p,area,"bodies.drain-outlet","","Terminal cell of the potential path from centre",
+        [](const Flow& r) {return centre(r).reachesSea ? "sea" : "boundary";});
+    related<Flow>(p,area,"bodies.spill-depth","m","Additional height at centre needed to fill a depression to spill",
+        [](const Flow& r) {return centre(r).fillM;});
+    related<Flow>(p,area,"bodies.depression-volume","m3","Grid volume below spill in the connected depression containing the centre",
+        [](const Flow& r) {return drainage::depressionVolumeM3(r,r.cells.size()/2);});
+    related<Flow>(p,area,"bodies.drain-fill","1","1 if any cell from centre to outlet needs hypothetical fill",
+        [](const Flow& r) {return centre(r).crossesFill ? 1. : 0.;});
+}
+
+void registerExposure(Module& m, Providers& p) {
+    const auto* offset = p.find("bodies.offset");
+    if (!offset || offset->unit != "m" || !(offset->kinds & stars::Star))
+        throw std::invalid_argument("Exposure needs primary offsets in metres");
+    requireGrid(m,p,"bodies.surface.exposure");
+    p.add({view,"1",hosts,[](Sample& s, Entry& e) {
+        return onGround(s,e,[](const Landscape& t) {
+            auto sky = std::make_shared<exposure::Survey>(
+                exposure::analyze(t.side,t.spacingM,t.groundM,t.seaLevelM,t.radiusM));
+            Observation out = sky->skyView;
+            out.validity = "Upper sky over horizontal ground, terrain and sea to survey radius only. "
+                           "No vegetation, refraction or atmospheric extinction.";
+            out.value.whole = std::move(sky);
+            return out;
+        });
+    },true,true,"1","Cosine-weighted fraction of sky visible from the centre"});
+    related<exposure::Survey>(p,view,"bodies.horizon","degree","Horizon elevation every 5 degrees clockwise from north",
+        [](const exposure::Survey& sky) {return std::vector<double>(sky.horizonDeg.begin(),sky.horizonDeg.end());});
+    // Request a point at the host centre in its own frame. Star direction
+    // is then independent of the original scene's altitude or orientation.
+    Providers positions;
+    positions.add(*offset);
+    p.add({"bodies.slope-incidence","1",hosts,[positions](Sample& s, Entry& e) -> Observation {
+        const auto& sky = s.inspect(e.id,view);
+        if (!sky.value.is()) return sky;
+        const auto survey = std::static_pointer_cast<const exposure::Survey>(sky.value.whole);
+        const auto patch = std::static_pointer_cast<const Landscape>(s.get(e.id,grid).whole);
+        Sample body(s.graph,positions,{e.id,{},s.point.seconds,0,{},s.point.reality,s.point.revision});
+        const auto& source = body.inspect(s.graph.root().id,"bodies.offset");
+        if (!source.value.is()) return source;
+        if (source.value.list.size() != 3)
+            return Observation::absent(Status::Unsupported,"Expected body-frame stellar offset");
+        const auto& v = source.value.list;
+        const places::Vec toward{v[0],v[1],v[2]};
+        const auto length = places::length(toward);
+        if (!(length > 0 && std::isfinite(length)))
+            return Observation::absent(Status::Unknown,"Indeterminate primary direction");
+        const auto projected = exposure::project(*survey,places::dot(toward,patch->east),
+            places::dot(toward,patch->up),places::dot(toward,patch->north));
+        Observation out = projected.incidence;
+        out.value.whole = std::make_shared<const exposure::Projection>(projected);
+        out.validity = "Parallel primary rays at this epoch. Terrain horizon to survey radius, slope across two grid "
+                       "intervals. Excludes companions, eclipses, extended disc, refraction, air and vegetation.";
+        out.resolutionM = 2*patch->spacingM;
+        return out;
+    },true,true,"1","Positive projected primary cosine on the local slope after terrain shadow"});
+}
+
+void describe(QJsonObject& out, const Observation& obs, const Provider& rule) {
+    if (!obs.value.whole) return;
+    if (rule.name == grid) {
+        const auto p = std::static_pointer_cast<const Landscape>(obs.value.whole);
+        QJsonArray heights;
+        for (double z : p->groundM) heights.append(z);
+        out["grid"] = QJsonObject{{"side",p->side},{"referenceRadiusM",p->radiusM},
+            {"seaLevelM",p->seaLevelM ? QJsonValue(*p->seaLevelM) : QJsonValue(QJsonValue::Null)},
+            {"groundM",heights},{"order","east then north from southwest"}};
+    } else if (rule.name == "bodies.slope-incidence") {
+        const auto source = std::static_pointer_cast<const exposure::Projection>(obs.value.whole);
+        QJsonObject primary{{"elevationDeg",source->elevationDeg},{"visibility",source->visibility}};
+        if (source->azimuthDeg) primary["azimuthDeg"] = *source->azimuthDeg;
+        if (source->horizonDeg) primary["horizonDeg"] = *source->horizonDeg;
+        out["primary"] = primary;
+    } else if (rule.name == area) {
+        const auto flow = std::static_pointer_cast<const drainage::Result>(obs.value.whole);
+        QJsonArray receivers, areas;
+        for (const auto& cell : flow->cells) {
+            receivers.append(cell.receiver);
+            areas.append(cell.areaM2);
+        }
+        out["route"] = QJsonObject{{"receivers",receivers},{"areasM2",areas}};
+    }
+}
+} // namespace landscape
