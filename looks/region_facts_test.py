@@ -7,6 +7,74 @@ import struct
 import subprocess
 
 
+def _records(page):
+    packed = base64.b64decode(page["records"], validate=True)
+    count, = struct.unpack_from("<I", packed)
+    assert count <= 32768
+    pos = 4
+    for _ in range(count):
+        end = pos + 1 + packed[pos]
+        key = packed[pos+1:end].decode()
+        model, secondary, x, z, scale, turn = struct.unpack_from("<BBffff", packed, end)
+        assert 0 <= x < 128 and 0 <= z < 128
+        yield key, tuple(page["models"][model]), secondary, x, z, scale, turn
+        pos = end + 18
+    assert pos == len(packed)
+
+
+def _check_relief(looks, resource, manifest, request, plain):
+    def run(path, *queries):
+        lines = "".join(json.dumps(q)+"\n" for q in queries)
+        out = subprocess.check_output([looks, "--surface-worker", path], input=lines, text=True, timeout=10)
+        return list(map(json.loads, out.splitlines()))
+
+    # Change only the four edge heights around the same 5 m centre.
+    crest, flat, toe = [dict(request, reliefM=[[h]*4]*64) for h in (3, 5, 7)]
+    if not manifest.get("frozen"):
+        assert manifest["reliefStencil"] == 1
+    if plain["models"][0][0].startswith("ice-"):
+        assert run(resource, crest, toe) == [plain, plain]
+        return
+
+    legacy = resource.with_name("legacy.json")
+    legacy.write_text(json.dumps({k:v for k,v in manifest.items() if k != "reliefStencil"}))
+    assert run(legacy, toe) == [plain]
+    low, level, high, replay = run(resource, crest, flat, toe, dict(toe, facts=True))
+    facts = replay.pop("facts")
+    assert facts["rows"] and replay == high
+    assert any(label.get("placement") == "relief-1" and label.get("layer") == "block"
+               for label in facts["labels"])
+    plates = manifest.get("plateFragments") == 1
+    limits = (2, 8) if plates else (6, 18)
+    if plates:
+        wet, = run(resource, dict(toe, cells=[p[:3]+[-1, 0, .1, .2] for p in request["cells"]]))
+        assert not any(row[0].startswith("fragment-") for row in _records(wet))
+
+    def blocks(page):
+        counts = {}
+        for row in _records(page):
+            key, model, chip, x, z, *_ = row
+            if not key.startswith("fragment-"):
+                continue
+            cell = int(x/16), int(z/16), chip
+            counts[cell] = counts.get(cell, 0) + 1
+            assert model[0].startswith("mineral-") and counts[cell] <= limits[chip]
+            if not chip:
+                yield row
+
+    dense = list(blocks(high))
+    assert len(dense) > max(len(list(blocks(low))), len(list(blocks(level))))
+    if "key" not in manifest:
+        coarse, short, invalid = run(resource, dict(toe, woodyOnly=True),
+                                     dict(toe, reliefM=[[7]*4]*63), dict(toe, reliefM=[[7]*3]*64))
+        assert list(_records(coarse)) == dense
+        assert "error" in short and "error" in invalid
+    else:
+        def plants(page):
+            return [row for row in _records(page) if not row[0].startswith("fragment-")]
+        assert plants(high) == plants(plain) and high["rg8"] == plain["rg8"]
+
+
 def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, coarse=False):
     resource = Path(folder) / "surface.json"
     resource.write_text(scene["files"]["surface.json"])
@@ -36,6 +104,8 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
     facts = detailed.pop("facts")
     assert detailed == plain and "facts" not in plain
     assert facts["version"] == 1 and facts["revision"] == revision and facts["measurements"] == measurements
+    if not coarse and grade == .1 and (plates or "frozen" in manifest):
+        _check_relief(looks, resource, manifest, request, plain)
     palette = {}
     if measurements == ["heightM"]:
         assert manifest["morphologyRevision"] == scene["surfaceStream"]["morphologyRevision"] == 3
@@ -97,21 +167,12 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
                         dict(manifest, palette=altered)):
             resource.write_text(json.dumps(invalid))
             assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2
-    records = base64.b64decode(plain["records"], validate=True)
     rows = base64.b64decode(facts["rows"], validate=True)
-    count, = struct.unpack_from("<I", records)
-    assert 0 < count <= 32768
     dims = struct.Struct("<"+"f"*len(measurements))
     items = {}
     ids = []
-    r, f = 4, 0
-    for _ in range(count):
-        size = records[r]
-        key = records[r+1:r+1+size].decode()
-        r += 1+size
-        model, secondary, x, z, scale, turn = struct.unpack_from("<BBffff", records, r)
-        assert model < len(plain["models"]) and 0 <= x < 128 and 0 <= z < 128
-        r += 18
+    f = 0
+    for key, model, secondary, x, z, scale, turn in _records(plain):
         label, parent = struct.unpack_from("<BH", rows, f)
         f += 3
         if parent == 65534:
@@ -124,14 +185,14 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
         assert key and key not in items
         items[key] = (facts["labels"][label], owner, secondary, dims.unpack_from(rows, f))
         if plates and key.startswith("fragment-"):
-            assert plain["models"][model][0].startswith("mineral-") and owner is None
+            assert model[0].startswith("mineral-") and owner is None
             assert items[key][0] == dict(material="mineral",phase="solid",layer="chip" if secondary else "block")
             assert all(value>0 for value in items[key][-1])
         elif palette:
-            line, height = palette[tuple(plain["models"][model])]
+            line, height = palette[model]
             assert items[key][0]["lineageId"] == line
             target = items[key][-1][0]
-            if (plain["models"][model][0],1) not in palette:
+            if (model[0],1) not in palette:
                 assert items[key][0]["morphology"] == "flowering-herb"
                 assert not secondary and owner is None and .15 <= target <= 1.6
             else:
@@ -139,5 +200,5 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
             assert math.isclose(scale, max(.010001, min(2., 52./height, target/height)), rel_tol=2e-6)
         ids.append(key)
         f += dims.size
-    assert r == len(records) and f == len(rows)
+    assert items and f == len(rows)
     return items

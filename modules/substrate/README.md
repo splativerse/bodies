@@ -107,6 +107,43 @@ or intersect a stem base in the region. A minimum 4 cm exclusion around
 a tuft protects its root. Leaf tips and roots across a region boundary
 can still overlap a fragment. An omitted fragment stays unresolved.
 
+## Where mineral blocks collect
+
+A surveyed `Cell` can carry `Relief`, the centre and four edge midpoint
+elevations in metres on a common datum. The edges follow the chart
+axes in −X, +X, −Y, +Y order. For a stream these are X and Z, with
+positive Z towards increasing row numbers. On smaller dry worlds use
+half the **physical** cell width as the nominal run. The calculation
+uses differences, so a dry basin below the datum remains eligible.
+
+[Placement](placement.cpp) first applies the usual support and projected
+area checks. Divide each edge rise by the run. The largest positive grade
+suggests a nearby source. The mean signed grade cancels a planar tilt
+and measures whether the slope steepens or eases around the centre.
+A hollow has positive mean, a convex crest negative.
+
+For the first mineral scenario, source opportunity increases linearly
+from 0.04 on flat ground to 1 at an uphill grade of 0.14. Multiply by
+`clamp(0.45 + mean / 0.04, 0, 1)` for retention. The candidate's chart
+position biases this probability towards the higher bank. Take the
+difference between opposing uphill grades on each axis and divide by
+the sum of all uphill grades with a 0.04 floor. Multiply the dot product
+with the candidate position in half widths by 0.8, add one, multiply
+by the probability and clamp to [0, 1]. Equal banks have no directional
+bias.
+
+These coefficients are illustrative. The trial keeps a proposed block
+using a separate deterministic draw before the collision and delivery
+limits. Rejected area remains unresolved. A later candidate can now fit,
+so neither block IDs nor chip counts are guaranteed to be a subset of
+the old result. The cover budget, grain model and original candidate
+coordinates stay fixed. Ice and cells without edge evidence use the
+original placement rule.
+
+This approximates exposed blocks at a slope break. It cannot identify a
+fault, fold or formation age. It advances no sediment, infers no water
+and does not require a climate history. See the [paired survey](https://github.com/splativerse/splativerse/blob/main/docs/reference/milestone-6.md#where-do-boulders-collect).
+
 ## Identity and area
 
 Use a stable reality and generation revision in the sample. Give each

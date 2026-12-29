@@ -350,6 +350,15 @@ blocks and chips. Canopy surveys omit both. Older manifests keep their
 original palettes. Inspect the replay and wet exclusions with
 `ctest --test-dir build -R looks-stream-replay --output-on-failure`.
 
+A new dry or plate resource advertises `reliefStencil: 1`. When Ray
+also sends `reliefM`, each of 64 rows supplies four edge elevations in
+metres, ordered −X, +X, −Z, +Z. The [mineral rule](../modules/substrate/README.md#where-mineral-blocks-collect)
+runs on both delivery levels that include blocks. The measurement
+does not change the seven numbers in a cell. Older requests or resources
+keep the previous rule. A malformed active stencil fails the request.
+Block labels include `placement: relief-1` when the rule applies.
+Frozen water and dry ice retain their earlier placement.
+
 The worker resolves the population and material grid before applying
 the 32,768 record limit. Each region can contain at most 8,576 primary
 roots. If their shoots exceed the remaining capacity, all primaries

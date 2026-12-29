@@ -24,6 +24,11 @@ different responsibilities. Keep each usable with its declared dependencies.
   with inspection on and off. Confirm solid support with Life disabled.
   Use the standard launcher at arbitrary sites for visual checks.
 
+- For mineral blocks check relief at fixed grade, datum shifts, rotated
+  banks, hidden area and legacy replay. Run `substrate-fragments`,
+  `looks-fragments` and `looks-stream-replay`. Compare the application
+  block survey against complete searches including the empty disk.
+
 - Keep companion phase properties independent of observed phase and
   coverage. Resolve requested physical sources from registered graph
   relationships, even when no scene adapter is installed.

@@ -7,9 +7,16 @@
 
 namespace substrate {
 
+// Face-local metres. The second axis follows the placement chart, which
+// can point south. The four samples lie halfway across the cell from centre.
+struct Relief {
+    double centreM;
+    std::array<double,4> edgesM; // -x, +x, -y, +y
+};
 struct Cell {
     std::string id; // stable grid revision, face and indices within the host
     double widthM; // square side, twice the radius of the queried disk
+    std::optional<Relief> relief = {};
 };
 struct SurfaceEstimate {
     graph::Point point;

@@ -8,6 +8,35 @@ using graph::Status, graph::Observation;
 constexpr int maxTrials = 128; // per layer, independent of display limits
 double unit(uint64_t key) { return double(graph::mixed(key) >> 11) * 0x1p-53; }
 
+// Illustrative block exposure, independent of the generated amount of
+// loose material. The scale parameters are grades, not transport rates.
+struct BlockExposure {
+    double chance, xBias, yBias;
+
+    double at(double x, double y) const {
+        return std::clamp(chance*(1 + x*xBias + y*yBias),0.,1.);
+    }
+};
+
+BlockExposure exposure(const Relief& relief, double widthM) {
+    double rise[4];
+    for (int i=0; i<4; ++i) {
+        rise[i] = (relief.edgesM[i]-relief.centreM)/(widthM/2);
+        if (!std::isfinite(rise[i])) throw std::invalid_argument("Invalid block relief");
+    }
+    // A high bank supplies an opportunity. A convex crest sheds blocks,
+    // a break to a gentler slope or a hollow tends to retain them.
+    const double bank = std::max({0.,rise[0],rise[1],rise[2],rise[3]});
+    const double bend = ((rise[0]+rise[1])+(rise[2]+rise[3]))/4;
+    const double opportunity = .04+.96*std::clamp(bank/.14,0.,1.);
+    const double retention = std::clamp(.45+bend/.04,0.,1.);
+    // Bias the existing proposals toward the foot of an uphill bank.
+    // Opposing equal banks cancel. Avoid a fixed target at every cell centre.
+    const auto up = [&](int i){ return std::max(0.,rise[i]); };
+    const double scale = .8/std::max(.04,up(0)+up(1)+up(2)+up(3));
+    return {opportunity*retention,scale*(up(1)-up(0)),scale*(up(3)-up(2))};
+}
+
 bool valid(const FragmentScenario& scenario) {
     const auto& d = scenario.diameterM;
     return !scenario.revision.empty() && std::isfinite(d[0]) && d[0] > d[1] && d[1] > d[2] && d[2] > 0
@@ -92,6 +121,11 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
     out.count.validity = sea ? "Illustrative sizes on a level frozen water interface. Grade unresolved."
                              : "Illustrative sizes on dry relief. Local support height unresolved.";
 
+    std::optional<BlockExposure> blocks;
+    if (material == "mineral" && cell.relief) {
+        blocks = exposure(*cell.relief,cell.widthM);
+        out.count.validity = "Mineral block exposure estimated from nearby banks and local relief. No transport history.";
+    }
     auto seed = graph::keyed(site.bodySeed,"substrate.fragments/1");
     for (auto part : {&site.point.reality,&site.point.revision,&site.host,&cell.id,&scenario.revision,&material})
         seed = graph::keyed(seed,*part);
@@ -119,6 +153,10 @@ Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentSce
             if (share > remaining) break;
             remaining -= share; // rejected and hidden trials still reserve their budget
             const double x = cell.widthM*(unit(key)-.5), y = cell.widthM*(unit(key+1)-.5);
+            // Reserve rejected area as unresolved. Keep the same proposal
+            // IDs and decisions across delivery budgets and worker order.
+            if (i == 0 && blocks && unit(key+6) >= blocks->at(2*x/cell.widthM,2*y/cell.widthM))
+                continue;
             const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
             const double major = diameter*std::sqrt(scale)/std::sqrt(aspect), minor = major*aspect;
             const double radius = .5*major;

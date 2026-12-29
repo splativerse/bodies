@@ -65,7 +65,7 @@ struct MineralRegions::State {
     substrate::FragmentScenario rules = substrate::exampleScenario();
     std::string host, reality, revision;
     double seconds, radius;
-    bool frozen, icy = false, plates, surveyed;
+    bool frozen, icy = false, plates, surveyed, relief;
     substrate::ShoreHost shore;
     std::optional<FragmentReference> reference;
     RGB color{};
@@ -81,7 +81,9 @@ struct MineralRegions::State {
     explicit State(const QJsonObject& input)
         : host(input["body"].toString().toStdString()), revision(input["terrainRevision"].toString().toStdString()),
           seconds(scalar(input["seconds"])), radius(scalar(input["physicalRadiusM"])), frozen(input["frozen"].toBool()),
-          plates(input["plateFragments"].toInt()==1), surveyed(input.contains("dryGrade")) {
+          plates(input["plateFragments"].toInt()==1), surveyed(input.contains("dryGrade")),
+          relief(input.contains("reliefStencil") && (plates || surveyed)) {
+        if (relief && input["reliefStencil"]!=1) throw std::runtime_error("Unsupported relief stencil");
         if (surveyed && (input["dryGrade"]!=1 || frozen || plates))
             throw std::runtime_error("Unsupported dry grade revision or surface");
         if (input["version"].toInt()!=1 || host.empty() || revision.empty() ||
@@ -181,6 +183,9 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
     const auto prefix = "cube/1/"+std::to_string(face)+"/"+std::to_string(x)+"/"+std::to_string(z)+"/";
     const bool coarse = request["woodyOnly"].toBool();
     const auto& rules = state->rules;
+    const bool relief = state->relief && !state->icy && request.contains("reliefM");
+    const auto stencil = request["reliefM"].toArray();
+    if (relief && stencil.size()!=cells*cells) throw std::runtime_error("Incomplete relief survey");
     const bool facts=request["facts"].toBool();
     quint8 block=0, chip=0;
     if (facts && !occupied)
@@ -196,6 +201,12 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
         if (!(std::abs(std::hypot(a,b,d)-1.)<1e-5) || !(height+displayed>0) ||
             !std::isfinite(height-sea) || grade<0 || wet<0 || wet>1)
             throw std::runtime_error("Invalid solid surface measurement");
+        substrate::Cell cell{prefix+std::to_string(i),widthM};
+        if (relief) {
+            const auto edges = stencil[i].toArray();
+            if (edges.size()!=4) throw std::runtime_error("Expected four terrain edge heights");
+            cell.relief = {height,{scalar(edges[0]),scalar(edges[1]),scalar(edges[2]),scalar(edges[3])}};
+        }
         std::optional<substrate::SurfaceEstimate> sample;
         if (state->plates) {
             const auto seed = surface::relief::bodySeed(state->world->seed,state->host);
@@ -210,7 +221,7 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
         const auto& site = *sample;
         const auto limits = state->plates ? substrate::Limits{2,coarse ? 0 : 8,0}
                                           : substrate::Limits{6,coarse ? 0 : 18,0};
-        const auto patch = substrate::place({prefix+std::to_string(i),widthM},site,rules,limits);
+        const auto patch = substrate::place(cell,site,rules,limits);
         if (!patch.count.value.is()) throw std::runtime_error(patch.count.value.none);
         if (patch.support!=(state->frozen ? substrate::Support::FrozenSea : substrate::Support::Ground))
             throw std::runtime_error("Solid support does not match the substrate estimate");
@@ -218,7 +229,9 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
         if (facts && !labeled) {
             QJsonObject label{{"material",QString::fromStdString(site.material.value.text)},
                               {"phase",QString::fromStdString(site.phase.value.text)},{"layer","block"}};
+            if (relief) label["placement"]="relief-1";
             block=records.label(label);
+            label.remove("placement");
             label["layer"]="chip";
             chip=records.label(label);
             labeled=true;

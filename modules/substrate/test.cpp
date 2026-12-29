@@ -65,6 +65,42 @@ void verify(const SurfaceEstimate& site, Support support, const FragmentScenario
         CHECK(std::abs(area[i]-site.cover.value.list[i])<1e-12);
     }
 }
+
+void checkRelief(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
+    const auto blocks = [&](const SurfaceEstimate& site, Cell square) {
+        auto result = place(square,site,rules,{6,0,0});
+        double fraction = result.residualCover->at(2);
+        for (const auto& f : result.fragments)
+            fraction += M_PI/4*f.axesM[0]*f.axesM[1]/(square.widthM*square.widthM);
+        CHECK(std::abs(fraction-site.cover.value.list[2])<1e-12);
+        return result.fragments;
+    };
+    auto square = cell;
+    square.relief = Relief{-5.,{-7.,-7.,-7.,-7.}};
+    CHECK(blocks(rock,square).empty());
+    const auto frozen = blocks(ice,square), legacy = blocks(ice,cell);
+    CHECK(std::equal(frozen.begin(),frozen.end(),legacy.begin(),legacy.end(),same));
+    square.relief = Relief{-5.,{-3.,-3.,-3.,-3.}};
+    const auto below = blocks(rock,square);
+    CHECK(!below.empty());
+    square.relief = Relief{5.,{7.,7.,7.,7.}};
+    const auto above = blocks(rock,square);
+    CHECK(std::equal(above.begin(),above.end(),below.begin(),below.end(),same));
+
+    // Rotate a uniform slope. The more exposed side must follow the bank.
+    for (int axis=0; axis<4; ++axis) {
+        square.relief = Relief{0.,{}};
+        square.relief->edgesM[axis] = .8;
+        square.relief->edgesM[axis^1] = -.8;
+        double bias = 0;
+        for (int n=0; n<128; ++n) {
+            square.id = std::to_string(n);
+            for (const auto& f : blocks(rock,square))
+                bias += (axis%2 ? 1 : -1)*(axis<2 ? f.eastM : f.northM);
+        }
+        CHECK(bias>0);
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -89,6 +125,7 @@ int main(int argc, char** argv) try {
         CHECK(contact(kept,site->host,0,-1.).cover.status==Status::Unknown);
     }
     CHECK(contact(R"({"id":"star","seed":10})","p13",0,1.).cover.value.list==frozen.cover.value.list);
+    checkRelief(rock,dryIce);
     verify(rock,Support::Ground,rules);
     verify(dryIce,Support::Ground,rules);
     verify(frozen,Support::FrozenSea,rules);
