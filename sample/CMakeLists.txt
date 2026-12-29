@@ -3,6 +3,8 @@ target_link_libraries(shoreline PUBLIC stars Qt6::Core)
 add_library(substrate_sites STATIC frames.cpp ../modules/substrate/providers.cpp)
 target_link_libraries(substrate_sites PUBLIC bodies_substrate stars scene_graph)
 add_executable(sample main.cpp landscape.cpp)
+# Seasonal ice and suspended sheets use C++20 even when Life is absent.
+target_compile_features(sample PRIVATE cxx_std_20)
 target_link_libraries(sample PRIVATE bodies_regolith bodies_soil bodies_drainage bodies_liquid shoreline substrate_sites Qt6::Core)
 set(LAND_ENABLED 0)
 if(TARGET bodies_biosphere AND TARGET life_community)
