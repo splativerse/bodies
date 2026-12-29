@@ -579,7 +579,7 @@ retains the half-degree limit and has a null sea level.
 | --- | --- |
 | What meets the observer at the centre? | `interface-material` and `interface-phase` retain the dry or whole-sea estimate. On a [supported rocky shore](../modules/substrate/README.md#rocky-shores-with-a-local-survey), the centre can instead resolve solid mineral support or liquid water. |
 | How strongly does gravity pull along a solid slope? | Read `slope-downhill` and `slope-normal` in m/s² at the support of `site-grade`. [Assumptions](../modules/regolith/README.md#gravity-on-a-surveyed-slope) |
-| What might move downhill? | Compare `regolith-in`, `regolith-out` and `regolith-depth` in metres. The hypothetical `regolith-rooting` fraction is separate from the current soil estimate. |
+| What might move downhill? | Compare `regolith-in`, `regolith-out` and `regolith-depth` in metres. Depth revision 2 bounds the [change over integrated mobility 0–8 m²](../modules/regolith/README.md#how-much-can-the-final-depth-change) at fixed heights. The hypothetical `regolith-rooting` fraction is separate from the current soil estimate. |
 | Where is the nearest sampled shore? | Pair `liquid-reach` with `liquid-edge` in eight directions. An edge value of 1 marks a lower bound. Read `liquid-depth` in metres and `bed-grade` as rise over run. |
 | How much sky can a horizontal surface see? | `sky-view` and `horizon` at 5° bearing intervals out to the radius |
 | Does the primary light the slope now? | `slope-incidence` and its `primary` direction and visibility, with slope measured over two grid intervals |

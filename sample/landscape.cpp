@@ -132,10 +132,12 @@ void registerRegolith(Module& m, Providers& p) {
         Observation out = column->depthM;
         out.value.whole = column;
         out.resolutionM = 2*radius;
+        out.uncertainty = column->mobilityBoundM;
         out.validity = "Scenario only. One exchange with 0.5 m loose material on dry ground, "
                        "integrated mobility 8 m² and water receiving only. No placement change.";
         return out;
-    },true,true,"1","Loose layer after one hypothetical downhill exchange"});
+    },true,true,"2","Loose depth after one exchange. Uncertainty is the maximum absolute depth change "
+                    "from nominal over integrated mobility 0–8 m² at fixed heights."});
     related<regolith::Column>(p,depth,"bodies.regolith-in","m","Incoming thickness in this scenario",
         [](const auto& v) -> Observation { return v.incomingM; });
     related<regolith::Column>(p,depth,"bodies.regolith-out","m","Outgoing thickness in this scenario",

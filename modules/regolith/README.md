@@ -48,6 +48,37 @@ production rate, observed deposit, subsurface chemistry or successful
 germination can be inferred. A placement model needs stable physical
 sampling distances across region boundaries and detail levels.
 
+## How much can the final depth change?
+
+Revision 2 of `bodies.regolith-depth` reports an absolute `uncertainty` in
+metres. Let D(K) be the final depth with integrated mobility K in m². The
+reported value remains D(8). The bound is the largest absolute difference
+between D(K) and D(8) for 0 ≤ K ≤ 8. The interval runs from immobile
+material to the nominal scenario. It holds the starting stock, equal
+areas, sea level, five heights and wet classification fixed for one step.
+The observation's `resolutionM` is the full diameter of that stencil.
+
+Each edge transfer grows linearly until it reaches the 0.125 m cap. For
+a nonzero absolute difference in clamped heights H, the transition occurs
+at K = 0.125 m × radius² / H. The signed sum is linear between transitions.
+Checking both endpoints and every transition inside the interval therefore
+captures the maximum, even when incoming and outgoing material cancel at
+both endpoints. Compute the change in net transfer directly so a small
+exchange is retained when adding it to 0.5 m would round it away.
+
+For example, the sampler test fixes a dry centre at 5 m, neighbours at
+8, 4, 5 and 5 m and sea level at 0 m. At a 4 m radius, D(0) and D(8)
+both equal 0.5 m. The higher neighbour reaches its cap at K = 2/3 m²,
+where the depth is 1/12 m above nominal. At 16 m radius no edge reaches
+the cap. The nominal depth is 0.5625 m and the bound is 0.0625 m.
+
+Zero means the depth is constant over this mobility interval. A missing
+depth has null uncertainty. The incoming, outgoing and rooting fields
+retain their own null uncertainties, including inapplicable rooting under
+water. This conditional bound excludes errors in terrain, initial stock
+and the model itself. It supplies no confidence level or geological
+accuracy guarantee.
+
 ## Checks
 
 ```sh
@@ -56,8 +87,9 @@ ctest --test-dir build -R '^(regolith|soil|landscape)$' --output-on-failure
 ```
 
 The isolated test covers a closed grid, wet receivers, a shifted sea
-datum, zero supply and mobility, and the edge limit. The sampler tests
-cover shared terrain observations, missing batches and unsupported hosts.
+datum, zero supply and mobility, opposing transfers and the edge limit.
+The sampler tests check schema and result agreement at two radii, a
+zero bound, missing batches and unsupported hosts.
 
 ## Gravity on a surveyed slope
 

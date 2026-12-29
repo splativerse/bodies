@@ -32,6 +32,11 @@ def missing(row, status):
 
 
 schema = run(land,"--schema")
+depth = "bodies.regolith-depth"
+rule, = [p for p in schema["providers"] if p["name"] == depth]
+assert schema["sample"]["uncertainty"] == "provider unit"
+assert rule["unit"] == "m" and rule["revision"] == "2" and rule["footprints"]
+assert "maximum absolute depth change" in rule["method"] and "0–8 m²" in rule["method"]
 names = {m["name"] for m in schema["extensions"]}
 assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure",
         "bodies.surface.liquid","bodies.surface.regolith","bodies.surface.slope-load"} <= names
@@ -58,6 +63,7 @@ def check_loads(row, gravity):
 dry = at()
 check_loads(dry, 2.50095)
 assert dry["bodies.regolith-depth"]["status"] == "unsupported"
+assert dry[depth]["uncertainty"] is None
 assert dry["bodies.liquid-depth"]["status"] == "inapplicable"
 assert all(dry[k] == v for k,v in original.items())
 assert dry["bodies.interface-material"]["value"] == "mineral"
@@ -181,6 +187,9 @@ def footprint(lat, lon):
             centre = abs(a-45) < 1e-6 and abs(math.remainder(b-180,360)) < 1e-6
             z = {"bowl":2,"wet":0,"shelf":-2}[mode] if centre else 10
         if mode == "deep": z = -2
+        if mode == "opposed":
+            east = math.remainder(b-180,360)
+            z = 8 if east > 1e-6 else 4 if east < -1e-6 else 5
         points.append(dict(base, name=name, latitudeDeg=a, longitudeDeg=b, radiusM=0,
                            seaLevelM=0, groundM=z, seaCovered=z<=0, depthM=max(0,-z)))
     return dict(base, latitudeDeg=lat, longitudeDeg=lon, points=points)
@@ -249,9 +258,23 @@ else:
         target = failed["targets"][0]
         missing(target,"unknown")
         assert target["bodies.regolith-rooting"]["status"] == "unknown"
+        assert target[depth]["status"] == "unknown" and target[depth]["uncertainty"] is None
         assert target["bodies.liquid-depth"]["status"] == "unknown"
         assert why in target["bodies.landscape-spacing"]["none"], mode
         assert "grid" not in target["bodies.landscape-spacing"] and "route" not in target["bodies.catchment-area"]
+
+    # Same anchor, filter and epoch. At radius 4 both edges saturate,
+    # at 16 neither does. The first bound comes from an interior maximum.
+    for radius, value, bound in ((4,.5,1/12), (16,.5625,.0625)):
+        row = seam(probe, 180, mode="opposed", radius=radius)["targets"][0]
+        estimate = row[depth]
+        for field in ("revision", "method", "unit"):
+            assert estimate[field] == rule[field]
+        assert estimate["resolutionM"] == 2*radius and estimate["value"] == value
+        assert math.isclose(estimate["uncertainty"], bound, rel_tol=1e-14)
+        for key in ("regolith-in", "regolith-out", "regolith-rooting"):
+            sibling = row["bodies."+key]
+            assert sibling["revision"] == "1" and sibling["uncertainty"] is None
 
     # Only the centre is below the rim. A 2 m square cell with 8 m to
     # spill stores 32 cubic metres geometrically. Sea level removes support.
@@ -262,6 +285,7 @@ else:
     assert bowl[loads[0]]["value"] == 0
     assert bowl["bodies.regolith-depth"]["value"] == 1
     assert bowl["bodies.regolith-depth"]["resolutionM"] == 8
+    assert bowl[depth]["uncertainty"] == .5
     assert bowl["bodies.regolith-in"]["value"] == .5 and bowl["bodies.regolith-out"]["value"] == 0
     assert bowl["bodies.regolith-rooting"]["value"] == 1
     assert bowl["bodies.spill-depth"]["value"] == 8
@@ -271,6 +295,7 @@ else:
     assert all(wet[key]["status"] == "inapplicable" for key in loads)
     assert wet["bodies.regolith-depth"]["value"] == .5
     assert wet["bodies.regolith-rooting"]["status"] == "inapplicable"
+    assert wet["bodies.regolith-rooting"]["uncertainty"] is None
     assert wet["bodies.interface-material"]["value"] == "water"
     assert wet["bodies.interface-phase"]["value"] == "liquid"
     assert wet["bodies.landscape-spacing"]["status"] == "available"
@@ -282,6 +307,7 @@ else:
     for mode, distance, edge in (("shelf",1/3,0),("deep",4,1)):
         shelf = seam(probe, 180, mode=mode)["targets"][0]
         assert shelf["bodies.regolith-depth"]["value"] == (.5 if mode == "shelf" else 0)
+        assert shelf[depth]["uncertainty"] == (.5 if mode == "shelf" else 0)
         assert shelf["bodies.regolith-rooting"]["status"] == "inapplicable"
         assert shelf["bodies.liquid-depth"]["value"] == 2
         assert shelf["bodies.liquid-depth"]["resolutionM"] == 2
