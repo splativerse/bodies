@@ -113,6 +113,11 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["height"] = field->height;
         out["radiusRatio"] = field->radiusRatio;
         if (field->thicknessRatio > 0) out["thicknessRatio"] = field->thicknessRatio;
+        if (field->profile) {
+            const auto& profile = *field->profile;
+            out["profile"] = QJsonObject{{"radiusRatio",profile.radiusRatio},{"thicknessRatio",profile.thicknessRatio},
+                                          {"fractions",weather::describeFractions(profile)}};
+        }
         out["driftRadPerSec"] = field->driftRadPerSec;
         out["phaseRad"] = field->phaseRad;
         out["rgbaSha256"] = weather::rgbaSha256(*field);

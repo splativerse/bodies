@@ -18,6 +18,7 @@ legacy = "planet ground bare ice air\nsun toward\ndistant light picture track fo
 forms = legacy.replace("picture", "picture sheet")
 bands = forms.replace("sheet", "sheet sheet-band")
 details = bands.replace("sheet-band", "sheet-band sheet-detail")
+profiles = details.replace("sheet-detail", "sheet-detail sheet-profile")
 
 
 def run(*args, data=None):
@@ -33,6 +34,10 @@ def registered(capabilities):
 assert registered(forms) == ["light", "picture", "sheet"]
 assert registered(bands) == [*registered(forms), "sheet-band"]
 assert registered(details) == [*registered(bands), "sheet-detail"]
+assert registered(profiles) == [*registered(details), "sheet-profile"]
+coarse_profiles = profiles.replace("sheet-detail ", "")
+assert registered(coarse_profiles) == [*registered(bands), "sheet-profile"]
+assert registered(coarse_profiles.replace("sheet-band ", "")) == registered(forms)
 assert registered(details.replace("sheet-band ", "")) == registered(forms)
 assert not registered(legacy) and not registered(forms.replace("sheet", "sheet-band"))
 
@@ -148,6 +153,8 @@ def test(seed, host, place, layer, maps, resolved):
     rendered = capable["render"][host]["sheet"]
     full = view(raw, details)
     loaded = full["render"][host]["sheet"]
+    profiled = view(raw, profiles)
+    applied = profiled["render"][host]["sheet"]
     tile_path = None
     if resolved:
         assert "sheet-band" in sheet["reason"] and rendered["geometry"] == "band"
@@ -164,8 +171,19 @@ def test(seed, host, place, layer, maps, resolved):
         repeats = loaded["detail"]["repeats"]
         assert repeats == 2*round(math.pi*sheet["radiusRatio"]/(32*float(thickness)))
         assert full["scene"].replace(f' (detail "{tile_path}" {repeats})', "") == capable["scene"]
+        # Switching support changes only the two faces and vertical shares.
+        assert applied == dict(loaded, **observed["profile"])
+        coarse = view(raw, coarse_profiles)
+        assert coarse["render"][host]["sheet"] == dict(rendered, **observed["profile"])
+        assert "(profile " in coarse["scene"] and "(detail " not in coarse["scene"]
+        match = re.search(r"\(radius ([\d.]+)\).*\(thickness ([\d.]+)\) \(profile ([\d. ]+)\)",
+                          profiled["scene"].split("(sheet ")[1])
+        assert float(match[1]) == applied["radiusRatio"] != loaded["radiusRatio"]
+        assert float(match[2]) == applied["thicknessRatio"] != loaded["thicknessRatio"]
+        assert list(map(float, match[3].split())) == applied["fractions"]
     else:
         assert "thicknessRatio" not in observed and "detail" not in observed and "unresolved" in sheet["validity"]
+        assert "profile" not in observed and applied == loaded and profiled["scene"] == full["scene"]
         assert loaded == rendered == sheet and full["scene"] == capable["scene"] == scene
     check_probes(raw, host, observed, path, tile_path)
     if Image:
@@ -204,6 +222,14 @@ def test(seed, host, place, layer, maps, resolved):
         thin = limited["render"][host]["sheet"]
         assert thin["geometry"] == "thin" and "precision" in thin["reason"]
         assert "thicknessRatio" not in thin and "detail" not in thin and "(thickness " not in limited["scene"]
+        # An unresolved profile edge alone need not lose the uniform slab.
+        near = catalogue(wind, "ice-extinction=1 m2/kg", profile=[
+            "pressure=100000 Pa", "radius=65646785 m", "molar-mass=2.3 g/mol",
+            "water-fraction-min=0.002", "water-fraction-max=0.004"])
+        limited = view(near, profiles)
+        assert limited["render"][host]["sheet"]["geometry"] == "band"
+        assert limited["scene"] == view(near, details)["scene"]
+        assert any("precision" in note for note in limited["said"])
         assert "refused" in json.loads(run(looks, host, "--at=0,0", "--scenes", scenes, "--ray-forms", forms, data=raw))
 
 
@@ -231,10 +257,12 @@ def seasonal(maps, latitude=80, *extra, keep=False):
         assert observed["status"] == source["status"] == "unsupported"
         assert observed["value"] is None and "band" not in observed
         return
-    scene = json.loads(run(looks, "p2", "--place", "globe", "--epoch", "0", "--ray-forms", details,
+    scene = json.loads(run(looks, "p2", "--place", "globe", "--epoch", "0", "--ray-forms", profiles,
                            "--scenes", scenes, "--plate", plate, "--maps", maps, data=raw))
     loaded = scene["render"]["p2"]["sheet"]
     assert loaded["geometry"] == "band" and loaded["status"] == "available"
+    # The first icy interval touches sea level. Keep the bounded slab.
+    assert "profile" not in observed and "fractions" not in loaded and "(profile " not in scene["scene"]
     assert source["value"] > 0 and source["step"] == 9
     assert loaded["band"] == observed["band"] == dict(latitudeDeg=80, step=9, iceKgM2=source["value"])
     assert loaded["depth"] == observed["value"]
@@ -252,7 +280,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "4" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "5" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):

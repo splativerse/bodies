@@ -1,5 +1,6 @@
 #pragma once
 #include "epoch_ice.h"
+#include <QJsonArray>
 #include <QJsonObject>
 #include "../modules/weather/stock.h"
 #include "../modules/weather/sheet.h"
@@ -9,6 +10,12 @@
 namespace weather {
 inline QJsonObject describeBand(const Sheet::Band& band) {
     return {{"latitudeDeg",band.latitudeDeg},{"step",band.step},{"iceKgM2",band.iceKgM2}};
+}
+
+inline QJsonArray describeFractions(const OpticalProfile& profile) {
+    QJsonArray out;
+    for (double share : profile.fractions) out.append(share);
+    return out;
 }
 
 inline QString rgbaSha256(const auto& sheet) {
@@ -111,8 +118,10 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const double bodyRadiusM = bulk.number*stars::physics::earthRadius;
         field->radiusRatio = r/bodyRadiusM;
         const double width = low.slabM/bodyRadiusM;
-        if (width > 0 && field->radiusRatio-width/2 > 1 && field->radiusRatio+width/2 <= 2)
+        if (width > 0 && field->radiusRatio-width/2 > 1 && field->radiusRatio+width/2 <= 2) {
             field->thicknessRatio = width;
+            field->profile = weather::opticalProfile(low,referenceM,bodyRadiusM);
+        }
         // The seasonal centroid can change at each step. Applying its
         // current angular speed to all elapsed time would jump in longitude.
         const double windRadiusM = seasonal ? bodyRadiusM : r;
@@ -153,7 +162,9 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             out.validity += " Thin sheet, slab faces outside the supported radius range.";
         else
             out.validity += " Thin sheet, vertical spread unresolved.";
+        if (field->profile)
+            out.validity += " Optional four-bin profile integrates ice linearly between pressure samples.";
         return out;
-    },false,false,"4","Visible ice optical depth at the crest of the drifting field"});
+    },false,false,"5","Visible ice optical depth at the crest of the drifting field"});
 }
 } // namespace frames

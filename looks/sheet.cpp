@@ -13,11 +13,13 @@
 
 looks::Sheets looks::registerSheet(graph::Module& module) {
     std::vector<std::string> forms{"light","picture","sheet"};
-    if (!module.supports("ray","distant",forms)) return Sheets::Unsupported;
+    if (!module.supports("ray","distant",forms)) return {};
     const bool band = module.supports("ray","distant",{"sheet-band"});
     if (band) forms.emplace_back("sheet-band");
     const bool detail = band && module.supports("ray","distant",{"sheet-detail"});
     if (detail) forms.emplace_back("sheet-detail");
+    const bool profile = band && module.supports("ray","distant",{"sheet-profile"});
+    if (profile) forms.emplace_back("sheet-profile");
     using R = graph::Requirement;
     std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
@@ -27,8 +29,7 @@ looks::Sheets looks::registerSheet(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
-    if (detail) return Sheets::Detail;
-    return band ? Sheets::Band : Sheets::Thin;
+    return {true,band,detail,profile};
 }
 
 namespace {
@@ -113,7 +114,7 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
         detail["radiusRatio"] = sheet->radiusRatio;
         detail["driftRadPerSec"] = sheet->driftRadPerSec;
         detail["phaseRad"] = sheet->phaseRad;
-        if (supported == Sheets::Unsupported) return omit("Ray lacks distant picture or sheet support.");
+        if (!supported.sheet) return omit("Ray lacks distant picture or sheet support.");
         if (float(sheet->radiusRatio) <= 1) return omit("Sheet height is below Ray's radius precision.");
         if (maps.isEmpty() || record["actual"] != "map") return omit("No base map available.");
 #ifndef QT_GUI_LIB
@@ -135,19 +136,34 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
         QString thickness, fallback;
         // Ray checks the inner edge both before and after rounding each
         // parameter to the single precision used by the shader.
-        const double half = sheet->thicknessRatio/2;
-        const float radius = float(sheet->radiusRatio);
-        const float inner = radius-float(half), outer = radius+float(half);
+        const auto fits = [](const auto& layer) {
+            const double half = layer.thicknessRatio/2;
+            const float radius = float(layer.radiusRatio);
+            const float inner = radius-float(half), outer = radius+float(half);
+            return float(layer.radiusRatio-half) > 1 && inner > 1 && inner < outer && outer <= 2;
+        };
+        const bool profile = supported.profile && sheet->profile && fits(*sheet->profile);
+        const double radius = profile ? sheet->profile->radiusRatio : sheet->radiusRatio;
         if (!(sheet->thicknessRatio > 0)) fallback = "No supported width from the ice profile.";
-        else if (supported == Sheets::Thin) fallback = "Ray lacks distant sheet-band support.";
-        else if (!(float(sheet->radiusRatio-half) > 1 && inner > 1 && inner < outer && outer <= 2))
+        else if (!supported.band) fallback = "Ray lacks distant sheet-band support.";
+        else if (!profile && !fits(*sheet))
             fallback = "Sheet faces outside Ray's supported radius range or precision.";
         if (fallback.isEmpty()) {
+            const double width = profile ? sheet->profile->thicknessRatio : sheet->thicknessRatio;
             detail["geometry"] = "band";
-            detail["thicknessRatio"] = sheet->thicknessRatio;
-            thickness = " (thickness " + number(sheet->thicknessRatio) + ")";
+            detail["radiusRatio"] = radius;
+            detail["thicknessRatio"] = width;
+            thickness = " (thickness " + number(width) + ")";
+            if (profile) {
+                detail["fractions"] = weather::describeFractions(*sheet->profile);
+                thickness += " (profile";
+                for (double share : sheet->profile->fractions) thickness += " " + number(share);
+                thickness += ")";
+            } else if (supported.profile && sheet->profile) {
+                notices << id + " uses a uniform atmospheric band. Profile faces outside Ray's precision.";
+            }
             const auto& tile = sheet->detail;
-            if (supported != Sheets::Detail) detail["detailReason"] = "Ray lacks distant sheet-detail support.";
+            if (!supported.detail) detail["detailReason"] = "Ray lacks distant sheet-detail support.";
             else {
                 const auto hash = weather::rgbaSha256(tile);
                 const auto file = "sheet-detail-" + hash + ".png";
@@ -167,7 +183,7 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
             notices << id + " uses a thin atmospheric sheet. " + fallback;
         }
         record["sheet"] = detail;
-        return "\n  (sheet \"" + path + "\" (radius " + number(sheet->radiusRatio) + ") (depth "
+        return "\n  (sheet \"" + path + "\" (radius " + number(radius) + ") (depth "
             + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo 0.92 0.95 1)"
             + thickness + ")";
 #endif

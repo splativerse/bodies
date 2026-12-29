@@ -520,6 +520,16 @@ drifts with the coarse mask. A band without detail support or with a
 failed tile write keeps the original mask and reports `detailReason`.
 Thin sheets never request a tile.
 
+With `sheet-profile` and `sheet-band`, Looks uses the
+[sampled interval](../sample/README.md#suspended-ice-and-optical-depth)
+when its two faces fit Ray's precision. The band carries
+`(profile F0 F1 F2 F3)` with shares of vertical optical depth in equal
+radial bins, bottom first. The record gives these as `fractions` and
+reports the actual midpoint and width in `radiusRatio` and
+`thicknessRatio`. The depth, masks, tile pitch and drift stay unchanged.
+The profile works with or without a detail map. Without a usable
+profile Looks keeps the uniform slab when it fits.
+
 Run `ctest --test-dir build -R '^looks-sheet$'` to compare the orbital view
 of 5775/p5 and the globe of 276/p1 against independent point queries.
 At 276/p1, the supplied water fractions 0.001 and 0.002 leave only one

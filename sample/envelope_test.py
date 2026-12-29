@@ -107,7 +107,7 @@ def column(seed, name, *settings, radius=0, replay=False, seconds=0):
         assert 2 <= tile["repeats"] <= 16384 and tile["repeats"] % 2 == 0
         assert 0 <= sheet["probe"]["resolvedDepth"] <= 2*sheet["probe"]["opticalDepth"]
     else:
-        assert "detail" not in sheet and "resolvedDepth" not in sheet.get("probe", {})
+        assert "profile" not in sheet and "detail" not in sheet and "resolvedDepth" not in sheet.get("probe", {})
     for key in ("width", "height", "radiusRatio", "phaseRad", "driftRadPerSec", "probe", "rgbaSha256"):
         assert (key in sheet) == bool(sheet["value"])
     return body(raw, name), result
@@ -416,7 +416,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "4" and sheet["value"] > 0
+    assert sheet["revision"] == "5" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324
@@ -464,6 +464,25 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
     bulk = host["radius"]["value"] * 6371000
     assert math.isclose(sheet["thicknessRatio"]*bulk, widths[limit], rel_tol=1e-10)
 
+    # Integrate the adjusted stock up to each face, including the ramp
+    # from zero ice. The original mass includes the factor 1/g.
+    levels = lesser["levels"]
+    bottom = levels[max(0,len(levels)-occupied-1)]["riseM"]
+    reference = fields["radius"]["value"]
+    profile = sheet["profile"]
+    assert math.isclose(profile["radiusRatio"]*bulk, reference+(z+bottom)/2, rel_tol=1e-10)
+    assert math.isclose(profile["thicknessRatio"]*bulk, z-bottom, rel_tol=1e-10)
+    shares = profile["fractions"]
+    assert len(shares) == 4 and min(shares) >= 0 and math.isclose(sum(shares),1,rel_tol=1e-12)
+    for i in range(1,5):
+        edge = bottom + i*(z-bottom)/4
+        cumulative = 0
+        for a,b in zip(levels,levels[1:]):
+            t = min(1,max(0,(edge-a["riseM"])/(b["riseM"]-a["riseM"])))
+            q, dq = a["iceMassFraction"], b["iceMassFraction"]-a["iceMassFraction"]
+            cumulative += (a["pressurePa"]-b["pressurePa"])/g * (t*q+t*t*dq/2)
+        assert math.isclose(mass*sum(shares[:i]), cumulative, rel_tol=1e-10)
+
 
 for water, count, limit in ((.0001, 5, "top"), (.002, 9, "moment"), (.005, 9, "base")):
     check_slab(5775, "p5", (pressure, "level-radius=65650000 m"), 2.3, water, count, limit)
@@ -476,3 +495,9 @@ _, touching = column(5775, "p5", pressure, "level-radius=65646784 m", *temperatu
                      *trace(.005, .01), molar, "level-dry-exponent=0.28", east, "level-ice-extinction=1 m2/kg")
 sheet = touching["ice-sheet"]
 assert sheet["value"] > 0 and "thicknessRatio" not in sheet and "radius range" in sheet["validity"]
+
+# A moment-matched slab can fit above the surface even when the actual
+# pressure interval starts at the surface. Do not move the lower boundary.
+_, touching = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
+                     *trace(.002, .004), molar, "level-dry-exponent=0.28", east, "level-ice-extinction=1 m2/kg")
+assert "thicknessRatio" in touching["ice-sheet"] and "profile" not in touching["ice-sheet"]

@@ -1,6 +1,8 @@
 #pragma once
+#include "stock.h"
 #include "../../system/jet_scale.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <numeric>
@@ -8,6 +10,46 @@
 #include <vector>
 
 namespace weather {
+struct OpticalProfile {
+    double radiusRatio, thicknessRatio;
+    std::array<double,4> fractions{}; // Shares of vertical optical depth, bottom first.
+};
+
+// Split the inventory's pressure trapezoids at equal height increments.
+// With constant gravity and mass extinction both factors cancel in the shares.
+inline std::optional<OpticalProfile> opticalProfile(const Parcel& parcel, double referenceM, double bodyRadiusM) {
+    const auto& levels = parcel.levels;
+    const auto icy = [](const auto& level) { return level.iceMassFraction > 0; };
+    if (std::count_if(levels.begin(),levels.end(),icy) < 2) return {};
+    auto base = std::find_if(levels.begin(),levels.end(),icy);
+    if (base != levels.begin()) --base; // Include the ramp from the last clear sample.
+    const double bottom = base->riseM, top = levels.back().riseM;
+    if (!(top > bottom && referenceM+bottom > bodyRadiusM && referenceM+top <= 2*bodyRadiusM)) return {};
+    OpticalProfile result{(referenceM+(bottom+top)/2)/bodyRadiusM,(top-bottom)/bodyRadiusM};
+    if (!(result.radiusRatio-result.thicknessRatio/2 > 1 && result.radiusRatio+result.thicknessRatio/2 <= 2))
+        return {};
+    auto& bins = result.fractions;
+    for (auto it = base; it+1 != levels.end(); ++it) {
+        const auto& a = *it;
+        const auto& b = *(it+1);
+        const double dz = b.riseM-a.riseM, dp = a.pressurePa-b.pressurePa;
+        if (!(dz > 0 && dp > 0)) return {};
+        double lo = 0;
+        for (std::size_t i = 0; i < bins.size(); ++i) {
+            const double edge = std::lerp(bottom,top,double(i+1)/bins.size());
+            const double hi = std::clamp((edge-a.riseM)/dz,0.,1.);
+            // Height and ice fraction both vary linearly with pressure.
+            // The value at the midpoint integrates each clipped piece exactly.
+            bins[i] += dp*(hi-lo)*std::lerp(a.iceMassFraction,b.iceMassFraction,(hi+lo)/2);
+            lo = hi;
+        }
+    }
+    const double sum = std::accumulate(bins.begin(),bins.end(),0.);
+    if (!(sum > 0 && std::isfinite(sum))) return {};
+    for (auto& bin : bins) bin /= sum;
+    return result;
+}
+
 struct Detail {
     static constexpr int width = 512, height = width;
     int repeats = 0;
@@ -22,6 +64,7 @@ struct Sheet {
     Detail detail;
     struct Band { int latitudeDeg, step; double iceKgM2; };
     std::optional<Band> band;
+    std::optional<OpticalProfile> profile;
 };
 
 namespace pattern {

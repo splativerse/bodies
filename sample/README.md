@@ -348,15 +348,27 @@ height the spread is unresolved and the sheet stays thin. The provider
 also retains a thin sheet if a face would touch the body or exceed twice
 its radius.
 
-The samples describe the supplied ascent. They cannot establish a local
-cloud base or show how ice varies between pressure levels. The renderer
-receives one sheet with the integrated depth and optional uniform width.
+For a resolved sheet, the optional `profile` describes the sampled ascent
+from the level before ice first appears (or the first level if already
+icy) to the top. Both faces must lie above the body and within twice its
+radius. The nested `radiusRatio` and `thicknessRatio` give the midpoint
+and full width in bulk radii. The outer fields still describe the uniform
+slab. This applies to seasonal bands too, where the sampled interval can
+touch sea level even when the uniform slab clears the surface.
+
+Read `profile.fractions` from bottom to top. Each of four equal height
+bins receives its share of the vertical optical depth. Interpolate height
+and ice mass fraction linearly in pressure between successive levels.
+Split each pressure interval at bin edges and integrate the ice fraction
+against pressure drop. Normalising by the total cancels the common gravity
+and mass extinction. Neither shape establishes a local cloud base.
 
 For example, add `--set 'p5.level-east-wind=150 m/s'` and
 `--set 'p5.level-ice-extinction=6 m2/kg'` to the 5775 command above
 and inspect `bodies.column-ice-sheet`. Five occupied levels give an
 equivalent width of 1,872 m. The upper limit reduces it to 1,619 m
-around a centroid 3,238 m above the stated pressure level.
+around a centroid 3,238 m above the stated pressure level. The wider
+sampled interval puts about 4%, 22%, 35% and 39% of the depth in its bins.
 
 The [spherical field](../modules/weather/sheet.h) distributes this mean
 over a 512 × 256 global mask. The seed and host select the pattern. Rotation
