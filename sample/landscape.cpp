@@ -3,6 +3,7 @@
 #include "../modules/surface/landscape.h"
 #include "../modules/exposure/exposure.h"
 #include <drainage/drainage.h>
+#include <liquid/shelf.h>
 #include <substrate/shore.h>
 #include "../system/sea_material.h"
 #include <QJsonArray>
@@ -91,6 +92,82 @@ void registerInterface(Module& m, Providers& p) {
         },true,true,"1",phase ? "Estimated phase of the upper surface at the centre"
                                : "Estimated material of the upper surface at the centre"});
     }
+}
+
+// The liquid column and the ground below it are distinct observations.
+// Retain the source filter for depth and the survey spacing for transects.
+void registerShelf(Module& m, Providers& p) {
+    constexpr auto source = "bodies.surface.interface";
+    if (!m.extensions.count(source))
+        throw std::invalid_argument("Liquid shelf requires a surveyed surface interface");
+    for (auto key : {"bodies.interface-material","bodies.interface-phase"}) {
+        const auto* rule = p.find(key);
+        if (!rule || !rule->unit.empty() || !rule->footprints || (rule->kinds & hosts) != hosts)
+            throw std::invalid_argument(std::string("Invalid liquid interface observation ") + key);
+    }
+    // The interface already declares its grid and substrate requirements.
+    m.extend("bodies.surface.liquid",m.extensions.at(source),[](auto&){});
+    constexpr auto depth = "bodies.liquid-depth";
+    p.add({depth,"m",hosts,[](Sample& s, Entry& e) -> Observation {
+        const auto& phase = s.inspect(e.id,"bodies.interface-phase");
+        if (!phase.value.is()) return phase;
+        if (phase.value.text != "liquid")
+            return Observation::absent(Status::Inapplicable,"No liquid at the surveyed centre");
+        const auto& material = s.inspect(e.id,"bodies.interface-material");
+        if (!material.value.is()) return material;
+        if (material.value.text != "water")
+            return Observation::absent(Status::Unsupported,"The shelf model requires a surveyed water surface");
+        const auto host = substrate::shoreHost(s.graph,e);
+        if (host.status != Status::Available) return Observation::absent(host.status,host.reason);
+        const auto& survey = s.inspect(e.id,grid);
+        if (!survey.value.is()) return survey;
+        const auto patch = std::static_pointer_cast<const Landscape>(survey.value.whole);
+        if (!patch || !patch->seaLevelM)
+            return Observation::absent(Status::Unknown,"No bed and liquid level on one datum");
+        const auto shelf = std::make_shared<liquid::Shelf>(liquid::survey(
+            patch->side,patch->spacingM,patch->groundM,*patch->seaLevelM));
+        Observation out = shelf->depthM;
+        out.value.whole = shelf;
+        out.resolutionM = survey.resolutionM;
+        out.validity = "Mean sea level minus surveyed centre elevation. Waves and tides excluded.";
+        return out;
+    },true,true,"1","Estimated liquid column at the centre in the terrain display frame"});
+
+    const auto add = [&](const char* name, const char* unit, const char* method, auto read) {
+        p.add({name,unit,hosts,[read,depth](Sample& s, Entry& e) -> Observation {
+            const auto& column = s.inspect(e.id,depth);
+            if (!column.value.is()) return column;
+            if (column.value.number == 0)
+                return Observation::absent(Status::Inapplicable,"Zero liquid thickness at the shoreline");
+            const auto shelf = std::static_pointer_cast<const liquid::Shelf>(column.value.whole);
+            return read(*shelf,s.get(e.id,grid).number);
+        },true,true,"1",method});
+    };
+    add("bodies.bed-grade","1","Bed rise over run at the centre",
+        [](const liquid::Shelf& shelf, double spacing) {
+            Observation out = shelf.grade;
+            out.resolutionM = 2*spacing;
+            out.validity = "Centred differences on submerged terrain. Neighbours can be above water.";
+            return out;
+        });
+    add("bodies.bed-parent","","Assumed parent material underneath the liquid",
+        [](const liquid::Shelf&, double) {
+            Observation out = "mineral";
+            out.validity = "Assumed from rocky host inventory. Surface deposits and exposed composition unknown.";
+            return out;
+        });
+    for (bool edge : {false,true})
+        add(edge ? "bodies.liquid-edge" : "bodies.liquid-reach",edge ? "1" : "m",
+            edge ? "One if the bed stayed below water to the edge, zero at a detected shore"
+                 : "Distance to first shore or grid edge, paired with liquid-edge",
+            [edge](const liquid::Shelf& shelf, double spacing) {
+                Observation out = edge ? std::vector<double>(shelf.edge.begin(),shelf.edge.end())
+                                       : std::vector<double>(shelf.reachM.begin(),shelf.reachM.end());
+                out.resolutionM = spacing;
+                out.validity = "N NE E SE S SW W NW. Diagonal steps are sqrt(2) times grid spacing. "
+                               "Linear shore crossing. Edge distances are lower bounds within the sampled model.";
+                return out;
+            });
 }
 
 void registerDrainage(Module& m, Providers& p) {

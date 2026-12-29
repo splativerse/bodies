@@ -33,10 +33,13 @@ def missing(row, status):
 
 schema = run(land,"--schema")
 names = {m["name"] for m in schema["extensions"]}
-assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure"} <= names
+assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure",
+        "bodies.surface.liquid"} <= names
 original = at(profiles=())
 assert "bodies.landscape-spacing" not in original
+assert "bodies.liquid-depth" not in original
 dry = at()
+assert dry["bodies.liquid-depth"]["status"] == "inapplicable"
 assert all(dry[k] == v for k,v in original.items())
 assert dry["bodies.interface-material"]["value"] == "mineral"
 assert dry["bodies.interface-phase"]["value"] == "solid"
@@ -85,6 +88,7 @@ for seed, host, status, material in (
     assert row["bodies.interface-material"]["status"] == status, row["bodies.interface-material"]
     assert row["bodies.interface-material"]["value"] == material
     assert row["bodies.interface-phase"]["value"] == ("solid" if material else None)
+    assert row["bodies.liquid-depth"]["status"] == ("inapplicable" if material else status)
 with TemporaryDirectory() as tmp:
     probe = Path(tmp)/"probe"
     probe.write_bytes((here/"terrain_fixture.py").read_bytes())
@@ -149,9 +153,10 @@ def footprint(lat, lon):
             dl = math.atan2(math.sin(t)*math.sin(arc)*math.cos(phi), math.cos(arc)-math.sin(phi)*v)
             b = math.remainder(lon+math.degrees(dl),360)
         z = round(10+10000*(a-45)+5000*math.remainder(b-180,360),7)
-        if mode in ("bowl","wet"):
+        if mode in ("bowl","wet","shelf"):
             centre = abs(a-45) < 1e-6 and abs(math.remainder(b-180,360)) < 1e-6
-            z = (2 if mode == "bowl" else 0) if centre else 10
+            z = {"bowl":2,"wet":0,"shelf":-2}[mode] if centre else 10
+        if mode == "deep": z = -2
         points.append(dict(base, name=name, latitudeDeg=a, longitudeDeg=b, radiusM=0,
                            seaLevelM=0, groundM=z, seaCovered=z<=0, depthM=max(0,-z)))
     return dict(base, latitudeDeg=lat, longitudeDeg=lon, points=points)
@@ -177,7 +182,7 @@ else:
     probe.chmod(0o700)
     requests = probe.with_suffix(".batch")
     extensions = {e["name"]: e["requires"] for e in run(land,"--schema",probe=probe)["extensions"]}
-    for suffix in ("landscape","drainage","exposure"):
+    for suffix in ("landscape","drainage","exposure","liquid"):
         needs = extensions["bodies.surface."+suffix]
         assert any(r["kind"] == "ray.terrain" and r["name"] == "footprints" and r["fields"] == ["1"]
                    for r in needs)
@@ -186,6 +191,7 @@ else:
         answer = seam(probe, 180, mode=mode)
         assert answer["shoreline"] == ordinary["shoreline"]
         missing(answer["targets"][0], "missing")
+        assert answer["targets"][0]["bodies.liquid-depth"]["status"] == "missing"
     assert not requests.exists()
     measured = compare_seam(probe)
     land_row = measured["targets"][0]
@@ -215,6 +221,7 @@ else:
         assert failed["shoreline"] == ordinary["shoreline"]
         target = failed["targets"][0]
         missing(target,"unknown")
+        assert target["bodies.liquid-depth"]["status"] == "unknown"
         assert why in target["bodies.landscape-spacing"]["none"], mode
         assert "grid" not in target["bodies.landscape-spacing"] and "route" not in target["bodies.catchment-area"]
 
@@ -232,6 +239,25 @@ else:
     assert wet["bodies.landscape-spacing"]["status"] == "available"
     assert wet[volume]["status"] == "inapplicable" and wet[volume]["value"] is None
     assert wet[volume]["none"] == wet["bodies.catchment-area"]["none"]
+    assert wet["bodies.liquid-depth"]["value"] == 0
+    assert wet["bodies.liquid-reach"]["status"] == "inapplicable"
+
+    for mode, distance, edge in (("shelf",1/3,0),("deep",4,1)):
+        shelf = seam(probe, 180, mode=mode)["targets"][0]
+        assert shelf["bodies.liquid-depth"]["value"] == 2
+        assert shelf["bodies.liquid-depth"]["resolutionM"] == 2
+        assert shelf["bodies.bed-grade"]["value"] == 0
+        assert shelf["bodies.bed-grade"]["resolutionM"] == 4
+        assert shelf["bodies.bed-parent"]["value"] == "mineral"
+        assert shelf["bodies.substrate-material"]["status"] == "unknown"
+        assert shelf["bodies.liquid-edge"]["value"] == [edge]*8
+        reaches = shelf["bodies.liquid-reach"]["value"]
+        assert len(reaches) == 8
+        assert all(math.isclose(d, distance*(math.sqrt(2) if i%2 else 1))
+                   for i,d in enumerate(reaches))
+        replay = seam(probe, -180, mode=mode, profiles=(life,land) if enabled=="1" else (land,))["targets"][0]
+        for key in ("liquid-depth","liquid-reach","liquid-edge","bed-grade","bed-parent"):
+            assert replay["bodies."+key] == shelf["bodies."+key]
 
 if ray:
     real = Path(ray[0]).resolve()

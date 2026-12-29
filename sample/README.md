@@ -357,9 +357,10 @@ remain independently queryable.
 
 ### Survey the horizon and potential drainage
 
-Add `--with=landscape` before the frame. This registers a terrain grid
-and two independent consumers, [drainage](../modules/drainage/README.md)
-and [exposure](../modules/exposure/README.md). Life is optional. The
+Add `--with=landscape` before the frame. A single terrain grid supplies
+[drainage](../modules/drainage/README.md), [exposure](../modules/exposure/README.md)
+and a local interface for the [liquid survey](../modules/liquid/README.md).
+Life is optional. The
 usual point and five-point queries keep their original cost and shape.
 
 ```sh
@@ -379,6 +380,7 @@ retains the half-degree limit and has a null sea level.
 | Question | Read these fields under `bodies.` |
 | --- | --- |
 | What meets the observer at the centre? | `interface-material` and `interface-phase` retain the dry or whole-sea estimate. On a [supported rocky shore](../modules/substrate/README.md#rocky-shores-with-a-local-survey), the centre can instead resolve solid mineral support or liquid water. |
+| Where is the nearest sampled shore? | Pair `liquid-reach` with `liquid-edge` in eight directions. An edge value of 1 marks a lower bound. Read `liquid-depth` in metres and `bed-grade` as rise over run. |
 | How much sky can a horizontal surface see? | `sky-view` and `horizon` at 5° bearing intervals out to the radius |
 | Does the primary light the slope now? | `slope-incidence` and its `primary` direction and visibility, with slope measured over two grid intervals |
 | Where could material drain? | `catchment-area` includes the dry centre. Its `route` has one receiver index per sample, −1 at outlets. Read `catchment-edge`, `drain-length` and `drain-outlet` together. |
