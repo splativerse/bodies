@@ -737,6 +737,7 @@ retains the half-degree limit and has a null sea level.
 | Question | Read these fields under `bodies.` |
 | --- | --- |
 | What meets the observer at the centre? | `interface-material` and `interface-phase` retain the dry or whole-sea estimate. On a [supported rocky shore](../modules/substrate/README.md#rocky-shores-with-a-local-survey), the centre can instead resolve solid mineral support or liquid water. |
+| How high does the ground rise without a break? | `bank-rise` gives the greatest [connected rise](../modules/substrate/README.md#how-much-of-the-bank-is-connected) in metres. Read the 17 elevations in `bank-profile` to check where the rise stops. |
 | How strongly does gravity pull along a solid slope? | Read `slope-downhill` and `slope-normal` in m/s² at the support of `site-grade`. [Assumptions](../modules/regolith/README.md#gravity-on-a-surveyed-slope) |
 | How thick is the available layer? | On a [survey with mass and strength](../modules/regolith/README.md#start-from-mass-and-strength), compare `loose-mass-area`, `loose-bulk-density` and `loose-cohesion` with `loose-depth` in m and `loose-resistance` in m/s². |
 | Where does a finite deposit land? | [Declare its mass and radius](../modules/regolith/README.md#measure-a-finite-deposit). Compare centre `loose-mass-area` with the initial and net kg per square in `loose-exchange`. |
@@ -747,6 +748,15 @@ retains the half-degree limit and has a null sea level.
 | Does the primary light the slope now? | `slope-incidence` and its `primary` direction and visibility, with slope measured over two grid intervals |
 | Where could material drain? | `catchment-area` includes the dry centre. Its `route` has one receiver index per sample, −1 at outlets. Read `catchment-edge`, `drain-length` and `drain-outlet` together. |
 | Does the path require overflow? | `drain-fill` covers the whole downstream route. `spill-depth` refers to the centre. `depression-volume` estimates the volume below spill across its connected hollow. |
+
+The bank profile starts with the centre, then the heights four grid
+intervals west, east, south and north. Each direction in that order
+contributes three more heights at intervals one, two and three from the
+centre. A flat or falling step ends the rise in that direction. Both
+fields report grid spacing in `resolutionM`. At 2 m spacing the profile
+reaches 8 m even if the survey is wider. A grid smaller than 9 by 9 is
+unsupported. A submerged centre is inapplicable. Level exposed ground
+has zero rise. The profile alone cannot establish a supply of blocks.
 
 An open edge can cut off contributing land. Areas and volumes use the
 planar sample spacing. Geometry alone supplies no evidence of precipitation,

@@ -167,6 +167,38 @@ measure joint spacing, trace distant sources or establish ice transport.
 The constraint applies to the sampled physical axes before Looks
 selects and fits an approximate display mesh. See the [live comparison](https://github.com/splativerse/splativerse/blob/main/docs/reference/milestone-6.md#what-fits-below-a-bank).
 
+### Query the bank and the proposed fragments
+
+Two callers supply `bodies.bank-profile` in metres. The landscape survey
+uses its chart grid. The placement worker reuses heights from the cell.
+Both supply the centre, four endpoints and three interior heights per
+direction, ordered from the centre out. `resolutionM` is one interval.
+`registerBankRise` checks the provider contract and registers
+`bodies.bank-rise`. Its scalar is the greatest of the four connected
+rises. A zero means none of the four first steps went uphill.
+Compare rises only at matching centres, axes, spacing and filters.
+
+Register the worker once with `registerFragmentPlacement(module, providers)`
+after `registerProviders`. For each measured cell use the same substrate
+estimate, scenario and limits that will drive placement.
+
+```cpp
+const auto scoped = substrate::bindCell(providers, cell, site, rules, limits);
+graph::Sample query(world, scoped, site.point);
+const auto& count = query.inspect(site.host, "bodies.fragment-count");
+if (count.status == graph::Status::Available) {
+    const auto placement = substrate::placedFragments(query);
+    // Read placement->fragments from this same cached observation.
+}
+```
+
+The provider returns proposals before contact and drawing exclusions.
+An unbound registry reports a missing cell. A different host, epoch or
+position makes the binding inapplicable. Retiring the page releases the
+records once consumers release their references. Regeneration uses the
+same candidate identities. A landscape query alone supplies no scenario
+or placement budget, so it offers the rise without a fragment count.
+
 ## How large a block can a source supply?
 
 Use `placeFromSource` for a supplied mineral source. Keep ordinary

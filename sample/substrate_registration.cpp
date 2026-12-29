@@ -28,11 +28,30 @@ int main() {
             substitute.add({"bodies.substrate-cover",unit,stars::Planet | stars::Moon,
                             [](auto&,auto&) { return Observation(0.); },true,true});
         try {
+            substrate::registerFragmentPlacement(module,substitute);
+            check(false,"accepted placement without valid cover");
+        } catch (const std::invalid_argument&) {}
+        check(!module.extensions.count("bodies.surface.bank-profile") &&
+              !substitute.find("bodies.bank-profile"),"published an incomplete placement provider");
+        try {
             substrate::registerFragmentArea(module,substitute);
             check(false,"accepted a missing or dimensional cover source");
         } catch (const std::invalid_argument&) {}
         check(!module.extensions.count("bodies.sample.fragment-area") &&
               !substitute.find("bodies.fragment-area"),"published an incomplete area provider");
+    }
+    for (const auto& unit : {"", "kg"}) {
+        auto inputs=frames::world();
+        inputs.extend("bodies.surface.bank-profile",{},[](auto&){});
+        graph::Providers samples;
+        if (*unit) samples.add({"bodies.bank-profile",unit,stars::Planet | stars::Moon,
+                                [](auto&,auto&){return Observation(1.);},true,true});
+        try {
+            substrate::registerBankRise(inputs,samples);
+            check(false,"accepted missing or non-metre profile");
+        } catch (const std::invalid_argument&) {}
+        check(!inputs.extensions.count("bodies.sample.bank-rise") && !samples.find("bodies.bank-rise"),
+              "invalid profile left a partial extension");
     }
     Observation cover = std::vector<double>{.25,.25,.5,0,0};
     cover.resolutionM = 2.;

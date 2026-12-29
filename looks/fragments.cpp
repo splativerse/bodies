@@ -49,6 +49,7 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
     auto module = frames::world();
     graph::Providers providers;
     substrate::registerProviders(module,providers,frames::radialSite);
+    substrate::registerFragmentPlacement(module,providers);
     // Navigator may pass a kept system without its file header. Preserve
     // the supplied draws and recompute the physical relations from them.
     auto source = graph::keeping(module,"surface snapshot");
@@ -112,8 +113,10 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
         graph::Sample sample(world,providers,point);
         const auto site = substrate::estimate(sample,host);
         const substrate::Cell cell{grid+"/"+std::to_string(x)+"/"+std::to_string(y),width};
-        const auto patch = substrate::place(cell,site,scenario,{6,18,0});
-        if (!patch.count.value.is()) throw std::runtime_error(patch.count.value.none);
+        const auto scoped = substrate::bindCell(providers,cell,site,scenario,{6,18,0});
+        graph::Sample query(world,scoped,site.point);
+        const auto placement = substrate::placedFragments(query);
+        const auto& patch = *placement;
         if (patch.support != (frozen ? substrate::Support::FrozenSea : substrate::Support::Ground))
             throw std::runtime_error("Substrate and rendered support disagree");
         if (!frozen && scene.terrain["material"] != (site.material.value.text=="ice" ? "ice" : "rock"))

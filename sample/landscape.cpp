@@ -67,6 +67,26 @@ const drainage::Cell& centre(const drainage::Result& result) {
 }
 }
 
+void registerBankProfile(Module& m, Providers& p) {
+    requireGrid(m,p,"bodies.surface.bank-profile");
+    p.add({"bodies.bank-profile","m",hosts,[](Sample& s, Entry& e) {
+        return onGround(s,e,[](const Landscape& t) -> Observation {
+            if (t.side < 9)
+                return Observation::absent(Status::Unsupported,"Bank profile needs four grid intervals per side");
+            const int mid = t.side*t.side/2;
+            const auto strides = {-1,1,-t.side,t.side};
+            std::vector<double> heights{t.groundM.at(mid)};
+            for (int stride : strides) heights.push_back(t.groundM.at(mid+4*stride));
+            for (int stride : strides)
+                for (int i=1; i<4; ++i) heights.push_back(t.groundM.at(mid+i*stride));
+            Observation out = std::move(heights);
+            out.validity = "Surveyed ground on the east and north axes, with the source filter in landscape-spacing.";
+            return out;
+        });
+    },true,true,"1","Ground heights at centre, then west, east, south, north at four grid intervals, "
+                    "then intervals 1, 2, 3 for each direction in that order. Resolution is grid spacing."});
+}
+
 // Broad substrate observations remain valid at their original scale. A
 // partial sea instead needs a confirmed centre at the requested filter.
 void registerInterface(Module& m, Providers& p) {

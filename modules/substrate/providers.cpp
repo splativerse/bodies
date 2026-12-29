@@ -221,16 +221,125 @@ Observation fragmentArea(const Observation& cover, double radiusM) {
     return out;
 }
 
-void registerFragmentArea(graph::Module& m, graph::Providers& p) {
-    constexpr auto key = "bodies.fragment-area";
+static void requireCover(const graph::Module& m, const graph::Providers& p) {
     const auto* cover = p.find(coverKey);
     if (!cover || !cover->unit.empty() || !cover->footprints || !cover->acceptsResolution ||
         (cover->kinds & hosts) != hosts || !m.extensions.count("bodies.sample.substrate"))
-        throw std::invalid_argument("Fragment area requires dimensionless substrate cover over a disk");
+        throw std::invalid_argument("Fragment queries require dimensionless substrate cover over a disk");
+}
+
+void registerFragmentArea(graph::Module& m, graph::Providers& p) {
+    constexpr auto key = "bodies.fragment-area";
+    requireCover(m,p);
     if (p.find(key)) throw std::invalid_argument("Duplicate provider bodies.fragment-area");
     m.extend("bodies.sample.fragment-area",m.extensions.at("bodies.sample.substrate"),[](auto&){});
     p.add({key,"m2",hosts,[](Sample& s, Entry& e) {
         return fragmentArea(s.inspect(e.id,coverKey),s.point.radius);
     },true,true,"1","Projected area [blocks, chips, fines] on the sampled disk before placement"});
+}
+
+void registerBankRise(graph::Module& m, graph::Providers& p) {
+    const auto* profile=p.find("bodies.bank-profile");
+    if (!m.extensions.count("bodies.surface.bank-profile") || !profile || profile->unit!="m" ||
+        !profile->footprints || !profile->acceptsResolution || (profile->kinds&hosts)!=hosts ||
+        p.find("bodies.bank-rise"))
+        throw std::invalid_argument("Bank rise needs one terrain profile in metres");
+    m.extend("bodies.sample.bank-rise",m.extensions.at("bodies.surface.bank-profile"),[](auto&){});
+    p.add({"bodies.bank-rise","m",hosts,[](Sample& s, Entry& e) -> Observation {
+        const auto& profile=s.inspect(e.id,"bodies.bank-profile");
+        if (profile.status!=Status::Available) return profile;
+        const auto& z=profile.value.list;
+        if (z.size()!=17 || !profile.resolutionM ||
+            !std::all_of(z.begin(),z.end(),[&](double h){ return std::isfinite(h-z[0]); }))
+            return Observation::absent(Status::Unknown,"Expected seventeen finite heights and a sample pitch");
+        Relief relief{z[0],{z[1],z[2],z[3],z[4]}};
+        auto& taps=relief.profileM.emplace();
+        for (int i=0;i<12;++i) taps[i/3][i%3]=z[5+i];
+        const auto bank=std::make_shared<const Bank>(connectedRise(relief));
+        Observation out=*std::max_element(bank->begin(),bank->end());
+        out.value.whole=bank;
+        out.resolutionM=profile.resolutionM;
+        out.validity="Maximum uninterrupted rise over four intervals on each chart axis. "+profile.validity;
+        return out;
+    },true,true,"1","Greatest connected rise over four terrain intervals, without transport history"});
+}
+
+namespace {
+constexpr auto cellKey="bodies.fragment-cell";
+constexpr auto countKey="bodies.fragment-count";
+struct Input {
+    Cell cell;
+    SurfaceEstimate site;
+    FragmentScenario rules;
+    Limits limits;
+};
+}
+
+void registerFragmentPlacement(graph::Module& m, graph::Providers& p) {
+    // This extension supplies a page profile instead of requesting a second
+    // terrain survey. The cell itself is bound only for the current sample.
+    requireCover(m,p);
+    if (m.extensions.count("bodies.surface.bank-profile") ||
+        p.find(cellKey) || p.find("bodies.bank-profile") || p.find("bodies.bank-rise") || p.find(countKey) ||
+        m.extensions.count("bodies.sample.bank-rise") || m.extensions.count("bodies.sample.fragment-placement"))
+        throw std::invalid_argument("Fragment placement needs substrate and an independent cell registry");
+    m.extend("bodies.surface.bank-profile",m.extensions.at("bodies.sample.substrate"),[](auto&){});
+    p.add({"bodies.bank-profile","m",hosts,[](Sample& s,Entry& e) -> Observation {
+        const auto& bound=s.inspect(e.id,cellKey);
+        if (bound.status!=Status::Available) return bound;
+        if (!bound.value.whole) return Observation::absent(Status::Unknown,"Missing fragment cell data");
+        const auto input=std::static_pointer_cast<const Input>(bound.value.whole);
+        const auto& r=input->cell.relief;
+        if (!r || !r->profileM) return Observation::absent(Status::Missing,"No intermediate terrain heights");
+        std::vector<double> values{r->centreM};
+        values.insert(values.end(),r->edgesM.begin(),r->edgesM.end());
+        for (const auto& row : *r->profileM) values.insert(values.end(),row.begin(),row.end());
+        Observation out=std::move(values);
+        out.resolutionM=input->cell.widthM/8;
+        out.validity="Cell centre, edges and profiles along -X,+X,-Z,+Z in the placement chart.";
+        return out;
+    },true,true,"1","Heights from a bound placement cell at nominal chart spacing"});
+    registerBankRise(m,p);
+    m.extend("bodies.sample.fragment-placement",m.extensions.at("bodies.sample.bank-rise"),[](auto&){});
+    p.add({countKey,"1",hosts,[](Sample& s,Entry& e) -> Observation {
+        const auto& bound=s.inspect(e.id,cellKey);
+        if (bound.status!=Status::Available) return bound;
+        if (!bound.value.whole) return Observation::absent(Status::Unknown,"Missing fragment cell data");
+        const auto input=std::static_pointer_cast<const Input>(bound.value.whole);
+        const auto& [cell,site,rules,limits]=*input;
+        const Bank* bank=nullptr;
+        if (cell.relief && cell.relief->profileM && site.material.value.text=="mineral") {
+            const auto& rise=s.inspect(e.id,"bodies.bank-rise");
+            if (rise.status!=Status::Available) return rise;
+            bank=static_cast<const Bank*>(rise.value.whole.get());
+        }
+        auto result=bank ? placeAtBank(cell,site,rules,limits,*bank) : place(cell,site,rules,limits);
+        auto out=result.count;
+        out.value.whole=std::make_shared<const Placement>(std::move(result));
+        return out;
+    },true,true,"1","Fragment proposals for one supplied cell before mesh, root and renderer exclusions"});
+}
+
+graph::Providers bindCell(graph::Providers p, const Cell& cell, const SurfaceEstimate& site,
+                          const FragmentScenario& rules, Limits limits) {
+    const auto input=std::make_shared<const Input>(Input{cell,site,rules,limits});
+    p.add({cellKey,"",hosts,[input](Sample& s,Entry& e) -> Observation {
+        const auto& at=input->site.point;
+        const auto& q=s.point;
+        if (e.id!=input->site.host || q.frame!=at.frame || q.metres!=at.metres || q.seconds!=at.seconds ||
+            q.radius!=at.radius || q.resolutionM!=at.resolutionM || q.reality!=at.reality || q.revision!=at.revision)
+            return Observation::absent(Status::Inapplicable,"Cell belongs to a different survey");
+        Observation out=input->cell.id;
+        out.value.whole=input;
+        return out;
+    },true,true,"1","One measured cell, substrate observations, scenario and delivery limits"});
+    return p;
+}
+
+std::shared_ptr<const Placement> placedFragments(Sample& sample) {
+    const auto& result=sample.inspect(sample.point.frame,countKey);
+    if (result.status!=Status::Available || !result.value.whole)
+        throw std::runtime_error("Unavailable fragment placement: "+result.value.none);
+    return std::static_pointer_cast<const Placement>(result.value.whole);
 }
 } // namespace substrate

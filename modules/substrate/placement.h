@@ -16,6 +16,9 @@ struct Relief {
     using Profile = std::array<std::array<double,3>,4>;
     std::optional<Profile> profileM = {};
 };
+// Connected rise in metres on -x,+x,-y,+y in the supplied chart.
+using Bank = std::array<double,4>;
+Bank connectedRise(const Relief&);
 struct Cell {
     std::string id; // stable grid revision, face and indices within the host
     double widthM; // square side, twice the radius of the queried disk
@@ -62,6 +65,7 @@ struct Placement {
     std::optional<Shares> residualCover;
 };
 
+Placement placeAtBank(const Cell&, const SurfaceEstimate&, const FragmentScenario&, Limits, const Bank&);
 Placement place(const Cell&, const SurfaceEstimate&, const FragmentScenario&, Limits);
 
 

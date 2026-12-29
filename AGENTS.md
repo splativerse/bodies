@@ -30,6 +30,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   thin ledge and the dry ice control. Run `substrate-fragments`,
   `looks-fragments` and `looks-stream-replay`. Compare the application
   block survey against complete searches including the empty disk.
+  Run `substrate-registration` and `landscape` when changing the
+  bank queries. Keep surveyed rise available without the placement
+  worker. Check that an unbound cell cannot produce a fragment count.
 
 - For rock wear, run `lithos-abrasion` at both mesh levels. Compare
   identical joints within a level. Keep abrasion evidence independent

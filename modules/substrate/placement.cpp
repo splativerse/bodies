@@ -3,6 +3,24 @@
 #include <numeric>
 
 namespace substrate {
+Bank connectedRise(const Relief& relief) {
+    if (!relief.profileM) throw std::invalid_argument("Missing bank profile");
+    Bank rise{};
+    for (int i=0; i<4; ++i) {
+        double top = relief.centreM;
+        bool connected = true;
+        for (double z : relief.profileM->at(i)) {
+            if (!std::isfinite(z-relief.centreM)) throw std::invalid_argument("Invalid bank profile");
+            connected = connected && z>top;
+            if (connected) top=z;
+        }
+        if (!std::isfinite(relief.edgesM[i]-relief.centreM)) throw std::invalid_argument("Invalid bank edge");
+        if (connected) top=std::max(top,relief.edgesM[i]);
+        rise[i]=top-relief.centreM;
+    }
+    return rise;
+}
+
 namespace {
 using graph::Status, graph::Observation;
 
@@ -20,7 +38,7 @@ struct BlockExposure {
     }
 };
 
-BlockExposure exposure(const Relief& relief, double widthM) {
+BlockExposure exposure(const Relief& relief, double widthM, const Bank* measured) {
     double rise[4];
     const double half = widthM/2;
     for (int i=0; i<4; ++i) {
@@ -30,17 +48,10 @@ BlockExposure exposure(const Relief& relief, double widthM) {
     // Retention includes the downslope side. Only a continuously
     // rising profile can supply a block from higher ground.
     const double bend = ((rise[0]+rise[1])+(rise[2]+rise[3]))/4;
-    if (relief.profileM) {
+    if (measured) {
         for (int i=0; i<4; ++i) {
-            double top = relief.centreM;
-            bool connected = true;
-            for (double z : relief.profileM->at(i)) {
-                if (!std::isfinite(z-relief.centreM)) throw std::invalid_argument("Invalid bank profile");
-                connected = connected && z>top;
-                if (connected) top=z;
-            }
-            if (connected) top=std::max(top,relief.edgesM[i]);
-            rise[i]=(top-relief.centreM)/half;
+            rise[i]=measured->at(i)/half;
+            if (!std::isfinite(rise[i]) || rise[i]<0) throw std::invalid_argument("Invalid connected rise");
         }
     }
     // A high bank supplies an opportunity. A convex crest sheds blocks,
@@ -53,7 +64,7 @@ BlockExposure exposure(const Relief& relief, double widthM) {
     const auto up = [&](int i){ return std::max(0.,rise[i]); };
     const double scale = .8/std::max(.04,up(0)+up(1)+up(2)+up(3));
     return {opportunity*retention,scale*(up(1)-up(0)),scale*(up(3)-up(2)),
-            relief.profileM ? std::optional<double>(bank*half) : std::nullopt};
+            measured ? std::optional<double>(bank*half) : std::nullopt};
 }
 
 bool valid(const FragmentScenario& scenario) {
@@ -104,7 +115,7 @@ FragmentScenario exampleScenario() {
 }
 
 static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario,
-                            Limits limits, std::optional<double> sourceLimitM) {
+                            Limits limits, std::optional<double> sourceLimitM, const Bank* measured = nullptr) {
     if (cell.id.empty() || site.host.empty() || !std::isfinite(cell.widthM) || cell.widthM <= 0 ||
         cell.widthM != 2 * site.point.radius || !valid(scenario) ||
         limits.blocks < 0 || limits.chips < 0 || limits.grains < 0)
@@ -145,7 +156,12 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
 
     std::optional<BlockExposure> blocks;
     if (material == "mineral" && cell.relief) {
-        blocks = exposure(*cell.relief,cell.widthM);
+        Bank local;
+        if (!measured && cell.relief->profileM) {
+            local = connectedRise(*cell.relief);
+            measured = &local;
+        }
+        blocks = exposure(*cell.relief,cell.widthM,measured);
         out.count.validity = "Mineral block exposure estimated from nearby banks and local relief. No transport history.";
     }
     if (blocks && blocks->bankHeightM)
@@ -217,6 +233,12 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
     }
     out.count.value = double(out.fragments.size());
     return out;
+}
+
+Placement placeAtBank(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario,
+                      Limits limits, const Bank& bank) {
+    if (!cell.relief) throw std::invalid_argument("Missing relief at a surveyed bank");
+    return distribute(cell,site,scenario,limits,{},&bank);
 }
 
 Placement place(const Cell& cell, const SurfaceEstimate& site, const FragmentScenario& scenario, Limits limits) {

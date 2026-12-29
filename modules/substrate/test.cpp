@@ -126,6 +126,52 @@ void checkSource(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
     }
 }
 
+void checkRegistration(const std::string& source) {
+    auto module=frames::world();
+    graph::Providers providers;
+    registerProviders(module,providers,frames::radialSite);
+    registerFragmentPlacement(module,providers);
+    CHECK(module.extensions.count("bodies.sample.fragment-placement"));
+    CHECK(module.extensions.count("bodies.sample.bank-rise"));
+    CHECK(providers.find("bodies.fragment-count") && providers.find("bodies.bank-rise"));
+    auto data=graph::fromLines(module,source);
+    graph::Graph world(module,data.seed,std::move(data.statements),data.kept);
+    world.parts.insert("climate");
+    const auto site=contact(source,"p5");
+    auto local=cell;
+    local.relief=Relief{0.,{2.,2.,2.,2.}};
+    auto& taps=local.relief->profileM.emplace();
+    taps.fill({.2,.4,.3});
+    auto sizes=rules;
+    sizes.blockAreaSpread=.70;
+    const auto scoped=bindCell(providers,local,site,sizes,limits);
+    graph::Sample q(world,scoped,site.point);
+    taps.fill({-.3,.4,.6}); // the previous sample owns a snapshot
+    const auto next=bindCell(providers,local,site,sizes,limits);
+    graph::Sample trench(world,next,site.point);
+    const auto& rise=q.inspect("p5","bodies.bank-rise");
+    CHECK(rise.value.number==.4 && rise.resolutionM==2.);
+    const auto placed=placedFragments(q);
+    CHECK(!placed->fragments.empty() && placed->fragments.front().layer==Layer::Block);
+    CHECK(placed==placedFragments(q));
+    CHECK(placed->fragments.size()==q.get("p5","bodies.fragment-count").number);
+    CHECK(placedFragments(trench)->fragments.front().layer==Layer::Chip);
+    CHECK(trench.get("p5","bodies.bank-rise").number==0);
+    graph::Sample absent(world,providers,site.point);
+    CHECK(absent.inspect("p5","bodies.fragment-count").status==Status::Missing);
+    CHECK(absent.inspect("p5","bodies.bank-rise").status==Status::Missing);
+    auto moved=site.point;
+    ++moved.metres[1];
+    graph::Sample shifted(world,scoped,moved);
+    CHECK(shifted.inspect("p5","bodies.fragment-count").status==Status::Inapplicable);
+    CHECK(q.inspect("p4.m1","bodies.bank-rise").status==Status::Inapplicable);
+    taps[0][2]=NAN;
+    const auto bad=bindCell(providers,local,site,sizes,limits);
+    graph::Sample invalid(world,bad,site.point);
+    CHECK(invalid.inspect("p5","bodies.fragment-count").status==Status::Unknown);
+    CHECK(invalid.inspect("p5","bodies.bank-rise").status==Status::Unknown);
+}
+
 void checkBank(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
     auto scenario = rules;
     scenario.blockAreaSpread = .70;
@@ -235,6 +281,7 @@ int main(int argc, char** argv) try {
         CHECK(contact(kept,site->host,0,-1.).cover.status==Status::Unknown);
     }
     CHECK(contact(R"({"id":"star","seed":10})","p13",0,1.).cover.value.list==frozen.cover.value.list);
+    checkRegistration(kept);
     checkBank(rock,dryIce);
     checkRelief(rock,dryIce);
     checkSource(rock,dryIce);

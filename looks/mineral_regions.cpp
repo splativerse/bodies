@@ -92,6 +92,7 @@ struct MineralRegions::State {
             (plates ? input.contains("frozen") : !input["frozen"].isBool()) || !(radius>0))
             throw std::runtime_error("Invalid solid surface resource");
         substrate::registerProviders(module,providers,frames::radialSite);
+        substrate::registerFragmentPlacement(module,providers);
         auto source = graph::keeping(module,"surface snapshot");
         bool companions = false;
         for (const auto value : input["catalogue"].toArray()) {
@@ -232,8 +233,10 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
         const auto& site = *sample;
         const auto limits = state->plates ? substrate::Limits{2,coarse ? 0 : 8,0}
                                           : substrate::Limits{6,coarse ? 0 : 18,0};
-        const auto patch = substrate::place(cell,site,rules,limits);
-        if (!patch.count.value.is()) throw std::runtime_error(patch.count.value.none);
+        const auto scoped = substrate::bindCell(state->providers,cell,site,rules,limits);
+        graph::Sample query(*state->world,scoped,site.point);
+        const auto placement = substrate::placedFragments(query);
+        const auto& patch = *placement;
         if (patch.support!=(state->frozen ? substrate::Support::FrozenSea : substrate::Support::Ground))
             throw std::runtime_error("Solid support does not match the substrate estimate");
         // These hosts have one confirmed constituent and phase throughout.

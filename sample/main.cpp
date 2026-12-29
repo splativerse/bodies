@@ -220,6 +220,8 @@ int main(int argc, char** argv) try {
     surface::registerLandform(module, providers, frames::radialSite);
     if (terrain) {
         surface::registerLandscape(module,providers,frames::radialSite,probe);
+        landscape::registerBankProfile(module,providers);
+        substrate::registerBankRise(module,providers);
         landscape::registerInterface(module,providers);
         regolith::registerLoads(module, providers, stars::Planet | stars::Moon);
         landscape::registerLoose(module,providers);

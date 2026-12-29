@@ -26,7 +26,7 @@ def at(body="p5", radius=240000, seconds=0, origin=None, xyz=(0,0,1), profiles=(
 
 def missing(row, status):
     for k in ("landscape-spacing", "catchment-area", "slope-incidence", "horizon", "sky-view",
-              "drain-outlet", "catchment-edge", "spill-depth", "depression-volume"):
+              "drain-outlet", "catchment-edge", "spill-depth", "depression-volume", "bank-profile", "bank-rise"):
         v = row["bodies."+k]
         assert v["status"] == status and v["value"] is None and v["none"], (k,v)
 
@@ -39,8 +39,15 @@ assert rule["unit"] == "m" and rule["revision"] == "2" and rule["footprints"]
 assert "maximum absolute depth change" in rule["method"] and "0–8 m²" in rule["method"]
 names = {m["name"] for m in schema["extensions"]}
 assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure",
-        "bodies.surface.liquid","bodies.surface.regolith","bodies.surface.slope-load"} <= names
+        "bodies.surface.liquid","bodies.surface.regolith","bodies.surface.slope-load",
+        "bodies.surface.bank-profile","bodies.sample.bank-rise"} <= names
 original = at(profiles=())
+profile, rise = "bodies.bank-profile", "bodies.bank-rise"
+for key in (profile, rise):
+    assert key not in original
+    provider, = [p for p in schema["providers"] if p["name"] == key]
+    assert provider["unit"] == "m" and provider["footprints"] and provider["acceptsResolution"]
+    assert set(provider["kinds"]) == {"planet","moon"} and provider["method"]
 assert "bodies.landscape-spacing" not in original
 assert "bodies.liquid-depth" not in original
 assert "bodies.regolith-depth" not in original
@@ -60,7 +67,29 @@ def check_loads(row, gravity):
     assert math.isclose(a/b, grade["value"])
 
 
+def check_bank(row):
+    spacing = row["bodies.landscape-spacing"]
+    grid = spacing["grid"]
+    n, heights = grid["side"], grid["groundM"]
+    i = n*n//2
+    assert n >= 9
+    centre = heights[i]
+    paths = [[heights[i+d*j] for j in range(1,5)] for d in (-1,1,-n,n)]
+    assert row[profile]["value"] == [centre] + [p[-1] for p in paths] + [h for p in paths for h in p[:-1]]
+    assert row[profile]["resolutionM"] == row[rise]["resolutionM"] == spacing["value"]
+    highest = centre
+    for path in paths:
+        previous = centre
+        for height in path:
+            if height <= previous:
+                break
+            previous = height
+        highest = max(highest,previous)
+    assert math.isclose(row[rise]["value"], highest-centre)
+
+
 dry = at()
+check_bank(dry)
 check_loads(dry, 2.50095)
 assert dry["bodies.regolith-depth"]["status"] == "unsupported"
 assert dry[depth]["uncertainty"] is None
@@ -118,6 +147,7 @@ for seed, host, status, material in (
     for key in loads:
         assert row[key]["status"] == expected and row[key]["value"] is None
 moon = at("p5.m1",radius=26582,data=b'{"id":"star","seed":1}')
+check_bank(moon)
 check_loads(moon, .134319)
 with TemporaryDirectory() as tmp:
     probe = Path(tmp)/"probe"
@@ -187,6 +217,11 @@ def footprint(lat, lon):
             centre = abs(a-45) < 1e-6 and abs(math.remainder(b-180,360)) < 1e-6
             z = {"bowl":2,"wet":0,"shelf":-2}[mode] if centre else 10
         if mode == "deep": z = -2
+        if mode == "flat": z = 10
+        if mode == "dip":
+            # The middle step drops below the first. The outer ridge is disconnected.
+            step = round(abs(a-45)*math.pi/180*6371000/2)
+            z = [10,11,9,14,15][min(4,step)]
         if mode == "opposed":
             east = math.remainder(b-180,360)
             z = 8 if east > 1e-6 else 4 if east < -1e-6 else 5
@@ -218,7 +253,7 @@ else:
     for kind in ("planet", "moon"):
         assert any(r.get("kind") == kind and r["name"] == "gravity" and r["unit"] == "m/s2"
                    for r in extensions["bodies.surface.slope-load"])
-    for suffix in ("landscape","drainage","exposure","liquid","slope-load"):
+    for suffix in ("landscape","drainage","exposure","liquid","slope-load","bank-profile"):
         needs = extensions["bodies.surface."+suffix]
         assert any(r["kind"] == "ray.terrain" and r["name"] == "footprints" and r["fields"] == ["1"]
                    for r in needs)
@@ -231,6 +266,8 @@ else:
     assert not requests.exists()
     measured = compare_seam(probe)
     land_row = measured["targets"][0]
+    for key in (profile, rise):
+        assert land_row[key]["status"] == "unsupported" and land_row[key]["value"] is None
     assert land_row["bodies.interface-material"]["value"] == "mineral"
     assert land_row["bodies.interface-material"]["resolutionM"] == 2
     assert land_row["bodies.interface-phase"]["value"] == "solid"
@@ -238,10 +275,16 @@ else:
     assert measured["shoreline"] == ordinary["shoreline"]
     assert all(measured["targets"][0][k] == v for k,v in ordinary["targets"][0].items())
     # A capped 31 by 31 survey uses one batch, even for the largest grid.
-    large = seam(probe, 180, radius=60)["targets"][0]["bodies.landscape-spacing"]
+    wide = seam(probe, 180, radius=60)["targets"][0]
+    check_bank(wide)
+    large = wide["bodies.landscape-spacing"]
     assert large["value"] == 4 and large["resolutionM"] == 2 and large["grid"]["side"] == 31
     east, west, full = map(json.loads,requests.read_text().splitlines())
     assert len(full) == 31**2
+    for mode, expected in (("flat",0), ("dip",1)):
+        row = seam(probe, 180, radius=8, mode=mode)["targets"][0]
+        check_bank(row)
+        assert row[rise]["value"] == expected
     for sites in (east, west):
         assert len(sites) == 25 and sites[10][1] > 179 and sites[14][1] < -179
         for i, (a,b) in enumerate(sites):
@@ -292,6 +335,8 @@ else:
     assert bowl[volume]["status"] == "available" and bowl[volume]["unit"] == "m3"
     assert bowl[volume]["value"] == 32 and bowl[volume]["resolutionM"] == 2
     wet = seam(probe, 180, mode="wet")["targets"][0]
+    for key in (profile, rise):
+        assert wet[key]["status"] == "inapplicable" and wet[key]["value"] is None
     assert all(wet[key]["status"] == "inapplicable" for key in loads)
     assert wet["bodies.regolith-depth"]["value"] == .5
     assert wet["bodies.regolith-rooting"]["status"] == "inapplicable"
@@ -327,6 +372,12 @@ else:
 if ray:
     real = Path(ray[0]).resolve()
     compare_seam(real)
+    east, west = (seam(real, lon, radius=8)["targets"][0] for lon in (180, -180))
+    check_bank(east)
+    check_bank(west)
+    assert math.isclose(east[rise]["value"], west[rise]["value"], abs_tol=1e-7)
+    assert all(math.isclose(a,b,abs_tol=1e-6)
+               for a,b in zip(east[profile]["value"],west[profile]["value"],strict=True))
     wet = seam(real, 180, lat=-45)["targets"][0]
     assert wet["bodies.landscape-spacing"]["status"] == "available"
     for key in ("sky-view","catchment-area","slope-incidence","depression-volume"):
