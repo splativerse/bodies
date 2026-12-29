@@ -32,6 +32,8 @@ looks::Layers looks::registerLayers(graph::Module& module) {
     if (profile) forms.emplace_back("sheet-profile");
     const bool shear = profile && module.supports("ray","distant",{"sheet-shear"});
     if (shear) forms.emplace_back("sheet-shear");
+    const bool flow = shear && module.supports("ray","distant",{"sheet-flow"});
+    if (flow) forms.emplace_back("sheet-flow");
     std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
@@ -42,9 +44,10 @@ looks::Layers looks::registerLayers(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-ice-slip",""});
+        needs.push_back({R::Property,kind,"level-ice-deformation",""});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
-    return {true,band,detail,profile,shear,veil};
+    return {true,band,detail,profile,shear,flow,veil};
 }
 
 namespace {
@@ -179,6 +182,11 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
                    inner > 1 && inner < outer && outer <= 2;
         };
         const bool profile = supported.profile && sheet->profile && fits(*sheet->profile);
+        if (sheet->flow && (!profile || !supported.flow)) {
+            detail["flowReason"] = !supported.flow ? "Ray lacks sheet-flow or its sheet-shear prerequisites." :
+                                                     "Profile faces outside Ray's precision.";
+            notices << id + " omits shared ice flow. " + detail["flowReason"].toString();
+        }
         if ((sheet->upper || body.contains("level-upper-east-wind")) && (!profile || !supported.shear)) {
             detail["shearReason"] = !sheet->profile ? "No four-bin ice profile." :
                                     !supported.profile ? "Ray lacks distant sheet-band or sheet-profile support." :
@@ -206,6 +214,12 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
                     detail["upperDriftRadPerSec"] = sheet->upper->radPerSec;
                     detail["upperPhaseRad"] = sheet->upper->phaseRad;
                     thickness += " (upper-drift " + number(sheet->upper->radPerSec) + ")";
+                    if (sheet->flow && supported.flow) {
+                        const auto& f = *sheet->flow;
+                        detail["flow"] = weather::describeFlow(f);
+                        thickness += " (flow " + number(f.drift) + " " + number(f.amplitudeA) + " "
+                            + number(f.rateA) + " " + number(f.amplitudeB) + " " + number(f.rateB) + ")";
+                    }
                 }
             } else if (supported.profile && sheet->profile) {
                 notices << id + " uses a uniform atmospheric band. Profile faces outside Ray's precision.";
@@ -287,7 +301,7 @@ QString looks::layers(const QJsonArray& catalogue, const QJsonObject& kept, cons
     Layer ice{body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
               body.contains("level-ice-retained") || body.contains("level-ice-particles") ||
               body.contains("level-ice-latitude") || body.contains("level-upper-east-wind") ||
-              body.contains("level-ice-slip")};
+              body.contains("level-ice-slip") || body.contains("level-ice-deformation")};
     Layer haze{false};
     for (auto it = body.begin(); it != body.end(); ++it)
         if (it.key().startsWith("level-haze-")) haze.requested = true;

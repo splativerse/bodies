@@ -7,6 +7,10 @@
 #include <QString>
 
 namespace weather {
+inline QJsonObject describeFlow(const Flow& f) {
+    return {{"phaseRad",f.phaseRad},{"sineRad",f.sineRad},{"cosineRad",f.cosineRad}};
+}
+
 inline QJsonObject describeMomentum(const Momentum& m) {
     return {{"slip",m.slip},{"spinRadPerSec",m.spinRadPerSec},{"lowerRadiusM",m.lowerRadiusM},
             {"upperRadiusM",m.upperRadiusM},{"profiles",m.profiles}};
@@ -68,6 +72,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-ice-slip",""});
+        needs.push_back({R::Property,kind,"level-ice-deformation",""});
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"day","hour"});
     }
@@ -156,6 +161,17 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                 return Observation::absent(Status::Unsupported,"Unsupported upper sheet speed or epoch");
             field->upper = {rate,phase};
         }
+        if (e.stated.contains("level-ice-deformation") || e.given.contains("level-ice-deformation")) {
+            if (!field->profile)
+                return Observation::absent(Status::Unsupported,"Need a four-bin ice profile for level-ice-deformation");
+            if (!field->upper)
+                return graph::Value::nothing("Need level-upper-east-wind or level-ice-slip for level-ice-deformation");
+            const auto& amount = s.graph.get(e,"level-ice-deformation");
+            if (!column::scalar(amount) || amount.origin != graph::Origin::Stated || amount.number < 0 || amount.number > 1)
+                return graph::Value::nothing("Need stated level-ice-deformation between zero and one");
+            field->flow = weather::flowAt(field->driftRadPerSec,field->upper->radPerSec,amount.number,s.point.seconds);
+            if (!field->flow) return Observation::absent(Status::Unsupported,"Unsupported flow epoch");
+        }
         const double bands = weather::pattern::bandCount(windRadiusM,spin,std::abs(wind.number));
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
         field->band = band;
@@ -187,6 +203,9 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         else if (upper)
             out.validity += " No four-bin profile. Only the lower wind applies.";
         else out.validity += " Rigid drift.";
+        if (field->flow)
+            out.validity += " One coarse envelope moves at the mean drift with latitude-dependent deformation. "
+                            "Fine detail follows each wind with a half turn of the upper tile.";
         out.validity += " " + optics.validity;
         if (field->thicknessRatio > 0)
             out.validity += " Uniform slab from the ice variance, bounded by the ascent. Illustrative detail can double local depth.";
@@ -200,6 +219,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                 out.validity += " First ice ramp starts at dry saturation above the reference.";
         }
         return out;
-    },false,false,"8","Peak visible ice optical depth of the coarse mask before drift"});
+    },false,false,"9","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

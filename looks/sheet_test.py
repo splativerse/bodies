@@ -20,6 +20,7 @@ bands = forms.replace("sheet", "sheet sheet-band")
 details = bands.replace("sheet-band", "sheet-band sheet-detail")
 profiles = details.replace("sheet-detail", "sheet-detail sheet-profile")
 shear = profiles.replace("sheet-profile", "sheet-profile sheet-shear")
+flow = shear.replace("sheet-shear", "sheet-shear sheet-flow")
 
 
 def run(*args, data=None):
@@ -37,6 +38,8 @@ assert registered(bands) == [*registered(forms), "sheet-band"]
 assert registered(details) == [*registered(bands), "sheet-detail"]
 assert registered(profiles) == [*registered(details), "sheet-profile"]
 assert registered(shear) == [*registered(profiles), "sheet-shear"]
+assert registered(flow) == [*registered(shear), "sheet-flow"]
+assert registered(flow.replace("sheet-shear ", "")) == registered(profiles)
 assert registered(shear.replace("sheet-profile ", "")) == registered(details)
 coarse_profiles = profiles.replace("sheet-detail ", "")
 assert registered(coarse_profiles) == [*registered(bands), "sheet-profile"]
@@ -88,12 +91,19 @@ def check_probes(raw, host, observed, path, tile_path):
                 shares = observed["profile"]["fractions"]
                 phases = [(sum(shares[:2]), observed["phaseRad"]), (sum(shares[2:]), observed["upperPhaseRad"])]
             expected = resolved = 0
-            for weight, phase in phases:
+            for index, (weight, phase) in enumerate(phases):
                 u = .5 + (b-phase)/math.tau
-                depth = weight * bilinear(pixels, u, v, False)*field["value"]
+                coarse_u = u
+                if "flow" in observed:
+                    f, y = observed["flow"], math.sin(a)
+                    offset = f["phaseRad"] + f["sineRad"]*math.sin(11*y) + f["cosineRad"]*math.cos(23*y)
+                    coarse_u = .5 + (b-offset)/math.tau
+                depth = weight * bilinear(pixels, coarse_u, v, False)*field["value"]
                 expected += depth
                 if tile_path:
                     n = info["repeats"]
+                    if index and "flow" in observed:
+                        n = -n
                     sample_value = bilinear(tile, n*u, n*v/2, True)
                     t = min(1, math.cos(a)/.1)
                     resolved += depth * (1 + (2*sample_value-1)*t*t*(3-2*t))
@@ -233,6 +243,26 @@ def test(seed, host, place, layer, maps, resolved):
         fallback = view(ascent, profiles)
         assert fallback["scene"] == profiled["scene"]
         assert "sheet-shear" in fallback["render"][host]["sheet"]["shearReason"]
+        if host == "p5":
+            shared = catalogue(wind, extinction, "upper-east-wind=-75 m/s", "ice-deformation=0.75")
+            field = json.loads(run(sample, host, "0", "0", "0", "36000", "0", host,
+                                   data=shared))["targets"][0]["bodies.column-ice-sheet"]
+            check_probes(shared, host, field, path, tile_path)
+            moving = view(shared, flow)
+            info = moving["render"][host]["sheet"]
+            assert info["flow"] == field["flow"]
+            form = re.search(r" \(flow ([^)]+)\)", moving["scene"])
+            lower, upper = field["driftRadPerSec"], field["upperDriftRadPerSec"]
+            assert list(map(float, form[1].split())) == [(lower+upper)/2, .028*.75, 11*(lower-upper),
+                                                          .009*.75, 19*(lower-upper)]
+            fallback = view(shared, shear)
+            assert fallback["scene"] == moving["scene"].replace(form[0], "") == view(split, shear)["scene"]
+            info = fallback["render"][host]["sheet"]
+            assert "flow" not in info and "sheet-flow" in info["flowReason"]
+            assert any(info["flowReason"] in note for note in fallback["said"])
+    else:
+        missing = catalogue(wind, extinction, "upper-east-wind=0 m/s", "ice-deformation=1")
+        assert "profile" in omitted(view(missing, flow))["reason"]
     if Image:
         with Image.open(path) as image:
             assert image.size == (sheet["width"], sheet["height"]) == (512, 256)
@@ -337,7 +367,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "8" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "9" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):

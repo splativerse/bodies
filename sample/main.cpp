@@ -138,6 +138,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["driftRadPerSec"] = field->driftRadPerSec;
         out["phaseRad"] = field->phaseRad;
         if (field->momentum) out["momentum"] = weather::describeMomentum(*field->momentum);
+        if (field->flow) out["flow"] = weather::describeFlow(*field->flow);
         if (field->upper) {
             out["upperDriftRadPerSec"] = field->upper->radPerSec;
             out["upperPhaseRad"] = field->upper->phaseRad;

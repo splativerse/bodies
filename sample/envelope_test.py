@@ -484,6 +484,37 @@ assert sheared(86400, -150, replay=True) == sheared(86400, -150)
 assert sheared(0, -150)["probe"]["resolvedDepth"] == first["probe"]["resolvedDepth"]
 
 
+# An explicit zero still selects the common envelope. Omit the input
+# to keep independent lower and upper fields.
+def moving(seconds, deformation=1, wind=east, upper=-75, **options):
+    return giant(*parcel, wind, extinction, f"level-upper-east-wind={upper} m/s",
+                 f"level-ice-deformation={deformation}", seconds=seconds, **options)["ice-sheet"]
+
+
+assert "flow" not in sheared(0, 0)
+missing = giant(*parcel, east, extinction, "level-ice-deformation=0")["ice-sheet"]
+assert missing["status"] == "unknown" and "level-upper-east-wind" in missing["none"]
+assert moving(0, wind=still, upper=0) == moving(86400, wind=still, upper=0)
+zero = moving(0)
+assert zero["flow"] == dict(phaseRad=0, sineRad=0, cosineRad=0)
+assert zero["probe"]["lowerOpticalDepth"] == zero["probe"]["upperOpticalDepth"] == first["probe"]["opticalDepth"]
+rigid_flow = moving(86400, 0)["flow"]
+assert rigid_flow["sineRad"] == rigid_flow["cosineRad"] == 0
+assert rigid_flow["phaseRad"] != 0
+for seconds in (86400, -86400, 2000000):
+    sheet = moving(seconds, .75)
+    assert sheet["rgbaSha256"] == first["rgbaSha256"] and sheet["detail"] == first["detail"]
+    lower, upper = sheet["driftRadPerSec"], sheet["upperDriftRadPerSec"]
+    delta = lower-upper
+    flow = sheet["flow"]
+    assert math.isclose(flow["phaseRad"], math.remainder(seconds*((lower+upper)/2), math.tau))
+    assert math.isclose(flow["sineRad"], .75*.028*math.sin(math.remainder(seconds*(11*delta), math.tau)))
+    assert math.isclose(flow["cosineRad"], .75*.009*math.sin(math.remainder(seconds*(19*delta), math.tau)))
+    probe = sheet["probe"]
+    assert probe["lowerOpticalDepth"] == probe["upperOpticalDepth"] == probe["opticalDepth"]
+assert moving(86400, replay=True) == moving(86400)
+
+
 # An opt-in ascent conserves axial angular momentum at full slip.
 # Evaluate the two half-heights independently of the drift calculation.
 def ascent(slip, seconds=86400, wind=east, *settings, **options):
@@ -495,6 +526,7 @@ assert "momentum" not in advanced and "momentum" not in sheared(0, 0)
 assert giant(*parcel, extinction, "level-ice-slip=1")["ice-sheet"]["status"] == "unknown"
 assert ascent(0, 0, east, "level-upper-east-wind=0 m/s")["status"] == "unsupported"
 rigid, partial, free = (ascent(slip) for slip in (0, .25, 1))
+assert "flow" in ascent(1, 86400, east, "level-ice-deformation=1")
 assert rigid["upperDriftRadPerSec"] == rigid["driftRadPerSec"]
 assert rigid["upperPhaseRad"] == rigid["phaseRad"]
 assert free == ascent(1, replay=True)
@@ -531,7 +563,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "8" and sheet["value"] > 0
+    assert sheet["revision"] == "9" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324

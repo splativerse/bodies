@@ -290,9 +290,17 @@ half of a resolved four-bin profile. Zero holds that half still.
 Alternatively set `level-ice-slip` from zero (rigid) to one
 ([torque-free ascent](../sample/README.md#upper-drift-from-ascent)).
 Without either upper input the entire field follows the first wind.
+With a resolved profile and both winds, `level-ice-deformation` from
+zero to one controls the bending of a shared cloud outline. Omit it
+to move the two copies independently.
 Choose either nonnegative `level-ice-extinction` in `m2/kg`
 or a fraction `level-ice-retained` and a remaining particle count
 `level-ice-particles` in `1/m2`. These inputs have no generated defaults.
+
+The pressure column also supports independent haze. Supply a suspended
+mass fraction, extinction, heights above the reference and scattering
+albedos as described in [Looks](../looks/README.md). No water parcel
+is needed. A missing haze inventory remains unknown.
 
 To take the parcel from a planet's current orbital season, also set
 `level-ice-latitude` in degrees. Choose a multiple of 10 from −90 to 90.

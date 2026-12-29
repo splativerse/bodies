@@ -573,6 +573,24 @@ rate from [ascent](../sample/README.md#upper-drift-from-ascent).
 The record retains its `momentum` evidence even when Ray can take
 only the lower wind. Ray receives the same angular rates in either case.
 
+When a caller supplies `level-ice-deformation`, Looks negotiates
+`sheet-flow` on top of `sheet-shear`. The scene carries the mean drift
+and two amplitude and rate pairs. Read `render.<id>.sheet.flow` for the
+applied coefficients or `flowReason` for fallback to independent drift.
+
+An independent `bodies.column-haze` observation can supply a uniform
+`veil` even without a picture, wind or ice. Set `level-haze-fraction`
+to the suspended mass fraction and `level-haze-extinction` in m²/kg.
+Their product times the column mass in kg/m² gives vertical optical
+depth. Positive depth also needs `level-haze-base` and `level-haze-top`
+in metres above the pressure reference and `level-haze-red`,
+`level-haze-green` and `level-haze-blue` for the single-scattering
+albedo. Each channel ranges from zero to one. Read `render.<id>.veil`
+to distinguish an explicit zero, incomplete inputs, unsupported
+geometry and the applied layer. The inner edge must clear the outer
+edge of any emitted sheet even at shader precision. Run `looks-haze`
+for pressure, clear, vacuum, overlap and capability checks.
+
 Run `ctest --test-dir build -R '^looks-sheet$'` to compare the orbital view
 of 5775/p5 and the globe of 276/p1 against independent point queries.
 At 276/p1, the supplied water fractions 0.001 and 0.002 leave only one

@@ -6,6 +6,7 @@ struct Layers {
     bool sheet = false, band = false;
     bool detail = false, profile = false; // Independent refinements of a band.
     bool shear = false; // Two winds require a profile.
+    bool flow = false; // A common envelope requires both winds.
     bool veil = false; // Independent of sheet and picture.
 };
 Layers registerLayers(graph::Module& module);

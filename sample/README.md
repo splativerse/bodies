@@ -428,6 +428,27 @@ Changing the upper wind leaves both masks and the four fractions fixed.
 This is a prescribed change of speed at mid-height. It does not predict
 wind or mixing.
 
+For one shared outline, set `level-ice-deformation` between 0 and 1
+with a resolved profile and two winds. Zero moves the outline rigidly
+at the mean angular rate. Omit the property to retain independent
+translations of the same pattern.
+
+Let D be lower minus upper angular rate, t the epoch in seconds, y
+the sine of latitude and k the stated amount. The eastward displacement
+of a row in radians is
+
+    meanRate*t + 0.028*k*sin(11*D*t)*sin(11*y) + 0.009*k*sin(19*D*t)*cos(23*y)
+
+The three time-dependent coefficients are `flow.phaseRad` (wrapped),
+`flow.sineRad` and `flow.cosineRad`. These illustrative frequencies
+give a bounded bend. The maximum departure from the mean speed is
+(0.028 × 11 + 0.009 × 19) × |D| = 0.479 × |D| at full strength,
+so every row moves within the two wind speeds. Translating each row
+preserves its integral, including a seasonal band's clear margins.
+Both heights now have identical coarse optical depth. Fine structure
+still travels at the two wind speeds. Negate both tiled coordinates
+of the upper sample to rotate its detail by half a turn.
+
 For a resolved slab, `detail` describes a second 512 × 512 repeating
 mask. For a supplied parcel its period targets 32 slab widths at the equator. Divide the
 centroid circumference by this period and round to the nearest even
@@ -440,7 +461,7 @@ change the area mean slightly.
 `probe.resolvedDepth` includes this detail. Multiply the coarse depth
 by twice the linearly sampled tile value in [0,1]. Blend that multiplier
 back to one toward the poles using `smoothstep(0, 0.1, cos(latitude))`
-as the weight on the detail. Both masks share the same phase in each half. The
+as the weight on the detail. Without deformation both masks share the same phase in each half. The
 resolved depth can reach twice the coarse peak. These textures and the
 uniform slab do not predict local cloud boundaries or particle supply.
 

@@ -96,6 +96,26 @@ int main() try {
         CHECK(std::abs(column.total-depthAt(field,lat,180,true)) < 1e-10);
         if (std::abs(lat) == 90) CHECK(column.lower == column.upper);
     }
+    // Flow translates each row as a whole. The fine tiles keep their
+    // individual phases, even when the winds coincide at the epoch.
+    for (double seconds : {0., 37000., -37000.}) {
+        field.phaseRad = seconds*1e-5;
+        field.upper->phaseRad = seconds*field.upper->radPerSec;
+        field.flow = weather::flowAt(1e-5,field.upper->radPerSec,.75,seconds);
+        CHECK(field.flow);
+        CHECK(std::abs(integral(field)/2-mean) < 1e-11);
+        bool different = false;
+        for (int lat=-90; lat<=90; lat+=10) {
+            const auto coarse = weather::depthsAt(field,lat,-180);
+            CHECK(coarse.lower == coarse.upper && coarse.lower == coarse.total);
+            const auto column = weather::depthsAt(field,lat,-180,true);
+            CHECK(std::abs(column.total-depthAt(field,lat,180,true)) < 1e-10);
+            if (std::abs(lat) == 90) CHECK(column.lower == column.upper);
+            different |= column.lower != column.upper;
+        }
+        CHECK(different);
+    }
+    field.flow.reset();
     field.upper.reset();
     field.profile.reset();
 

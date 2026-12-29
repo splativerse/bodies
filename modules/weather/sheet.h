@@ -105,6 +105,16 @@ struct Detail {
     std::vector<unsigned char> pixels;
 };
 
+// Keep the scene parameters and the evaluated displacement together.
+// Each latitude translates rigidly, so its integrated depth is unchanged.
+struct Flow {
+    double drift, amplitudeA, rateA, amplitudeB, rateB;
+    double phaseRad, sineRad, cosineRad;
+    double phaseAt(double y) const {
+        return phaseRad + sineRad*std::sin(11*y) + cosineRad*std::cos(23*y);
+    }
+};
+
 struct Sheet {
     double radiusRatio = 1, depth = 0, driftRadPerSec = 0, phaseRad = 0;
     double thicknessRatio = 0, probeLatitudeDeg = 0, probeLongitudeDeg = 0;
@@ -117,6 +127,7 @@ struct Sheet {
     struct Drift { double radPerSec, phaseRad; };
     std::optional<Drift> upper;
     std::optional<Momentum> momentum;
+    std::optional<Flow> flow;
 };
 
 namespace pattern {
@@ -220,6 +231,17 @@ inline double rowArea(int j, int height) {
 }
 } // namespace pattern
 
+inline std::optional<Flow> flowAt(double lower, double upper, double deformation, double seconds) {
+    const double delta = lower-upper;
+    const double drift = (lower+upper)/2;
+    const double a = .028*deformation, b = .009*deformation;
+    const double rateA = 11*delta, rateB = 19*delta;
+    const auto phase = [seconds](double rate) { return std::remainder(rate*seconds,2*pattern::pi); };
+    if (!std::isfinite(rateA*seconds) || !std::isfinite(rateB*seconds) || !std::isfinite(drift*seconds))
+        return {};
+    return Flow{drift,a,rateA,b,rateB,phase(drift),a*std::sin(phase(rateA)),b*std::sin(phase(rateB))};
+}
+
 // Conserve the area mean vertical optical depth of the bilinearly sampled
 // 8-bit mask, over either the full sphere or the supplied climate cell.
 // A quantised maximum is always 255 so depth is also the field peak.
@@ -313,23 +335,27 @@ inline double bilinear(const auto& map, double x, double y, bool repeatY) {
     return pattern::blend(row((top+h)%h),row((top+1)%h),v-top)/255;
 }
 
-inline double depthAtPhase(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved, double phaseRad) {
-    const double u = .5 + longitudeDeg/360-phaseRad/(2*pattern::pi);
-    const double v = .5 - latitudeDeg/180;
-    const double depth = bilinear(field,u,v,false)*field.depth;
-    if (!resolved || !field.detail.repeats) return depth;
-    const double n = field.detail.repeats;
-    const double detail = bilinear(field.detail,u*n,v*n/2,true);
-    const double fade = pattern::smooth(std::clamp(std::cos(latitudeDeg*pattern::pi/180)/.10,0.,1.));
-    return depth*(1+(2*detail-1)*fade);
-}
-
 struct Depths { double lower, upper, total; };
 
 inline Depths depthsAt(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved = false) {
-    const double lower = depthAtPhase(field,latitudeDeg,longitudeDeg,resolved,field.phaseRad);
-    if (!field.upper || !field.profile || field.upper->phaseRad == field.phaseRad) return {lower,lower,lower};
-    const double upper = depthAtPhase(field,latitudeDeg,longitudeDeg,resolved,field.upper->phaseRad);
+    const double lat = latitudeDeg*pattern::pi/180, v = .5-latitudeDeg/180;
+    const auto u = [longitudeDeg](double phase) { return .5 + longitudeDeg/360-phase/(2*pattern::pi); };
+    const auto coarse = [&](double phase) { return bilinear(field,u(phase),v,false)*field.depth; };
+    const auto column = [&](double depth, double phase, double n) {
+        if (!resolved || !n) return depth;
+        const double detail = bilinear(field.detail,u(phase)*n,v*n/2,true);
+        const double fade = pattern::smooth(std::clamp(std::cos(lat)/.10,0.,1.));
+        return depth*(1+(2*detail-1)*fade);
+    };
+    const double envelope = coarse(field.flow ? field.flow->phaseAt(std::sin(lat)) : field.phaseRad);
+    const double n = field.detail.repeats;
+    const double lower = column(envelope,field.phaseRad,n);
+    // A half turn of the upper tile keeps the two views distinct even at
+    // epoch zero. Without flow, preserve the original two independent maps.
+    if (!field.upper || !field.profile || (field.flow ? !resolved || !n : field.upper->phaseRad == field.phaseRad))
+        return {lower,lower,lower};
+    const double upper = column(field.flow ? envelope : coarse(field.upper->phaseRad),
+                                field.upper->phaseRad,field.flow ? -n : n);
     const auto& f = field.profile->fractions;
     // Weight whole columns, with the detail sampled at each column's phase.
     // Bound the result even when the four shares round to just over one.
