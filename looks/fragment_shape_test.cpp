@@ -67,7 +67,8 @@ void verify(const FragmentResource& resource, const std::string& tag,
 }
 
 void test() {
-    substrate::SurfaceEstimate sample{{"host"},"host",123,"mineral","solid",.1,0.};
+    const graph::Point point{"host"};
+    substrate::SurfaceEstimate sample{point,"host",123,"mineral","solid",.1,0.};
     const auto dry = fragmentReference(sample);
     sample.material="ice";
     const auto icy = fragmentReference(sample);

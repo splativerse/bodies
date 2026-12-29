@@ -388,7 +388,7 @@ void registerShelf(Module& m, Providers& p) {
     },true,true,"1","Estimated liquid column at the centre in the terrain display frame"});
 
     const auto add = [&](const char* name, const char* unit, const char* method, auto read) {
-        p.add({name,unit,hosts,[read,depth](Sample& s, Entry& e) -> Observation {
+        p.add({name,unit,hosts,[read](Sample& s, Entry& e) -> Observation {
             const auto& column = s.inspect(e.id,depth);
             if (!column.value.is()) return column;
             if (column.value.number == 0)
