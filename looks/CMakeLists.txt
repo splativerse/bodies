@@ -6,7 +6,7 @@ add_library(fragment_shapes STATIC fragment_shape.cpp)
 target_link_libraries(fragment_shapes PUBLIC bodies_substrate bodies_lithos)
 target_compile_features(fragment_shapes PUBLIC cxx_std_20)
 add_executable(looks main.cpp sheet.cpp debris.cpp fragments.cpp stream.cpp mineral_regions.cpp)
-target_link_libraries(looks PRIVATE looks_of_bodies substrate_sites surface_adapter fragment_shapes)
+target_link_libraries(looks PRIVATE looks_of_bodies substrate_sites surface_adapter fragment_shapes bodies_sheet_patterns)
 
 if(TARGET land_sites)
     target_sources(looks PRIVATE patch.cpp prototypes.cpp)

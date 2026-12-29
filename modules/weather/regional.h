@@ -5,9 +5,10 @@ namespace weather {
 // Means of vertical optical depth, south to north, centred every 10 degrees.
 // A refused cell has no budget. A supported zero also stays completely clear.
 using RegionalDepths = std::array<std::optional<double>,19>;
+inline constexpr int regionalWidth = 1024, regionalHeight = 512, regionalPrecision = 16;
 
 inline bool distributeRegional(Sheet& out, uint64_t key, double bands, const RegionalDepths& means) {
-    constexpr int w = 1024, h = 512;
+    constexpr int w = regionalWidth, h = regionalHeight;
     constexpr double degree = pattern::pi/180, pitch = pattern::pi/h;
     struct Cell {
         double target = 0, raw = 0, interior = 0, remaining = 0;
@@ -93,7 +94,7 @@ inline bool distributeRegional(Sheet& out, uint64_t key, double bands, const Reg
     // steps above zero. Keep 16 bits until texture filtering in Ray.
     out.width = w;
     out.height = h;
-    out.precision = 16;
+    out.precision = regionalPrecision;
     out.pixels.resize(w*h);
     double encoded = 0;
     for (int j=0; j<h; ++j) {

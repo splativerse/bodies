@@ -294,14 +294,16 @@ inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
     return std::isfinite(out.depth) && out.depth > 0;
 }
 
-inline void addDetail(Sheet& field, uint64_t key, std::optional<double> angularWidth = {}) {
-    if (!(field.thicknessRatio > 0)) return;
-    auto& tile = field.detail;
+inline int detailRepeats(const Sheet& field, std::optional<double> angularWidth) {
+    if (!(field.thicknessRatio > 0)) return 0;
     // Target a period of 32 slab widths at the equator. The same angular
     // pitch in both directions requires an even number of repeats.
     const double half = angularWidth ? pattern::pi/(32 * *angularWidth) :
                                       pattern::pi*field.radiusRatio/(32*field.thicknessRatio);
-    tile.repeats = 2*int(std::round(std::clamp(half,1.,8192.)));
+    return 2*int(std::round(std::clamp(half,1.,8192.)));
+}
+
+inline void detailPixels(Detail& tile, uint64_t key) {
     constexpr int n = Detail::width, count = n*n;
     std::vector<double> values(count);
     for (int j=0; j<n; ++j) for (int i=0; i<n; ++i)
@@ -320,6 +322,11 @@ inline void addDetail(Sheet& field, uint64_t key, std::optional<double> angularW
         tile.pixels[order[i]] = byte;
         tile.pixels[order[count-1-i]] = 255-byte;
     }
+}
+
+inline void addDetail(Sheet& field, uint64_t key, std::optional<double> angularWidth = {}) {
+    field.detail.repeats = detailRepeats(field,angularWidth);
+    if (field.detail.repeats) detailPixels(field.detail,key);
 }
 
 // Longitude wraps. The globe extends its edge rows to the poles, while

@@ -2,7 +2,7 @@
 #include "supply.h"
 #include <QJsonArray>
 #include <QJsonObject>
-#include "../modules/weather/regional.h"
+#include "sheet_patterns.h"
 #include <QCryptographicHash>
 #include <QString>
 
@@ -217,11 +217,13 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             static_assert(std::tuple_size_v<weather::RegionalDepths> == climate::Climate::places);
             for (size_t i=0; i<zones.size(); ++i)
                 if (zones[i].parcel) means[i] = zones[i].parcel->iceKgM2*ice->extinctionM2Kg;
-            distributed = weather::distributeRegional(*field,key,bands,means);
+            distributed = patterns::regional(*field,key,bands,means);
         } else distributed = weather::distribute(*field,key,bands,optics.value.number,latitude);
         if (!distributed || field->depth > 100)
             return Observation::absent(Status::Unsupported,"Sheet peak optical depth outside (0,100]");
-        weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id),angularWidth);
+        const auto detailKey = graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id);
+        if (regional) patterns::detail(*field,detailKey,angularWidth);
+        else weather::addDetail(*field,detailKey,angularWidth);
         const auto direction = radialSite(s,e);
         if (direction.value.is()) {
             field->probeLatitudeDeg = direction.value.list[0];

@@ -55,6 +55,41 @@ differ from the latitude's mean even before adding fine detail.
   Select a [single band](../../sample/README.md#a-seasonal-ice-band) in a
   separate query for a latitude-specific vertical profile.
 
+## Reuse regional patterns
+
+The sampler and Looks share a [local pattern cache](../../sample/sheet_patterns.cpp).
+They still query the physical source at each epoch. A hit on a pattern
+does not carry over a previous probe, refusal reason, wind phase, altitude
+or thickness. The compute cost of solving the climate and lifting parcels
+remains on each request.
+
+| Stored result | Inputs that must match |
+| --- | --- |
+| 16-bit coarse mask and its normalized peak depth | Pattern key, band count and all 19 optional optical depths at full precision. A missing depth differs from zero. |
+| Fine wisp pixels | Detail key. The provider recomputes the repeat count from the current seasonal solution. |
+
+Both keys include the pattern source revision and build settings. Try
+the column command above twice in one shell after setting these variables.
+
+```sh
+export XDG_CACHE_HOME="$(mktemp -d)"
+export SPLATIVERSE_ICE_CACHE_TRACE=1
+```
+
+The first run reports misses and stores on standard error. The second
+reports hits. Change the time to 12,957,624 s. The latitude distribution
+changes and the fine pixels can still be reused. Use
+`SPLATIVERSE_ICE_CACHE=off` on the sampler or Looks process to bypass
+both reads and writes. Apply it to the launcher to bypass reuse for
+the entire session. The observations and their units stay the same.
+
+On Linux the directory is `$XDG_CACHE_HOME/splativerse/bodies/ice`,
+normally under `~/.cache`. Up to 64 coarse and 16 fine files occupy about
+68 MiB. Each key selects one slot. A different key can replace its file
+by atomic rename. A missing, damaged or displaced entry triggers a fresh
+calculation. An unwritable directory leaves the answer available.
+Run `ctest --test-dir build -R '^regional-reuse$'` for an isolated check.
+
 ## Follow the implementation
 
 The [epoch provider](../../sample/epoch_ice.h) runs the climate model at
