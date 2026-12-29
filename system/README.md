@@ -308,6 +308,12 @@ This selects a single [source band](../sample/README.md#a-seasonal-ice-band).
 Omit the supplied parcel fields. The seasonal trial has its own reference
 pressure, radius, composition, water supply and starting temperature.
 
+For all supported latitudes, choose `level-ice-source=regional` instead
+of a single latitude. This [regional layer](../sample/README.md#regional-ice-layer)
+requires a common equatorial wind and a stated extinction coefficient.
+The generator leaves those values open. Unsupported regions retain their
+refusal reasons when inspected.
+
 The [clear gas provider](atmosphere.md) resolves molecular columns,
 scale heights and three-band optical depths. The guide shows how to
 vary pressure and absorption independently for the same world.

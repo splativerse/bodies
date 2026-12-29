@@ -48,6 +48,10 @@ different responsibilities. Keep each usable with its declared dependencies.
   For regional ice run `regional-ice`, `climate-parcel` and the application's
   `tests/regional_ice.py`. Check both poles, the known dry control, and
   unsupported neighbours. Keep the field independent of probe direction.
+  For regional optics include `regional-mask` and `looks-sheet`. Check
+  the spherical budget after filtering, both sides of unsupported edges,
+  packed high and low bytes and the omission on older readers. Run the
+  application's `tests/region_flight.py` at fixed exposure.
   For dry parcel changes use `envelope`, `scene-anchors` and `looks-sheet`.
   Resolve the carrier through the same observation for lift and inventory.
   Compare an equal stated mass and preserve the missing mixture control.

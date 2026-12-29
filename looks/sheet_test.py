@@ -378,7 +378,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "9" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "10" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):
@@ -423,3 +423,31 @@ for seed, host in [("10", "p9"), ("278", "p7"), ("1", "p5.m1")]:
     sheet = facts["bodies.column-ice-sheet"]
     assert sheet["status"] == "inapplicable" and sheet["value"] is None
     assert not {"band", "probe", "rgbaSha256"}.intersection(sheet)
+
+
+# A legacy consumer must never interpret the high byte as the whole
+# optical field. Keep this an explicit omission, independent of profile support.
+high = flow.replace('sheet-flow', 'sheet-flow sheet-depth16')
+assert registered(high) == [*registered(flow), 'sheet-depth16']
+with tempfile.TemporaryDirectory() as folder:
+    raw = run(system, '704', '--with', 'climate', '--set', 'p2.level-ice-source=regional',
+              '--set', 'p2.level-east-wind=25 m/s', '--set', 'p2.level-ice-extinction=0.25 m2/kg')
+    observed = json.loads(run(sample, 'p2', '0', '0', '0', '36000', '0', 'p2', data=raw))['targets'][0]
+    fact = observed['bodies.column-ice-sheet']
+    for precision, capabilities in [(8, flow), (16, high)]:
+        scene = json.loads(run(looks, 'p2', '--place', 'globe', '--epoch', '36000', '--ray-forms', capabilities,
+                               '--scenes', scenes, '--plate', plate, '--maps', folder, data=raw))
+        result = scene['render']['p2']['sheet']
+        assert result['regional'] == fact['regional']
+        if precision == 8:
+            assert result['actual'] == 'omitted' and 'sheet-depth16' in result['reason']
+            assert '(sheet ' not in scene['scene'] and any(result['reason'] in s for s in scene['said'])
+            continue
+        assert result['precision'] == fact['precision'] == 16 and '(precision 16)' in scene['scene']
+        assert result['rgbaSha256'] == fact['rgbaSha256'] and result['depth'] == fact['value']
+        if Image:
+            with Image.open(Path(folder) / result['picture']) as image:
+                pixels = image.convert('RGBA')
+            assert hashlib.sha256(pixels.tobytes()).hexdigest() == fact['rgbaSha256']
+            assert pixels.getchannel('R').tobytes() == pixels.getchannel('B').tobytes()
+            assert pixels.getchannel('R').tobytes() != pixels.getchannel('G').tobytes()

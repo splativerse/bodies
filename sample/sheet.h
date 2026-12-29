@@ -2,7 +2,7 @@
 #include "supply.h"
 #include <QJsonArray>
 #include <QJsonObject>
-#include "../modules/weather/sheet.h"
+#include "../modules/weather/regional.h"
 #include <QCryptographicHash>
 #include <QString>
 
@@ -26,18 +26,48 @@ inline QJsonArray describeFractions(const OpticalProfile& profile) {
     return out;
 }
 
-inline QString rgbaSha256(const auto& sheet) {
+inline QByteArray rgbaPixels(const auto& sheet) {
     QByteArray pixels(4*int(sheet.pixels.size()),Qt::Uninitialized);
     auto* dest = pixels.data();
     for (const auto value : sheet.pixels) {
-        for (int c = 0; c < 3; ++c) *dest++ = char(value);
+        // The red channel remains the high byte for preview tools.
+        const auto high = sheet.precision == 16 ? value >> 8 : value;
+        *dest++ = char(high);
+        *dest++ = char(value & 255);
+        *dest++ = char(high);
         *dest++ = char(255);
     }
-    return QString::fromLatin1(QCryptographicHash::hash(pixels,QCryptographicHash::Sha256).toHex());
+    return pixels;
+}
+
+inline QString rgbaSha256(const auto& sheet) {
+    return QString::fromLatin1(QCryptographicHash::hash(rgbaPixels(sheet),QCryptographicHash::Sha256).toHex());
 }
 } // namespace weather
 
 namespace frames {
+inline QJsonObject describeRegional(const IceSupply& supply) {
+    return {{"step",supply.regional->epoch.step},{"available",supply.budget.available},
+            {"areaFraction",supply.budget.areaFraction},{"centroidM",supply.budget.centroidM}};
+}
+
+// Keep the pitch independent of which date is inspected first. The
+// current budget already includes every lift in the selected step.
+inline double regionalWidth(const IceSupply& supply) {
+    const auto& field = *supply.regional;
+    double total = 0;
+    int count = 0;
+    for (int step = 0; step < int(climate::ParcelYear{}.size()); ++step) {
+        const auto budget = step == field.epoch.step ? supply.budget :
+            weather::budget(weather::regionalIce(field.seasons,step));
+        if (budget.slabM > 0 && budget.centroidM > budget.slabM/2) {
+            total += budget.slabM/(supply.referenceM + budget.centroidM);
+            ++count;
+        }
+    }
+    return total/count; // The current layer has a resolved slab.
+}
+
 // Changing the repeat count at a season boundary would move every wisp
 // even in still air. Use the mean angular thickness of the resolved slabs
 // in this same orbital solution. Rejected and thin steps supply no width.
@@ -96,23 +126,24 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const auto supply = std::static_pointer_cast<const IceSupply>(source.value.whole);
         const auto& low = supply->parcel;
         const double referenceM = supply->referenceM;
-        const bool seasonal = bool(supply->band);
+        const bool regional = bool(supply->regional);
+        const bool seasonal = regional || supply->band;
         std::optional<weather::Sheet::Band> band;
-        if (seasonal) band = {supply->band->latitudeDeg,supply->band->step,low.iceKgM2};
+        if (supply->band) band = {supply->band->latitudeDeg,supply->band->step,low.iceKgM2};
         const auto& wind = s.graph.get(e,"level-east-wind");
         if (!column::scalar(wind) || wind.origin != graph::Origin::Stated)
             return graph::Value::nothing("Need stated level-east-wind, including zero for still gas");
         const auto& bulk = s.graph.get(e,"radius");
         if (!(referenceM > 0) || !column::positive(bulk))
             return graph::Value::nothing("Need the pressure and bulk radii");
-        const double r = referenceM + low.centroidM;
+        const double r = referenceM + (regional ? supply->budget.centroidM : low.centroidM);
         auto field = std::make_shared<weather::Sheet>();
         const double bodyRadiusM = bulk.number*stars::physics::earthRadius;
         field->radiusRatio = r/bodyRadiusM;
-        const double width = low.slabM/bodyRadiusM;
+        const double width = (regional ? supply->budget.slabM : low.slabM)/bodyRadiusM;
         if (width > 0 && field->radiusRatio-width/2 > 1 && field->radiusRatio+width/2 <= 2) {
             field->thicknessRatio = width;
-            field->profile = weather::opticalProfile(low,referenceM,bodyRadiusM);
+            if (!regional) field->profile = weather::opticalProfile(low,referenceM,bodyRadiusM);
         }
         // The seasonal centroid can change at each step. Applying its
         // current angular speed to all elapsed time would jump in longitude.
@@ -124,6 +155,8 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
         const bool upper = e.stated.contains("level-upper-east-wind") || e.given.contains("level-upper-east-wind");
         const bool slip = e.stated.contains("level-ice-slip") || e.given.contains("level-ice-slip");
+        if (regional && (upper || slip))
+            return Observation::absent(Status::Unsupported,"Regional ice has one common wind and no separate upper profile");
         const auto& day = s.graph.get(e,"day");
         const double spin = column::positive(day) ? 2*stars::physics::pi/(3600*day.number) : 0;
         if (slip) {
@@ -142,7 +175,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         }
         std::optional<double> angularWidth;
         if (seasonal && field->thicknessRatio > 0)
-            angularWidth = seasonalWidth(*supply->band,field->momentum);
+            angularWidth = regional ? regionalWidth(*supply) : seasonalWidth(*supply->band,field->momentum);
         if ((upper || slip) && field->profile) {
             double rate;
             if (field->momentum) {
@@ -176,7 +209,17 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
         field->band = band;
         const auto latitude = band ? std::optional<int>(band->latitudeDeg) : std::nullopt;
-        if (!weather::distribute(*field,key,bands,optics.value.number,latitude) || field->depth > 100)
+        bool distributed;
+        if (regional) {
+            const auto ice = std::static_pointer_cast<const weather::IceOptics>(optics.value.whole);
+            weather::RegionalDepths means;
+            const auto& zones = supply->regional->zones;
+            static_assert(std::tuple_size_v<weather::RegionalDepths> == climate::Climate::places);
+            for (size_t i=0; i<zones.size(); ++i)
+                if (zones[i].parcel) means[i] = zones[i].parcel->iceKgM2*ice->extinctionM2Kg;
+            distributed = weather::distributeRegional(*field,key,bands,means);
+        } else distributed = weather::distribute(*field,key,bands,optics.value.number,latitude);
+        if (!distributed || field->depth > 100)
             return Observation::absent(Status::Unsupported,"Sheet peak optical depth outside (0,100]");
         weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id),angularWidth);
         const auto direction = radialSite(s,e);
@@ -186,7 +229,11 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         }
         Observation out = field->depth;
         out.value.whole = field;
-        if (band) {
+        if (regional) {
+            out.resolutionM = source.resolutionM;
+            out.validity = "Regional peak optical depth. Only supported low-land estimates contribute. "
+                           "Unresolved areas omitted. One common ice-mass-weighted altitude and spread.";
+        } else if (band) {
             out.resolutionM = source.resolutionM;
             out.validity = "Coarse peak optical depth for one seasonal band. Hypothetical sea-level ascent, "
                            "wind at the bulk equator. "
@@ -219,6 +266,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                 out.validity += " First ice ramp starts at dry saturation above the reference.";
         }
         return out;
-    },false,false,"9","Peak visible ice optical depth of the coarse mask before drift"});
+    },false,false,"10","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

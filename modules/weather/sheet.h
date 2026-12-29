@@ -100,7 +100,7 @@ struct Momentum {
 };
 
 struct Detail {
-    static constexpr int width = 512, height = width;
+    static constexpr int width = 512, height = width, precision = 8;
     int repeats = 0;
     std::vector<unsigned char> pixels;
 };
@@ -118,8 +118,8 @@ struct Flow {
 struct Sheet {
     double radiusRatio = 1, depth = 0, driftRadPerSec = 0, phaseRad = 0;
     double thicknessRatio = 0, probeLatitudeDeg = 0, probeLongitudeDeg = 0;
-    int width = 512, height = 256;
-    std::vector<unsigned char> pixels;
+    int width = 512, height = 256, precision = 8;
+    std::vector<uint16_t> pixels;
     Detail detail;
     struct Band { int latitudeDeg, step; double iceKgM2; };
     std::optional<Band> band;
@@ -250,6 +250,7 @@ inline bool distribute(Sheet& out, uint64_t key, double bands, double mean,
     if (latitudeDeg && (*latitudeDeg < -90 || *latitudeDeg > 90 || *latitudeDeg % 10)) return false;
     // Give a 10 degree cell about 57 rows. Meridians converge near a
     // pole, so fewer columns there still resolve a similar arc length.
+    out.precision = 8;
     out.height = latitudeDeg ? 1024 : 256;
     out.width = !latitudeDeg || std::abs(*latitudeDeg) >= 80 ? 512 :
                 std::abs(*latitudeDeg) >= 60 ? 1024 : 2048;
@@ -332,7 +333,7 @@ inline double bilinear(const auto& map, double x, double y, bool repeatY) {
     const auto row = [&](int j) {
         return pattern::blend(map.pixels[j*w+(left+w)%w],map.pixels[j*w+(left+1+w)%w],u-left);
     };
-    return pattern::blend(row((top+h)%h),row((top+1)%h),v-top)/255;
+    return pattern::blend(row((top+h)%h),row((top+1)%h),v-top)/(map.precision == 16 ? 65535 : 255);
 }
 
 struct Depths { double lower, upper, total; };

@@ -139,7 +139,8 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         const auto supply = std::static_pointer_cast<const frames::IceSupply>(v.whole);
         out["source"] = text(supply->source);
         out["referenceM"] = checked(supply->referenceM);
-        out["parcel"] = describeParcel(supply->parcel);
+        if (supply->regional) out["regional"] = frames::describeRegional(*supply);
+        else out["parcel"] = describeParcel(supply->parcel);
         if (supply->otherIceKgM2) out["otherIceKgM2"] = checked(*supply->otherIceKgM2);
         if (const auto& band = supply->band)
             out["band"] = weather::describeBand({band->latitudeDeg,band->step,band->parcel.iceKgM2});
@@ -150,6 +151,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
     if (provider.name == "bodies.column-ice-sheet" && v.whole) {
         const auto field = std::static_pointer_cast<const weather::Sheet>(v.whole);
         if (field->band) out["band"] = weather::describeBand(*field->band);
+        if (field->precision == 16) out["precision"] = 16;
         out["width"] = field->width;
         out["height"] = field->height;
         out["radiusRatio"] = field->radiusRatio;
@@ -199,7 +201,21 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
 
 QJsonObject observe(graph::Sample& sample, const std::string& id, const graph::Provider& provider) {
     try {
-        return answer(sample.inspect(id,provider.name),provider);
+        auto result = answer(sample.inspect(id,provider.name),provider);
+        if (provider.name == "bodies.column-ice-sheet" && result.contains("probe")) {
+            const auto supply = std::static_pointer_cast<const frames::IceSupply>(
+                sample.inspect(id,"bodies.column-ice-supply").value.whole);
+            if (supply && supply->regional) {
+                result["regional"] = frames::describeRegional(*supply);
+                auto probe = result["probe"].toObject();
+                const int latitude = frames::climateLatitude(probe["latitudeDeg"].toDouble());
+                const auto& zone = supply->regional->zones[(latitude+90)/10];
+                probe["supplyStatus"] = zone.parcel ? "available" : "unsupported";
+                if (!zone.parcel) probe["none"] = text(zone.reason);
+                result["probe"] = probe;
+            }
+        }
+        return result;
     } catch (const frames::Unavailable& why) {
         return answer(graph::Observation::absent(why.status,why.what()),provider);
     }
@@ -313,6 +329,12 @@ int main(int argc, char** argv) try {
     if (first == argc) throw std::invalid_argument("expected a sample target");
     const std::string source{std::istreambuf_iterator<char>(std::cin), {}};
     auto data = graph::fromLines(module, source);
+    // A selected source requests the same optional provider as the zones
+    // command. Avoid a full orbital solve on unrelated samples.
+    if (!regional && std::any_of(data.statements.begin(),data.statements.end(),[](const auto& item) {
+            return item.values.contains("level-ice-source") || item.given.contains("level-ice-source");
+        }))
+        frames::registerRegionalIce(module,providers);
     graph::Graph world(module, data.seed, std::move(data.statements), data.kept);
     world.parts.insert("climate");
     if (biosphere) world.parts.insert("biosphere");
@@ -332,8 +354,13 @@ int main(int argc, char** argv) try {
     for (int i = first; i < argc; ++i) {
         frames::validate(world, argv[i]);
         QJsonObject row{{"id", QString::fromUtf8(argv[i])}};
-        for (const auto& [key, provider] : providers.registered())
+        const auto* target = world.find(argv[i]);
+        const bool includeZones = regional || (target && (target->stated.contains("level-ice-source")
+                                                       || target->given.contains("level-ice-source")));
+        for (const auto& [key, provider] : providers.registered()) {
+            if (!includeZones && key == "bodies.column-regional-ice") continue;
             row[text(key)] = observe(sample,argv[i],provider);
+        }
         entries.append(row);
     }
     auto& frame = sample.frame;

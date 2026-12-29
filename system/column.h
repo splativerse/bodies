@@ -38,6 +38,9 @@ inline void install(graph::Module& module) {
         input("level-haze-blue","","Aerosol single-scattering albedo in blue",{0,1});
         input("level-ice-slip","","Fraction of torque-free drift difference between ice profile halves",{0,1});
         input("level-ice-deformation","","Strength of zonal deformation in the shared ice envelope",{0,1});
+        m.rules.push_back({"level-ice-source","",worlds,"Use regional for the supported seasonal latitudes",
+            [](graph::Ask&) { return graph::Value::nothing("no regional ice source selected"); },
+            [](graph::Graph&, graph::Entry& e) { return e.stated.count("level-ice-source") || e.given.count("level-ice-source"); }});
         input("level-ice-latitude","degree","Select a sea-level seasonal ascent on the 10 degree climate grid",{-90,90});
         input("level-ice-retained","","Fraction of available ice remaining suspended",{0,1});
         input("level-ice-particles","1/m2","Suspended particle count per square metre after loss",{0,HUGE_VAL});

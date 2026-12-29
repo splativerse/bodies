@@ -1,6 +1,6 @@
 #pragma once
 #include "epoch_ice.h"
-#include "../modules/weather/stock.h"
+#include "../modules/weather/budget.h"
 
 namespace frames {
 // The same physical parcel can feed different particle and optical models.
@@ -11,7 +11,36 @@ struct IceSupply {
     double referenceM = 0;
     std::shared_ptr<const EpochIce> band;
     std::optional<double> otherIceKgM2;
+    std::shared_ptr<const RegionalIce> regional;
+    weather::IceBudget budget;
 };
+
+inline graph::Observation regionalSupply(graph::Sample& s, graph::Entry& e) {
+    using graph::Observation, graph::Status;
+    const auto& choice = s.graph.get(e,"level-ice-source");
+    if (choice.origin != graph::Origin::Stated || choice.text != "regional")
+        return Observation::absent(Status::Unsupported,"Choose regional for level-ice-source");
+    if (e.kind != stars::Planet)
+        return Observation::absent(Status::Inapplicable,"Regional ice requires a seasonal planet");
+    if (hasSuppliedParcel(e) || e.stated.contains("level-ice-latitude") || e.given.contains("level-ice-latitude"))
+        return Observation::absent(Status::Unsupported,"Choose a regional source, a single band or a supplied parcel");
+    if (!s.graph.module.extensions.contains("bodies.atmosphere.regional-ice"))
+        return Observation::absent(Status::Missing,"Regional ice provider unavailable");
+    const auto& source = s.inspect(e.id,"bodies.column-regional-ice");
+    if (!source.value.is()) return source;
+    if (!source.value.whole || source.value.number == 0)
+        return Observation::absent(Status::Unsupported,"No supported ice estimates in the current season");
+    auto supply = std::make_shared<IceSupply>();
+    supply->source = "bodies.column-regional-ice";
+    supply->regional = std::static_pointer_cast<const RegionalIce>(source.value.whole);
+    supply->referenceM = supply->regional->seasons.front().radiusM;
+    supply->budget = weather::budget(supply->regional->zones);
+    Observation out = supply->budget.meanKgM2;
+    out.value.whole = supply;
+    out.resolutionM = source.resolutionM;
+    out.validity = source.validity + " Area-weighted mean over supported latitude cells only.";
+    return out;
+}
 
 inline void registerSupply(graph::Module& module, graph::Providers& providers) {
     using graph::Entry, graph::Observation, graph::Sample, graph::Status;
@@ -26,9 +55,13 @@ inline void registerSupply(graph::Module& module, graph::Providers& providers) {
     require("bodies.column-radius","m",hosts);
     using R = graph::Requirement;
     module.extend("bodies.atmosphere.ice-supply",{
+        {R::Property,"planet","level-ice-source",""},
+        {R::Property,"moon","level-ice-source",""},
         {R::Property,"planet","level-ice-latitude","degree"},
         {R::Property,"moon","level-ice-latitude","degree"}},[](auto&){});
     providers.add({"bodies.column-ice-supply","kg/m2",hosts,[](Sample& s, Entry& e) -> Observation {
+        if (e.stated.contains("level-ice-source") || e.given.contains("level-ice-source"))
+            return regionalSupply(s,e);
         const bool seasonal = e.stated.contains("level-ice-latitude") || e.given.contains("level-ice-latitude");
         const auto* name = seasonal ? "bodies.column-band-ice" : "bodies.column-ice-stock";
         const auto& source = s.inspect(e.id,name);
@@ -60,6 +93,6 @@ inline void registerSupply(graph::Module& module, graph::Providers& providers) {
         out.validity = source.validity + (seasonal ? " Selected source band." :
             " Lesser retained mass of the two trials. No particle size, loss or opacity inferred.");
         return out;
-    },false,false,"1","Retained ice supply from the selected seasonal band or two supplied parcel trials"});
+    },false,false,"2","Retained ice supply from supported regions, one seasonal band or two supplied parcel trials"});
 }
 } // namespace frames

@@ -286,6 +286,43 @@ carrier molar mass stay fixed. Water remains mixed even past saturation.
 The model ignores latent heat, depletion and vapour loading, which can
 matter especially in light gases. No clouds or optical depth are implied.
 
+### Regional ice layer
+
+```sh
+build/bin/system 704 --with climate --set p2.level-ice-source=regional \
+  --set 'p2.level-east-wind=25 m/s' --set 'p2.level-ice-extinction=0.25 m2/kg' |
+  build/bin/sample p2 0 0 1 36000 0 p2 |
+  jq '.targets[0] | ."bodies.column-ice-supply", ."bodies.column-ice-sheet"'
+```
+
+This selects the regional provider automatically. The equatorial probe
+returns zero drawn depth and `probe.supplyStatus` of `unsupported` with
+a reason. A supported parcel can also have zero depth. Check the status
+before drawing conclusions about the atmosphere. The planet's seasonal
+source excludes any supplied parcel, individual latitude, particle
+model or upper wind. A lack of supported estimates excludes the layer.
+
+Each successful trial owns the area halfway to each adjacent latitude,
+clipped at the poles. Its fraction of the sphere is half the difference
+of the sines of its two boundaries. The [budget](../modules/weather/budget.h)
+weights the mass by that fraction and divides by supported area only.
+At 36,000 seconds, 12 latitudes on 704/p2 represent 42.64% of the sphere
+and average 3.713 kg/m². This fraction describes model support. Actual
+cloud cover is unknown.
+
+The [coarse mask](../modules/weather/regional.h) uses one continuous
+pattern. Neighbours share the smaller edge amplitude and spend the
+remaining depth inside each cell. The budget accounts for bilinear
+filtering at the edges. Zero and unsupported cells receive no ice.
+After rounding the 16-bit map, one peak scale conserves its total.
+Very faint traces can still disappear in individual pixels.
+
+The layer uses one height and width from the first two moments of
+the ice mass over all supported slabs. Local differences in height
+are lost. Fine detail and wind use a common scale throughout the
+orbital year. Each simulation step can change the selected supply.
+Use the [single band](#a-seasonal-ice-band) for a local profile.
+
 ### A seasonal ice band
 
 A host can select one latitude for the whole scene. For example, inspect

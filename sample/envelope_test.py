@@ -587,7 +587,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "9" and sheet["value"] > 0
+    assert sheet["revision"] == "10" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324

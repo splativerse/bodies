@@ -35,9 +35,12 @@ looks::Layers looks::registerLayers(graph::Module& module) {
     if (shear) forms.emplace_back("sheet-shear");
     const bool flow = shear && module.supports("ray","distant",{"sheet-flow"});
     if (flow) forms.emplace_back("sheet-flow");
+    const bool depth16 = module.supports("ray","distant",{"sheet-depth16"});
+    if (depth16) forms.emplace_back("sheet-depth16");
     std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
+        needs.push_back({R::Property,kind,"level-ice-source",""});
         needs.push_back({R::Property,kind,"level-ice-latitude","degree"});
         needs.push_back({R::Property,kind,"level-ice-retained",""});
         needs.push_back({R::Property,kind,"level-ice-particles","1/m2"});
@@ -48,7 +51,7 @@ looks::Layers looks::registerLayers(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-ice-deformation",""});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
-    return {true,band,detail,profile,shear,flow,veil};
+    return {true,band,detail,profile,shear,flow,depth16,veil};
 }
 
 namespace {
@@ -93,6 +96,7 @@ void observe(const QJsonArray& catalogue, const QJsonObject& kept, const QString
         frames::registerLift(module,providers);
         frames::registerStock(module,providers);
         frames::registerEpochIce(module,providers);
+        frames::registerRegionalIce(module,providers);
         frames::registerSupply(module,providers);
         frames::registerIceOptics(module,providers);
         frames::registerSheet(module,providers);
@@ -122,14 +126,22 @@ void observe(const QJsonArray& catalogue, const QJsonObject& kept, const QString
     // to a whole scene unit. Keep the ratio relative to the physical body.
     if (!frames::column::positive(radius) || !std::isfinite(physical) || !(std::abs(radiusM-physical) <= 1e-5*physical))
         throw std::runtime_error("Unconfirmed physical radius");
-    if (ice.requested) ice.read(providers.registered().at("bodies.column-ice-sheet"),query,physical);
+    if (ice.requested) {
+        ice.read(providers.registered().at("bodies.column-ice-sheet"),query,physical);
+        if (ice.sample && ice.sample->value.whole) {
+            const auto supply = std::static_pointer_cast<const frames::IceSupply>(
+                query.inspect(host,"bodies.column-ice-supply").value.whole);
+            if (supply && supply->regional) ice.detail["regional"] = frames::describeRegional(*supply);
+        }
+    }
     if (haze.requested) haze.read(providers.registered().at("bodies.column-haze"),query,physical);
 }
 
 #ifdef QT_GUI_LIB
 bool save(const auto& sheet, const QString& path) {
-    const QImage scalar(sheet.pixels.data(),sheet.width,sheet.height,sheet.width,QImage::Format_Grayscale8);
-    const auto image = scalar.convertToFormat(QImage::Format_RGBA8888);
+    const auto data = weather::rgbaPixels(sheet);
+    const QImage image(reinterpret_cast<const uchar*>(data.constData()),sheet.width,sheet.height,
+                       sheet.width*4,QImage::Format_RGBA8888);
     if (image.isNull() || QFileInfo(path).isSymLink()) return false;
     if (QFileInfo::exists(path) && QImage(path,"PNG").convertToFormat(image.format()) == image) return true;
     QSaveFile file(path);
@@ -157,6 +169,10 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
         detail["phaseRad"] = sheet->phaseRad;
         if (sheet->momentum) detail["momentum"] = weather::describeMomentum(*sheet->momentum);
         if (!supported.sheet) return omit("Ray lacks distant picture or sheet support.");
+        if (sheet->precision == 16) {
+            detail["precision"] = 16;
+            if (!supported.depth16) return omit("Ray lacks sheet-depth16 support.");
+        }
         if (float(sheet->radiusRatio) <= 1) return omit("Sheet height is below Ray's radius precision.");
         if (maps.isEmpty() || record["actual"] != "map") return omit("No base map available.");
 #ifndef QT_GUI_LIB
@@ -249,7 +265,7 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
         record["sheet"] = detail;
         return "\n  (sheet \"" + path + "\" (radius " + number(radius) + ") (depth "
             + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo 0.92 0.95 1)"
-            + thickness + ")";
+            + (sheet->precision == 16 ? " (precision 16)" : "") + thickness + ")";
 #endif
     } catch (const std::exception& error) {
         return omit(QString::fromUtf8(error.what()));
@@ -302,7 +318,7 @@ QString looks::layers(const QJsonArray& catalogue, const QJsonObject& kept, cons
                       QJsonObject& record, QStringList& notices) {
     Layer ice{body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
               body.contains("level-ice-retained") || body.contains("level-ice-particles") ||
-              body.contains("level-ice-latitude") || body.contains("level-upper-east-wind") ||
+              body.contains("level-ice-source") || body.contains("level-ice-latitude") || body.contains("level-upper-east-wind") ||
               body.contains("level-ice-slip") || body.contains("level-ice-deformation")};
     Layer haze{false};
     for (auto it = body.begin(); it != body.end(); ++it)

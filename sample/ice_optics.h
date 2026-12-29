@@ -38,6 +38,9 @@ inline void registerIceOptics(graph::Module& module, graph::Providers& providers
         const bool direct = stated("level-ice-extinction");
         if (direct && (stated("level-ice-retained") || stated("level-ice-particles")))
             return Observation::absent(Status::Unsupported,"Choose either stated extinction or particle inputs");
+        const auto inventory = std::static_pointer_cast<const IceSupply>(source.value.whole);
+        if (inventory && inventory->regional && (stated("level-ice-retained") || stated("level-ice-particles")))
+            return Observation::absent(Status::Unsupported,"Regional ice needs a common stated extinction coefficient");
         Observation out = 0.;
         out.resolutionM = source.resolutionM;
         const auto clear = [&](const char* reason) -> Observation {

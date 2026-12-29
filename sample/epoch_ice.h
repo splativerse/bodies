@@ -21,6 +21,7 @@ struct RegionalIce {
     IceEpoch epoch;
     double pressurePa;
     weather::IceZones zones;
+    climate::ParcelGrid seasons;
 };
 
 template<class Evaluate>
@@ -86,7 +87,8 @@ inline graph::Observation regionalIce(graph::Sample& s, graph::Entry& e) {
         auto field = std::make_shared<RegionalIce>();
         field->epoch = epoch;
         field->pressurePa = grid->front().pressurePa;
-        field->zones = weather::regionalIce(*grid,epoch.step);
+        field->seasons = *grid;
+        field->zones = weather::regionalIce(field->seasons,epoch.step);
         // Count supported lifts, including known zero. A refused row has no mass.
         Observation out = double(std::count_if(field->zones.begin(),field->zones.end(),
                                                [](const auto& zone) { return zone.parcel.has_value(); }));
@@ -102,6 +104,13 @@ inline graph::Observation epochIce(graph::Sample& s, graph::Entry& e) {
     return iceAtLatitude(s,e,climateLatitude(direction.value.list.front()));
 }
 
+inline bool hasSuppliedParcel(const graph::Entry& e) {
+    for (const auto name : {"level-radius","level-pressure","level-temperature-min","level-temperature-max",
+                            "level-water-fraction-min","level-water-fraction-max","level-dry-exponent","level-molar-mass"})
+        if (e.stated.contains(name) || e.given.contains(name)) return true;
+    return false;
+}
+
 // The source of a zonal sheet belongs to the host, independently of the
 // observer's current probe. Never move the band with the camera.
 inline graph::Observation bandIce(graph::Sample& s, graph::Entry& e) {
@@ -111,10 +120,10 @@ inline graph::Observation bandIce(graph::Sample& s, graph::Entry& e) {
         return Observation::absent(Status::Unknown,"Need stated level-ice-latitude");
     if (std::abs(latitude.number) > 90 || std::fmod(latitude.number,10) != 0)
         return Observation::absent(Status::Unsupported,"Choose a 10 degree climate grid latitude");
-    for (const auto name : {"level-radius","level-pressure","level-temperature-min","level-temperature-max",
-                            "level-water-fraction-min","level-water-fraction-max","level-dry-exponent","level-molar-mass"})
-        if (e.stated.contains(name) || e.given.contains(name))
-            return Observation::absent(Status::Unsupported,"Cannot combine a seasonal band with a supplied parcel");
+    if (hasSuppliedParcel(e))
+        return Observation::absent(Status::Unsupported,"Cannot combine a seasonal band with a supplied parcel");
+    if (e.stated.contains("level-ice-source") || e.given.contains("level-ice-source"))
+        return Observation::absent(Status::Unsupported,"Choose a single band or a regional source");
     const auto here = radialSite(s,e);
     if (here.value.is() && climateLatitude(here.value.list.front()) == latitude.number)
         return s.inspect(e.id,"bodies.column-epoch-ice");

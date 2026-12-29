@@ -7,6 +7,7 @@ struct Layers {
     bool detail = false, profile = false; // Independent refinements of a band.
     bool shear = false; // Two winds require a profile.
     bool flow = false; // A common envelope requires both winds.
+    bool depth16 = false; // Linear optical depth with 16-bit precision.
     bool veil = false; // Independent of sheet and picture.
 };
 Layers registerLayers(graph::Module& module);

@@ -535,6 +535,16 @@ step and mass per area. Read `width` and `height` for the actual mask size.
 Only the supplied global parcel always uses 512 × 256. The horizontal
 extent of a seasonal source is independent of the vertical thickness.
 
+For a [regional source](../sample/README.md#regional-ice-layer), read
+`render.<id>.sheet.regional` for the supported count, area fraction,
+seasonal step and centroid. Peak depth can be hundreds of times the
+depth around a pole. The 1,024 × 512 mask uses `sheet-depth16` and
+`(precision 16)`. Each PNG pixel encodes the unsigned linear value in
+red (high byte) and green (low byte). Blue repeats red and alpha is 255.
+Ray unpacks before filtering. The digest covers the decoded RGBA bytes.
+A reader without this capability receives an explicit omission. Existing
+single bands, supplied gas and fine detail keep their original encoding.
+
 If `distant` also advertises `sheet-band` and the sample resolves a
 width, Looks adds `(thickness RATIO)` inside `sheet`. The record reports
 `geometry` as `band` and `thicknessRatio` as the full width in bulk radii.
