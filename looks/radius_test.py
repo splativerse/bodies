@@ -116,6 +116,25 @@ def at_sea(*args, capabilities=ocean_forms, **changes):
     return visit(*args, capabilities=capabilities, data=data, body="p1", resources=cache)
 
 
+def sea_cameras(scene, datum):
+    found = set()
+    for name, at, target in re.findall(r"\(viewpoint (\w+) \(at ([^)]+)\) \(target ([^)]+)\)", scene):
+        found.add(name)
+        eye, to = numbers(at), numbers(target)
+        eye[1] += datum
+        to[1] += datum
+        orbit = name in ("orbit", "there")
+        assert abs(math.hypot(*eye) - datum - (5000000 if orbit else 3)) < .02
+        if orbit:
+            delta = [t-a for t, a in zip(to, eye)]
+            inward = -sum(a*b for a, b in zip(eye, delta)) / math.hypot(*delta)
+            assert inward > 0 and math.hypot(*eye)**2 - inward**2 < datum*datum
+        if name == "there":
+            assert abs(math.degrees(math.asin(-eye[2]/math.hypot(*eye))) - 12) < 1e-5
+            assert abs(math.degrees(math.atan2(eye[0], eye[1])) + 34) < 1e-5
+    assert {"orbit", "there", "surface", "night"} <= found
+
+
 with tempfile.TemporaryDirectory() as cache:
     schema = json.loads(subprocess.check_output([looks, "--schema", "--ray-forms", ocean_forms]))
     adapter, = [e for e in schema["extensions"] if e["name"] == "bodies.surface.sea-radius"]
@@ -129,19 +148,7 @@ with tempfile.TemporaryDirectory() as cache:
     assert f'(gas (height {host["gas-height"]["value"]})' in scene and "(cover 0)" in scene
     assert "(sea-wind " in scene and "(speed 0)" in scene and f'(surface-gravity {host["gravity"]["value"]})' in scene
     assert any("absorption is unknown" in note for note in view["said"])
-    for name, at, target in re.findall(r"\(viewpoint (\w+) \(at ([^)]+)\) \(target ([^)]+)\)", scene):
-        eye, to = numbers(at), numbers(target)
-        eye[1] += datum
-        to[1] += datum
-        orbit = name in ("orbit", "there")
-        assert abs(math.hypot(*eye) - datum - (5000000 if orbit else 3)) < .02
-        if orbit:
-            delta = [t-a for t, a in zip(to, eye)]
-            inward = -sum(a*b for a, b in zip(eye, delta)) / math.hypot(*delta)
-            assert inward > 0 and math.hypot(*eye)**2 - inward**2 < datum*datum
-        if name == "there":
-            assert abs(math.degrees(math.asin(-eye[2]/math.hypot(*eye))) - 12) < 1e-5
-            assert abs(math.degrees(math.atan2(eye[0], eye[1])) + 34) < 1e-5
+    sea_cameras(scene, datum)
 
     for missing in ("radius", "radius-sea-full", "bare", "cover-zero", "gas", "toward"):
         subset = ocean_forms.replace(" " + missing + " ", " ").replace(" " + missing + "\n", "\n")
@@ -179,3 +186,44 @@ with tempfile.TemporaryDirectory() as cache:
     placed = at_sea("--place", "hull")
     x, y, z = map(float, re.findall(r"\(let anchor-[xyz] ([^)]+)\)", placed["scene"]))
     assert x > 0 and z < 0 and abs(math.hypot(x, y + datum, z) - datum - .25) < .00002
+
+
+# Radius support for liquid and frozen seas can ship independently.
+ice_forms = ocean_forms.replace("radius-sea-full", "radius-sea-ice ice solid-facets")
+frozen = list(map(json.loads, subprocess.check_output([system, "10", "--with", "climate"]).splitlines()))
+
+
+def at_ice(*args, capabilities=ice_forms, **changes):
+    data = "\n".join(json.dumps(dict(r, **changes) if r.get("id") == "p13" else r) for r in frozen).encode()
+    return visit(*args, capabilities=capabilities, data=data, body="p13")
+
+
+with tempfile.TemporaryDirectory() as cache:
+    schema = json.loads(subprocess.check_output([looks, "--schema", "--ray-forms", ice_forms]))
+    adapter, = [e for e in schema["extensions"] if e["name"] == "bodies.surface.ice-radius"]
+    cap, = [r for r in adapter["requires"] if r["type"] == "capability"]
+    assert set(cap["fields"]) == {"sea", "sea-full", "radius", "radius-sea-ice", "bare", "ice", "air", "cover-zero"}
+    assert "terrain" not in at_sea(capabilities=ice_forms)
+    view = at_ice("--at", "12,-34,orbit", "--epoch", "0")
+    assert view["ground"] == view["stand"]["planet"] == at_ice("--quick")["ground"] == "1-plates-sea1-r2949805"
+    assert view["terrain"] == dict(radiusExplicit=True, referenceRadiusM=2949805, radiusM=2949804.855, continuousSea=True)
+    scene = view["scene"]
+    sea_cameras(scene, 2949805)
+    assert all(term in scene for term in ("(radius 2949805)", "(sea 1 water)", "(bare ", "(ice ",
+                                          "(solid-facets 1.309 0.015)", "(gas ", "(cover 0)"))
+    assert "(sea-wind " not in scene and any("Cloud cover is unavailable" in note for note in view["said"])
+    diffuse = at_ice(capabilities=ice_forms.replace(" solid-facets", ""))
+    assert diffuse["terrain"] == view["terrain"] and "(solid-facets " not in diffuse["scene"]
+    old_ice = at_ice("--at", "12,-34,orbit", capabilities=ice_forms.replace("radius-sea-ice", "radius-sea-full"))
+    assert old_ice["stand"]["planet"] == "1-plates-sea1" and "terrain" not in old_ice
+    planet = re.search(r"^\(planet .*", old_ice["scene"], re.M)[0]
+    assert "(solid-facets 1.309 0.015)" in planet and "(radius " not in planet
+    for field in cap["fields"] + ["gas", "toward"]:
+        subset = re.sub(r" " + field + r"(?=\s)", "", ice_forms)
+        assert "terrain" not in at_ice(capabilities=subset)
+    for changes in ({"sea": {"value": .999}}, {"sea-phase": {"value": "liquid"}},
+                    {"cloud": {"value": .2}}, {"gas-height": {"value": None, "unit": "m"}},
+                    {"radius": {"value": 150000 / earth, "unit": "earth"}}):
+        assert "terrain" not in at_ice(**changes)
+    vacuum = at_ice(air={"value": "lost"}, pressure={"value": 0, "unit": "bar"})
+    assert vacuum["terrain"] == view["terrain"] and "(air 0)" in vacuum["scene"] and "(cover 0)" in vacuum["scene"]

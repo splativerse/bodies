@@ -72,7 +72,8 @@ struct Wish {
     surface::MapWriter heightMap = nullptr;
     surface::Radius radius = nullptr;
     surface::SeaRadius seaRadius = nullptr;
-    bool localSolid = false; // accepts an authored local box on a continuous liquid sea
+    surface::SeaRadius iceRadius = nullptr;
+    bool localSolid = false; // accepts an authored local box on a continuous sea
     QString maps;
     surface::SeaMaterial seaMaterial = nullptr;
     surface::SolidFacets solidFacets = nullptr;

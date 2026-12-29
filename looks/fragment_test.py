@@ -84,6 +84,28 @@ def absent(result):
     assert "(fragments " not in result.get("scene","")
 
 
+def check_ice_worker(folder, old, new, metres):
+    resource = Path(folder) / "surface.json"
+    manifest = json.loads(new["files"]["surface.json"])
+    assert new["surfaceStream"]["referenceRadiusM"] == manifest["referenceRadiusM"] == metres
+    assert new["surfaceStream"]["id"] != old["surfaceStream"]["id"]
+    assert "referenceRadiusM" not in json.loads(old["files"]["surface.json"])
+    args = (looks, folder, new, metres, "substrate.fragments/1/visible-2",
+            ["majorM", "minorM", "thicknessM", "burialM"])
+    items = inspect(*args)
+    assert items and inspect(*args, coarse=True) == {k:v for k,v in items.items() if not v[2]}
+    for result, wrong in ((new, 6371000), (old, metres)):
+        resource.write_text(result["files"]["surface.json"])
+        request = dict(home=[4,54613,32768], radiusM=wrong, cells=[[0,0,1,0,0,0,0]]*64)
+        answer = subprocess.check_output([looks, "--surface-worker", resource], text=True,
+                                         input=json.dumps(request)+"\n", timeout=10)
+        assert "does not match surface radius" in json.loads(answer)["error"]
+    resource.write_text(json.dumps(dict(manifest, referenceRadiusM=metres+1)))
+    rejected = subprocess.run([looks, "--surface-worker", resource], input="", text=True,
+                              capture_output=True, timeout=10)
+    assert rejected.returncode and "Unconfirmed frozen surface projection" in rejected.stderr
+
+
 with tempfile.TemporaryDirectory() as cache:
     rock = generate("-")
     frozen = generate("10")
@@ -108,6 +130,13 @@ with tempfile.TemporaryDirectory() as cache:
     assert ice["instances"] == legacy_ice["instances"]
     assert ice["fines"]["share"] != mineral["fines"]["share"]
     assert water["fragments"]["referenceRadiusM"] == 6371000 != water["fragments"]["physicalRadiusM"]
+    ice_forms = " radius radius-sea-ice gas "
+    scaled = scene(frozen, "p13", "--at=0,0", site="0,0", caps=fine_forms.replace(" radius ", ice_forms))
+    physical = check(scaled, "frozen-sea", [0,0], fines=True)
+    metres = round(water["fragments"]["physicalRadiusM"])
+    assert scaled["fragments"]["referenceRadiusM"] == scaled["terrain"]["referenceRadiusM"] == metres
+    assert physical["id"] != ice["id"] and physical["instances"] != ice["instances"]
+    assert {p["id"]:p["axesM"] for p in physical["instances"]} == {p["id"]:p["axesM"] for p in ice["instances"]}
     caps = forms.replace("fragment-v1", "scatter-v1 scatter-layered scatter-prototypes scatter-stream scatter-solid-stream")
     unsupported = scene(rock, "p5", caps=caps.replace(" scatter-layered", ""), worker=looks)
     assert "surfaceStream" not in unsupported and "surface.json" not in unsupported.get("files", {})
@@ -129,6 +158,9 @@ with tempfile.TemporaryDirectory() as cache:
         assert survey(coarse=True) == blocks
         if material == "water":
             assert survey(grade=1.) == items
+            assert "radiusExplicit" not in streamed.get("terrain", {})
+            actual = scene(catalogue, host, caps=caps.replace(" radius ", ice_forms), worker=looks)
+            check_ice_worker(cache, streamed, actual, metres)
         else:
             steep = survey(grade=1., coarse=True)
             assert steep.items() < blocks.items()

@@ -12,6 +12,7 @@ void omitGravity(const QJsonObject&, QString&, QStringList&);
 // Returns the declared radius in metres, before rounding to the scene datum.
 using SeaRadius = std::optional<double> (*)(const QJsonObject&, bool clearGas, QStringList&);
 SeaRadius registerSeaRadius(graph::Module& module);
+SeaRadius registerIceRadius(graph::Module& module);
 struct Liquid {
     double density, tension, index;
 };

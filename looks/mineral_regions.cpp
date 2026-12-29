@@ -64,7 +64,7 @@ struct MineralRegions::State {
     std::unique_ptr<graph::Graph> world;
     substrate::FragmentScenario rules = substrate::exampleScenario();
     std::string host, reality, revision;
-    double seconds, radius;
+    double seconds, radius, referenceRadius;
     bool frozen, icy = false, plates, surveyed, relief, profile;
     substrate::ShoreHost shore;
     std::optional<FragmentReference> reference;
@@ -110,6 +110,14 @@ struct MineralRegions::State {
         auto* body = world->find(host);
         if (!body || !world->there(*body) || !(body->kind & (stars::Planet|stars::Moon)))
             throw std::runtime_error("Missing solid surface host");
+        // A legacy frozen surface and a partial plate coast use the
+        // nominal chart. Dry and scaled ice surfaces use body metres.
+        referenceRadius = plates || frozen ? surface::terrainRadiusM : std::round(radius);
+        if (input.contains("referenceRadiusM")) {
+            referenceRadius = scalar(input["referenceRadiusM"]);
+            if (!frozen || referenceRadius!=std::round(radius))
+                throw std::runtime_error("Unconfirmed frozen surface projection");
+        }
         const auto& size = world->get(*body,"radius");
         if (!size.is() || !(std::abs(size.number*stars::physics::earthRadius-radius)<radius*1e-5))
             throw std::runtime_error("Unconfirmed solid surface radius");
@@ -176,8 +184,7 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
     const double displayed = scalar(request["radiusM"]);
     if (home.size()!=3 || face<0 || face>=6 || x<0 || x>=65536 || z<0 || z>=65536 || samples.size()!=cells*cells)
         throw std::runtime_error("Invalid solid region or missing samples");
-    if (!(displayed>0) || (state->plates ? displayed!=surface::terrainRadiusM :
-        displayed!=std::round(state->radius) && !(state->frozen && displayed==surface::terrainRadiusM)))
+    if (!(displayed>0) || displayed!=state->referenceRadius)
         throw std::runtime_error("Solid region does not match surface radius");
 
     // Keep physical dimensions on legacy frozen-sea displays. Convert

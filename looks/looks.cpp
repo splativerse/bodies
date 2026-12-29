@@ -687,18 +687,21 @@ looks::Scene looks::scene(const QJsonArray& bodies, const QString& id, const QSt
     // up to a full ocean or invent ice support on a legacy renderer.
     const bool continuous = wet && wish.fullSea && seaFraction(body) == 1. &&
                             (ground != Ground::Frozen || wish.bare);
-    if (continuous && ground == Ground::Sea) {
+    if (continuous) {
         // Both quick and full visits must resolve the same placement file.
         // Only the stock plate template has a known equatorial origin and
         // insertion points for the datum, ground and atmospheric controls.
         static const QRegularExpression oceanTemplate(
             R"re(^\(planet \(seed 1\) \(landforms plates\) \(sea 0\.71 water\) \(snow "[^"]+"\)\)$)re",
             QRegularExpression::MultilineOption);
-        if (!wish.seaRadius) {
-            radiusNotes << "The renderer lacks support for a physical radius on a complete sea.";
+        const auto resolveRadius = ground == Ground::Frozen ? wish.iceRadius : wish.seaRadius;
+        if (!resolveRadius) {
+            radiusNotes << (ground == Ground::Frozen
+                ? "The renderer lacks support for a physical radius on a complete frozen sea."
+                : "The renderer lacks support for a physical radius on a complete sea.");
         } else if (!plainLandscape(text) || !oceanTemplate.match(text).hasMatch()) {
             radiusNotes << "A physical sea radius needs the plain plates scene.";
-        } else if (const auto requested = wish.seaRadius(body, !gas.isEmpty(), radiusNotes)) {
+        } else if (const auto requested = resolveRadius(body, !gas.isEmpty(), radiusNotes)) {
             radius = int(std::round(*requested));
             planetRadius = *radius;
             terrainInfo = {{"continuousSea", true}, {"radiusM", *requested},

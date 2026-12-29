@@ -1,4 +1,5 @@
 #include "stream.h"
+#include "fragments.h"
 #include "mineral_regions.h"
 #include "ground.h"
 #include <substrate/shore.h>
@@ -267,6 +268,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
     scene.text.replace(location,location+" (scatter \"surface.scatter.json\")");
     QJsonObject summary{{"id",id},{"host",input["body"]},{"seconds",input["seconds"]},
                         {"prototypeCount",resources.declarations.size()},{"regionWidth",128}};
+    if (input.contains("referenceRadiusM")) summary["referenceRadiusM"]=input["referenceRadiusM"];
     if (input.contains("dryGrade")) summary["dryGrade"]=input["dryGrade"];
     if (input.contains("blockProfile")) summary["blockProfile"]=input["blockProfile"];
     if (input.contains("reliefStencil")) summary["reliefStencil"]=input["reliefStencil"];
@@ -301,8 +303,8 @@ int serve(Resolve compute) {
 
 void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double seconds,bool solid,[[maybe_unused]] bool pieces,
                   Scene& scene,QJsonObject& files,QJsonObject& report) {
-    const bool frozen=scene.ground=="continuous sea" && groundOf(body)==Ground::Frozen &&
-        seaFraction(body)==1. && body["sea-of"].toObject()["value"]=="water" && scene.text.contains("(ice ");
+    const bool frozen=frozenSurface(scene,body) &&
+        body["sea-of"].toObject()["value"]=="water" && scene.text.contains("(ice ");
     const bool dry=scene.terrain.value("radiusExplicit").toBool() && scene.terrain.value("model")=="dry-v1" && seaFraction(body)==0.;
     const bool mineral=solid && (frozen || dry) && scene.text.contains("(bare ");
     const auto prop=[&](const char* key) { return body[key].toObject().value("value"); };
@@ -332,6 +334,10 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
             input["blockProfile"]=1;
         }
         input["physicalRadiusM"]=body["radius"].toObject()["value"].toDouble()*stars::physics::earthRadius;
+        // The old ice resource has no reference radius. Keep its hash
+        // unchanged so an archived session regenerates the original page.
+        if (frozen && scene.terrain.value("radiusExplicit").toBool())
+            input["referenceRadiusM"]=scene.terrain["referenceRadiusM"];
         input["terrainRevision"]=plate ? surface::plateSea(sea).terrain() :
             frozen ? "frozen-sea-1" : scene.terrain["id"].toString();
         input["albedo"]=frozen ? QJsonArray{iceReflectance[0],iceReflectance[1],iceReflectance[2]}

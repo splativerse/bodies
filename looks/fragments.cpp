@@ -70,10 +70,11 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
 
     const auto radius = body["radius"].toObject();
     const double physical = radius["value"].toDouble()*stars::physics::earthRadius;
-    const double displayed = frozen ? surface::terrainRadiusM : scene.terrain["referenceRadiusM"].toDouble();
+    const bool legacySea = frozen && !scene.terrain.value("radiusExplicit").toBool();
+    const double displayed = legacySea ? surface::terrainRadiusM : scene.terrain["referenceRadiusM"].toDouble();
     const double resolved = world.get(*target,"radius").number*stars::physics::earthRadius;
     if (radius["unit"]!="earth" || !(physical>0 && displayed>0 && std::abs(physical-resolved)<physical*1e-5)
-        || (!frozen && displayed!=std::round(physical)))
+        || (!legacySea && displayed!=std::round(physical)))
         throw std::runtime_error("Unconfirmed fragment host radius");
 
     // fragment-v1 accepts 64 L0 tiles. The patch diagonal is <= sqrt(2)
@@ -160,11 +161,18 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
 }
 } // namespace
 
+bool frozenSurface(const Scene& scene, const QJsonObject& body) {
+    // Legacy complete seas use a descriptive ground name. Explicit
+    // projections use the address token and carry their own datum.
+    return (scene.ground=="continuous sea" || scene.terrain.value("continuousSea").toBool()) &&
+           groundOf(body)==Ground::Frozen && seaFraction(body)==1.;
+}
+
 void attachFragments(const QJsonArray& catalogue, const QJsonObject& body, double seconds,
                      Fragments supported, Scene& scene, QJsonObject& files, QJsonObject& report) {
     const auto location = qEnvironmentVariable("SPLATIVERSE_FRAGMENT_SITE");
     if (location.isEmpty()) return;
-    const bool frozen = scene.ground=="continuous sea" && groundOf(body)==Ground::Frozen && seaFraction(body)==1.;
+    const bool frozen = frozenSurface(scene,body);
     const bool dry = scene.terrain.value("radiusExplicit").toBool() && scene.terrain.value("model")=="dry-v1" && seaFraction(body)==0.;
     if (!frozen && !dry) return;
     if (frozen && body["sea-of"].toObject()["value"]!="water") {
@@ -186,7 +194,9 @@ void attachFragments(const QJsonArray& catalogue, const QJsonObject& body, doubl
             .arg(evidence["widthM"].toDouble()).arg(evidence["blocks"].toInt()).arg(evidence["chips"].toInt())
             .arg(resource.contains("fines") ? "Fines use a mean area share across the patch. Individual grains are unresolved."
                                             : "Fines remain unresolved.");
-        if (frozen) scene.said << "Level ice and its RGB reflectance are assumed. The patch keeps local distances on the Earth-size sphere.";
+        if (frozen) scene.said << (scene.terrain.value("radiusExplicit").toBool()
+            ? "Level ice and its RGB reflectance are assumed. The patch uses the body's radius."
+            : "Level ice and its RGB reflectance are assumed. The patch keeps local distances on the Earth-size sphere.");
     } catch (const std::exception& e) {
         scene.said << "Fragment placement unavailable. " + QString::fromUtf8(e.what());
     }

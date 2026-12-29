@@ -18,15 +18,17 @@ std::optional<double> airColumn(const QJsonObject& body) {
 }
 
 // A complete sea has a known level everywhere. Its reference sphere
-// does not depend on the height-map generator or the identity of the fluid.
+// does not depend on the height-map generator or the surface material.
+template<bool Frozen>
 std::optional<double> seaRadius(const QJsonObject& body, bool clearGas, QStringList& notes) {
     const auto field = [&](const char* key, const char* unit = nullptr) {
         const auto row = body[key].toObject();
         if (unit ? row["unit"] != unit : row.contains("unit")) return QJsonValue(QJsonValue::Undefined);
         return row.value("value");
     };
-    if (field("ground") != "yes" || field("sea") != 1 || field("sea-phase") != "liquid") {
-        notes << "A physical sea radius needs a confirmed liquid over the entire surface.";
+    if (field("ground") != "yes" || field("sea") != 1 || field("sea-phase") != (Frozen ? "solid" : "liquid")) {
+        notes << (Frozen ? "A physical ice radius needs a confirmed solid sea over the entire surface."
+                         : "A physical sea radius needs a confirmed liquid over the entire surface.");
         return {};
     }
     const auto cloud = field("cloud"), pressure = field("pressure", "bar"), air = field("air");
@@ -95,10 +97,12 @@ void gravity(const QJsonObject& body, QString& scene, QStringList& said) {
 }
 } // namespace
 
-SeaRadius registerSeaRadius(graph::Module& module) {
+template<bool Frozen>
+static SeaRadius registerCompleteSea(graph::Module& module) {
     using Need = graph::Requirement;
     std::vector<Need> needs{{Need::Capability, "ray", "planet", {},
-        {"sea", "sea-full", "radius", "radius-sea-full", "bare", "air", "cover-zero"}}};
+        {"sea", "sea-full", "radius", Frozen ? "radius-sea-ice" : "radius-sea-full", "bare", "air", "cover-zero"}}};
+    if (Frozen) needs.front().fields.push_back("ice");
     if (!offered(module, needs)) return nullptr;
     for (auto kind : {"planet", "moon"}) {
         for (auto key : {"ground", "sea", "sea-phase", "air", "cloud"})
@@ -107,9 +111,12 @@ SeaRadius registerSeaRadius(graph::Module& module) {
         needs.push_back({Need::Property, kind, "radius", "earth"});
         needs.push_back({Need::Property, kind, "gas-height", "m"});
     }
-    module.extend("bodies.surface.sea-radius", needs, [](auto&) {});
-    return seaRadius;
+    module.extend(Frozen ? "bodies.surface.ice-radius" : "bodies.surface.sea-radius", needs, [](auto&) {});
+    return seaRadius<Frozen>;
 }
+
+SeaRadius registerSeaRadius(graph::Module& module) { return registerCompleteSea<false>(module); }
+SeaRadius registerIceRadius(graph::Module& module) { return registerCompleteSea<true>(module); }
 
 SeaMaterial registerSeaMaterial(graph::Module& module) {
     using Need = graph::Requirement;

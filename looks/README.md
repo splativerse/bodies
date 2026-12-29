@@ -186,6 +186,38 @@ read `placements/66/1-plates-sea1-r10090199.jsonl` under the configured
 resource root. Ray checks the included geometry. A placement saved
 for the Earth-sized projection stays attached to that projection.
 
+### Complete frozen seas
+
+For `ground = yes`, `sea = 1` and `sea-phase = solid`, the
+`bodies.surface.ice-radius` adapter uses Ray's `planet` fields
+`radius-sea-ice`, `radius`, `sea-full`, `sea`, `bare`, `ice`, `air` and
+`cover-zero`. The same template, radius range and atmospheric checks
+apply as for a [complete liquid sea](#complete-liquid-seas). A renderer
+with only `radius-sea-full` keeps the Earth-sized frozen sea. Partial
+seas retain their existing coastal projection.
+
+```sh
+build/bin/system 10 --with climate |
+    build/bin/looks p13 --epoch 0 --at 12,-34,orbit \
+        --ray-forms "$("$RAY" --forms)" --scenes ../ray/scenes |
+    jq '{ground,stand,terrain,said}'
+```
+
+For 10/p13 the graph supplies 2,949,804.855 m. Both `ground` and
+`stand.planet` identify `1-plates-sea1-r2949805`. The scene keeps its
+gas column and uses a clear preview because cloud cover is unknown.
+[Ice reflections](#reflections-on-a-solid-sea) are independent of the
+radius choice. Without `solid-facets` the same ice surface is diffuse.
+
+For frozen water, the region worker uses the same radius as the scene.
+Compare `surfaceStream.referenceRadiusM` in the scene receipt with
+`referenceRadiusM` in the worker manifest and `radiusM` in each request.
+The worker rejects a mismatch. An older frozen manifest omits the field
+and still expects 6,371,000 m. The same 40 m survey spans a larger angle
+on the smaller sphere. The fixed survey preserves its fragment identities
+and dimensions. Streamed pages cover different physical areas, so compare
+their digests only within the same projection.
+
 ## The ground
 
 [ground.h](ground.h) says which ground of Ray stands in, by the water of the body. Whoever draws a map of a body has to ask there too.

@@ -139,6 +139,7 @@ static void configure(graph::Module& graph, const QString& declarations, looks::
     wish.bare = has("planet", "bare") && has("planet", "ice");
     wish.radius = surface::registerRadius(graph);
     wish.seaRadius = surface::registerSeaRadius(graph);
+    wish.iceRadius = surface::registerIceRadius(graph);
     wish.localSolid = has("local-solid", "box");
     wish.thermal = surface::registerThermal(graph);
     wish.bareResource = has("include", "planet/bare.inc");
