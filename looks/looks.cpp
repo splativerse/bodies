@@ -488,11 +488,15 @@ looks::Sun looks::sun(double kelvin, double light) {
 // Use the globe framing calculation without drawing a map or writing a
 // scene. A family can have a different scale. The session compares the
 // entire initial binding before applying a preview to the loaded sphere.
-QJsonObject looks::previewFocus(const QJsonArray& bodies, const QString& id, const Wish& wish) {
+QJsonObject looks::previewFocus(const QJsonArray& bodies, const QString& id, const Wish& wish, double* radiusM) {
     if (const auto out = space(bodies,id,false,wish.snapshot))
         for (const auto& sphere : out->now.others)
-            if (sphere.id == id && places::length(sphere.front) > 0)
-                return focusFrame(wish,out->now,sphere,out->farther);
+            if (sphere.id == id && places::length(sphere.front) > 0) {
+                const auto frame = focusFrame(wish,out->now,sphere,out->farther);
+                // Match inSky's radius check before rounding metresPerUnit.
+                if (radiusM) *radiusM = frame["radius"].toDouble() * out->farther;
+                return frame;
+            }
     return {};
 }
 

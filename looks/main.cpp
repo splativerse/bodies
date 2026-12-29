@@ -177,6 +177,7 @@ int main(int argc, char** argv) {
     options.addPositionalArgument("body", "The bodies to look at, by their id. All of them if none is named.", "[body ...]");
     options.addOptions({{"crossing", "Build a neighborhood passage to the named star.", "seed"}, {"scenes", "The folder scenes of Ray.", "folder"}, {"quick", "Only whether one can go there, and where to. Without the scene."},
                         {"preview-only", "With --quick --epoch, prepare renderer bindings only for this body (- for none).", "id"},
+                        {"preview-sheet", "With --preview-only ID, supply atmospheric layers for a mapped focus in this folder.", "folder"},
                         {"ray-forms", "Register the forms advertised by the selected Ray.", "forms"},
                         {"life-entity", "Inspect an established plant by ID in the surveyed patch.", "id"},
                         {"epoch", "Evaluate a paused physical snapshot in seconds from the generated epoch.", "seconds"},
@@ -198,6 +199,12 @@ int main(int argc, char** argv) {
     const auto preview = options.value("preview-only");
     if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
         return fail("Use --preview-only ID with --quick and --epoch.");
+    const auto sheetMaps = options.value("preview-sheet");
+    const auto place = options.value("place");
+    if (options.isSet("preview-sheet") && (preview.isEmpty() || preview == "-" || sheetMaps.isEmpty() ||
+        !QDir(sheetMaps).exists() || options.isSet("plate") || options.isSet("maps") ||
+        options.isSet("crossing") || options.isSet("at") || (!place.isEmpty() && place != "orbit" && place != "globe")))
+        return fail("Use --preview-sheet FOLDER with --preview-only ID for an already mapped focus.");
     bool beltView = false;
     looks::Layers layers;
     auto fragments = looks::Fragments::Unsupported;
@@ -269,7 +276,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!options.isSet("scenes")) return fail("looks needs --scenes, the folder scenes of Ray.");
-    wish.names = options.isSet("quick"), wish.place = options.value("place");
+    wish.names = options.isSet("quick"), wish.place = place;
     for (const auto& word : options.value("can").split(',', Qt::SkipEmptyParts)) {
         if (word == "sky") wish.sky = true;
         else if (word == "bare") wish.bare = true;
@@ -369,8 +376,18 @@ int main(int argc, char** argv) {
             if (!made.terrain.isEmpty() && !wish.at) places.removeAll("there"); // internal approach view
             if (wish.names && wish.space) {
                 if (!wish.summary && wish.focusPreview && wish.snapshot && wish.snapshot->axes.contains(id)) {
-                    const auto frame = looks::previewFocus(bodies,id,wish);
+                    double radiusM = 0;
+                    const auto frame = looks::previewFocus(bodies,id,wish,&radiusM);
                     if (!frame.isEmpty()) out["previewFocus"] = frame;
+                    if (!frame.isEmpty() && !sheetMaps.isEmpty()) {
+                        // The caller confirms the loaded focus has a base map.
+                        // Only the layer images belong in the preview directory.
+                        QJsonObject record{{"actual","map"}};
+                        QStringList notices;
+                        looks::layers(bodies,kept,body,radiusM,epoch,layers,sheetMaps,record,notices);
+                        if (record.contains("sheet")) out["previewSheet"] = record["sheet"];
+                        if (record.contains("veil")) out["previewVeil"] = record["veil"];
+                    }
                 }
                 if (made.home && sky::canFrame(bodies, id, false, wish.snapshot)) places << "globe";
                 if (wish.guides && !places.contains("moons") && sky::canFrame(bodies, id, true, wish.snapshot)) places << "moons";

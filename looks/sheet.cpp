@@ -188,6 +188,8 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
         detail["height"] = sheet->height;
         detail["rgbaSha256"] = digest;
         detail["actual"] = "sheet";
+        const QJsonArray albedo{0.92,0.95,1};
+        detail["albedo"] = albedo;
         notices << id + " atmospheric sheet supplements the existing proxy map. Its albedo is illustrative.";
         QString thickness, fallback;
         // Ray checks the inner edge both before and after rounding each
@@ -235,6 +237,7 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
                     if (sheet->flow && supported.flow) {
                         const auto& f = *sheet->flow;
                         detail["flow"] = weather::describeFlow(f);
+                        detail["flowCoefficients"] = QJsonArray{f.drift,f.amplitudeA,f.rateA,f.amplitudeB,f.rateB};
                         thickness += " (flow " + number(f.drift) + " " + number(f.amplitudeA) + " "
                             + number(f.rateA) + " " + number(f.amplitudeB) + " " + number(f.rateB) + ")";
                     }
@@ -264,7 +267,8 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
         }
         record["sheet"] = detail;
         return "\n  (sheet \"" + path + "\" (radius " + number(radius) + ") (depth "
-            + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo 0.92 0.95 1)"
+            + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo "
+            + number(albedo[0].toDouble()) + " " + number(albedo[1].toDouble()) + " " + number(albedo[2].toDouble()) + ")"
             + (sheet->precision == 16 ? " (precision 16)" : "") + thickness + ")";
 #endif
     } catch (const std::exception& error) {

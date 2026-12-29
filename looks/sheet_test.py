@@ -251,7 +251,12 @@ def test(seed, host, place, settings, maps, resolved):
             moving = view(shared, flow)
             info = moving["render"][host]["sheet"]
             assert info["flow"] == field["flow"]
+            tick = json.loads(run(looks, host, "--quick", "--preview-only", host, "--preview-sheet", maps,
+                                  "--epoch", "36000", "--scenes", scenes, "--ray-forms",
+                                  flow.replace("track focus", "track focus epoch-focus"), data=shared))
+            assert tick["previewSheet"] == info
             form = re.search(r" \(flow ([^)]+)\)", moving["scene"])
+            assert info["flowCoefficients"] == list(map(float, form[1].split()))
             lower, upper = field["driftRadPerSec"], field["upperDriftRadPerSec"]
             assert list(map(float, form[1].split())) == [(lower+upper)/2, .028*.75, 11*(lower-upper),
                                                           .009*.75, 19*(lower-upper)]

@@ -20,6 +20,7 @@ It prints one JSON object on a line for each body that was asked about, in that 
 - **`said`** holds plain sentences about what the picture does not show, and **`refused`** says why there is none.
 - **`--quick`** leaves out scene, files and sentences. More keys may come, and a reader skips those that it does not know.
 - **`--quick --epoch SECONDS --preview-only ID`** keeps all requested rows, places, positions, debris and physical light samples. Only `ID` gets renderer bindings (`previewFocus`, `previewLights`, `previewSun`, `previewSky`). Use `-` for browsing without a renderer. This limits the per-tick sphere lists to a single viewpoint. Omit the option for ordinary discovery or an unscoped snapshot. Older providers lack this option, so check `--help` before sending it.
+- **`--preview-sheet FOLDER`** adds [atmospheric layers](#preview-a-mapped-focus) for that one mapped focus. It requires `--quick --epoch SECONDS --preview-only ID` and an existing directory.
 
 A timed globe uses the same framing calculation for a scene and a preview.
 When several compositions score equally, keep the first. A star on the
@@ -527,7 +528,7 @@ with opaque alpha. Regional masks use the two-byte encoding below.
 Ray applies the drift at the selected epoch. The albedo
 `(0.92 0.95 1)` is illustrative. Zero depth, missing data or missing renderer
 support leave the map alone and include a reason. Local terrain, family
-views and quick previews do not generate a sheet.
+views and ordinary quick previews do not generate a sheet.
 
 A planet can use `level-ice-latitude` to request a
 [seasonal source](../sample/README.md#a-seasonal-ice-band). Supply wind
@@ -588,8 +589,9 @@ only the lower wind. Ray receives the same angular rates in either case.
 
 When a caller supplies `level-ice-deformation`, Looks negotiates
 `sheet-flow` on top of `sheet-shear`. The scene carries the mean drift
-and two amplitude and rate pairs. Read `render.<id>.sheet.flow` for the
-applied coefficients or `flowReason` for fallback to independent drift.
+and two amplitude and rate pairs. Read `render.<id>.sheet.flowCoefficients`
+for these five numbers in scene order, `flow` for the phase and offsets at
+the requested epoch or `flowReason` for fallback to independent drift.
 
 An independent `bodies.column-haze` observation can supply a uniform
 `veil` even without a picture, wind or ice. Set `level-haze-fraction`
@@ -610,6 +612,32 @@ At 276/p1, the supplied water fractions 0.001 and 0.002 leave only one
 occupied height in the lesser trial. Raising them to 0.003 and 0.006
 gives three occupied heights and a 948 m slab. With Pillow installed the
 test also checks the probes against decoded pixels at the seam and poles.
+
+### Preview a mapped focus
+
+During clock motion a caller with a mapped globe or gas envelope can add
+`--preview-sheet FOLDER` to the scoped preview. The caller confirms the
+base picture is already loaded and supplies a private directory for the
+new layer images. Omit `--plate` and `--maps`. Looks resolves the same
+focus, physical radius, epoch and renderer forms as a full export.
+Only the requested body with a valid `previewFocus` can return these fields.
+
+- `previewSheet` matches `render.<id>.sheet`. For `actual: "sheet"`, use
+  `picture` and the optional `detail.picture` relative to the preview folder.
+  The `albedo` array gives the three scene channels in RGB order.
+- `previewVeil` matches `render.<id>.veil` when haze was requested. Check it
+  too, since a new sheet height can change whether the veil clears the ice.
+- Only an omitted sheet with `status: "available"` and `depth: 0` confirms
+  zero ice opacity. An unsupported supply or a failed image write retains
+  its reason. A missing field supplies no update.
+
+The provider evaluates supply at the exact requested second and uses
+[verified patterns](../modules/weather/README.md#reuse-regional-patterns)
+where possible. It compares decoded pixels before reusing a PNG. Between
+343,707 and 343,708 seconds on 704/p2 the regional mask changes and the
+fine tile stays fixed. Run `ctest --test-dir build -R '^looks-sheet-preview$'`
+to compare both directions with independent full exports, including
+fractional epochs, a pressure edit, explicit zero and refused updates.
 
 ## Pause the system at a shared epoch
 

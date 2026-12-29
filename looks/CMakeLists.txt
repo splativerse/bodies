@@ -43,6 +43,8 @@ if(Python3_FOUND)
     if(TARGET Qt6::Gui)
         add_test(NAME looks-sheet COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/sheet_test.py
                  $<TARGET_FILE:system> $<TARGET_FILE:sample> $<TARGET_FILE:looks> $<TARGET_FILE:plate> ${CMAKE_CURRENT_SOURCE_DIR}/scenes)
+        add_test(NAME looks-sheet-preview COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/sheet_preview_test.py
+                 $<TARGET_FILE:system> $<TARGET_FILE:looks> $<TARGET_FILE:plate> ${CMAKE_CURRENT_SOURCE_DIR}/scenes)
     endif()
     if(TARGET land_sites)
         add_test(NAME coastal-placement COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/patch_test.py
