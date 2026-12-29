@@ -120,6 +120,12 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
     facts = detailed.pop("facts")
     assert detailed == plain and "facts" not in plain
     assert facts["version"] == 1 and facts["revision"] == revision and facts["measurements"] == measurements
+    if "key" in manifest and not coarse:
+        census = facts["population"]
+        assert census["provider"] == "life.population" and census["pool"] == manifest["pool"]
+        assert wet[0]["facts"]["population"] == dict(census, count=0, externalParents=0)
+    else:
+        assert "population" not in facts
     if not coarse and grade == .1 and (plates or "frozen" in manifest):
         _check_relief(looks, resource, manifest, request, plain)
     palette = {}
@@ -217,4 +223,10 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
         ids.append(key)
         f += dims.size
     assert items and f == len(rows)
+    if "population" in facts:
+        roots = [key for key in items if not key.startswith("fragment-")]
+        assert census["count"] == len(roots) + plain.get("omitted", 0)
+        if "omitted" not in plain:
+            external = {items[k][1] for k in roots if items[k][1] and items[k][1] not in items}
+            assert census["externalParents"] == len(external)
     return items

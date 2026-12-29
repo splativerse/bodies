@@ -170,7 +170,11 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         if (region.surveyLevel < 1 || request["facts"].toBool())
             throw std::runtime_error("A canopy survey provides estimates only");
     }
-    auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,request["woodyOnly"].toBool());
+    const bool woodyOnly=request["woodyOnly"].toBool();
+    const auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,woodyOnly);
+    if (!woodyOnly && (!page.population || page.population->poolId!=h.pool.id))
+        throw std::runtime_error("Missing or mismatched regional population");
+    const auto& members=page.entities();
     QByteArray grid;
     auto encode = [](double v){ return char(std::lround(255*std::clamp(v,0.,1.))); };
     for (int i=0;i<64;++i) {
@@ -188,13 +192,13 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
             labels.emplace(l.id,records.label({{"lineageId",QString::fromStdString(l.id)},
                                                {"form",life::nameOf(l.form)},{"stratum",life::nameOf(l.stratum)}}));
     }
-    if (h.minerals && !region.surveyLevel && !request["woodyOnly"].toBool()) {
+    if (h.minerals && !region.surveyLevel && !woodyOnly) {
         // Reserve the contacts of all established stems before limiting
         // delivery. A hidden shoot should still exclude a stone.
         GroundOccupancy occupied;
         occupied.fines=page.fines;
         occupied.mat=page.mat;
-        for (const auto& e : page.entities) {
+        for (const auto& e : members) {
             const double x=e.eastM, z=-e.northM;
             const auto found=shapes.baseRatio.find(e.lineageId);
             const double radius=found==shapes.baseRatio.end() ? .04 : found->second*e.heightM;
@@ -204,14 +208,13 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         }
         h.minerals->append(request,records,grid,&occupied);
     }
-    const auto omitted=limitDelivery(page.entities,records.size());
     int limited = 0;
-    for (const auto& e : page.entities) {
+    const auto omitted=deliver(members,records.size(),[&](const life::Entity& e) {
         const auto model = shapes.model(e);
         const double scale = std::clamp(e.heightM/model.height,.01,std::min(2.,52./model.height));
         limited += scale != e.heightM/model.height;
         const auto row=records.append(e.id,model.name,model.variant,e.eastM,-e.northM,scale,e.turnDeg,!e.parentId.empty());
-        if (!facts) continue;
+        if (!facts) return;
         auto label=labels.at(e.lineageId);
         if (!model.detail.isEmpty()) {
             auto [it,added]=detailLabels.try_emplace(model.name);
@@ -224,11 +227,19 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
             records.describe(label,{e.heightM});
         } else if (const auto it=roots.find(e.parentId); it!=roots.end()) {
             records.describe(label,{e.heightM},it->second);
-        } else if (page.externalParents.contains(e.parentId)) {
+        } else if (page.population && page.population->externalParents.contains(e.parentId)) {
             records.describe(label,{e.heightM},RegionRecords::externalParent,e.parentId);
         } else throw std::runtime_error("Missing surface parent");
-    }
+    });
     auto reply=records.reply(home,grid,limited);
+    if (facts && page.population) {
+        auto metadata=reply["facts"].toObject();
+        metadata["population"]=QJsonObject{
+            {"provider","life.population"},{"count",qint64(members.size())},
+            {"externalParents",qint64(page.population->externalParents.size())},
+            {"pool",QString::fromStdString(page.population->poolId)}};
+        reply["facts"]=metadata;
+    }
     if (region.surveyLevel) reply["surveyLevel"]=region.surveyLevel;
     if (omitted) reply["omitted"]=qint64(omitted);
     return reply;

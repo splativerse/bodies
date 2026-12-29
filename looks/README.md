@@ -381,6 +381,16 @@ its stable ID, local coordinates and provider measurements. Position
 comes from the placement record. Dimensions describe the sampled item
 before mesh approximation or display limits.
 
+Full rooted pages also report `facts.population` from the
+[regional census](../sample/README.md#resolve-a-region-of-established-plants).
+The `provider` is `life.population` and `pool` identifies the lineage pool.
+`count` includes local primaries and shoots before the delivery limit.
+`externalParents` counts distinct primary IDs referenced on other pages.
+Neither remote primaries nor mineral fragments contribute to `count`.
+A flooded page can report zero. Canopy estimates and solid-only pages
+omit this object. Terrain checks at the client can further reduce the
+number of accepted placements.
+
 | Provider revision | Shared labels | Measurements in row order |
 | --- | --- | --- |
 | `land.population/1` | `lineageId`, `form`, `stratum` | `heightM` |

@@ -854,6 +854,21 @@ climate, community and growth rules as a seasonal site. A wet centre or
 a site with no liquid season cannot host the rooted terrestrial forms.
 Unresolved soil or growth evidence raises an error.
 
+On a world with an established lineage pool, `resolveRegion` binds
+`life.population` after full placement and returns the observed snapshot
+in `page.population`. The sample is centred on the addressed square on
+the reference sphere. Its footprint radius is half the chart width and
+its resolution is the cell pitch, both scaled to the supplied radius.
+The provider is scoped to that request. `page.entities()` borrows the
+ordered members and `page.population->find(id)` reads the same objects.
+The worker uses them for mineral exclusions and delivery. Dropping the
+last reference releases the snapshot and index. Repeating a request
+regenerates them from its inputs.
+
+A flooded page with an established pool has an available count of zero.
+A sterile world has no pool to bind. A canopy survey is partial. Both
+leave `page.population` empty.
+
 - A level-zero region occupies 128 nominal metres on one tangent cube
   face. Faces run +X, −X, +Y, −Y, +Z, −Z. Region x and z indices each
   range from 0 to 65535. Rows run along +z, with +x increasing within
@@ -892,9 +907,10 @@ Unresolved soil or growth evidence raises an error.
   rotates root offsets and dispersal into its own axes. The 4 m border
   used for competition includes the 1.65 m spread and 1.5 m organic
   deposit reach on an Earth-size chart. Only the destination emits the
-  shoot. Look up a parent outside this region in `externalParents` by
-  ID to get its owning face, x and z. Resolve those links before
-  constructing a standalone Life population that requires all parents.
+  shoot. For a parent outside this region, look up its ID in
+  `page.population->externalParents`. Match the link's `owner` with
+  the other page's `key`, which ends in `/face/x/z`. Only that page
+  counts the primary and supplies its placement.
   Soil blends across faces. Stand variation uses the destination face.
 - The single ring bounds the calculation. Unusually small bodies can
   have a cell narrower than the influence distance. Crowding chains
@@ -906,7 +922,7 @@ Unresolved soil or growth evidence raises an error.
   the zero-initialized grids in this mode.
 
 Run `ctest --test-dir build -R 'region-(population|seams)' -V` with Life
-enabled. These tests check the two detail modes, earlier epochs,
+enabled. These tests check release and regeneration, both detail modes, earlier epochs,
 neighbouring regions and the parent links and spacing of shoots across
 both a flat seam and a rotated cube edge. At all eight vertices on
 17305/p2 and 5158/p3, three dry pages surrounded by wet ground check

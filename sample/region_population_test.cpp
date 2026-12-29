@@ -38,23 +38,47 @@ int main() try {
         return land::resolveRegion(world,*host,input,"17305","1",seconds);
     };
     const auto west = bank(54613);
+    std::weak_ptr<const life::Population> released;
+    std::vector<std::string> expected;
+    {
+        const auto page = run(west);
+        CHECK(page.population && page.canopy.empty());
+        const auto& patch = *page.population;
+        const auto& at = patch.origin;
+        CHECK(at.frame==host->id && at.reality=="17305" && at.revision=="1" && at.seconds==0.);
+        CHECK(at.radius==64. && at.resolutionM==16.);
+        CHECK(std::abs(std::hypot(at.metres[0],at.metres[1],at.metres[2])-west.radiusM)<1e-6);
+        CHECK(at.metres[0]>0 && at.metres[1]<0 && at.metres[2]>0);
+        CHECK(patch.poolId==life::Pool::generate(host->id,"1",host->seed).id);
+        CHECK(&page.entities()==&patch.entities());
+        for (const auto& e : page.entities()) {
+            CHECK(patch.find(e.id)==&e);
+            expected.push_back(e.id);
+        }
+        released=page.population;
+    }
+    CHECK(released.expired());
     const auto first = run(west);
     const auto start = std::chrono::steady_clock::now();
     const auto east = run(bank(west.x+1));
     const auto back = run(west,-720.);
     const auto time = std::chrono::steady_clock::now()-start;
-    std::cout << first.entities.size() << " and " << east.entities.size()
+    std::cout << first.entities().size() << " and " << east.entities().size()
               << " members, mean warm region " << std::chrono::duration<double,std::milli>(time).count()/2 << " ms\n";
-    CHECK(!first.entities.empty() && !east.entities.empty());
-    CHECK(first.mat==back.mat && first.fines==back.fines && first.entities.size()==back.entities.size());
+    CHECK(!first.entities().empty() && !east.entities().empty());
+    CHECK(expected.size()==first.entities().size());
+    CHECK(first.population->origin.metres!=east.population->origin.metres);
+    CHECK(first.population->origin.metres==back.population->origin.metres && back.population->origin.seconds==-720.);
+    CHECK(first.mat==back.mat && first.fines==back.fines && first.entities().size()==back.entities().size());
     CHECK(first.fines!=east.fines);
     std::unordered_set<std::string> ids;
-    for (const auto& e : east.entities) CHECK(ids.insert(e.id).second);
+    for (const auto& e : east.entities()) CHECK(ids.insert(e.id).second);
     std::size_t shoots = 0;
-    const life::Population patch({host->id,{0,0,0},0,64,16,"17305","1"},"sample",first.entities);
-    for (std::size_t i=0; i<first.entities.size(); ++i) {
-        const auto& e = first.entities[i];
-        const auto& again = back.entities[i];
+    const auto& patch = *first.population;
+    for (std::size_t i=0; i<first.entities().size(); ++i) {
+        const auto& e = first.entities()[i];
+        CHECK(e.id==expected[i]);
+        const auto& again = back.entities()[i];
         CHECK(ids.insert(e.id).second);
         CHECK(e.id==again.id && e.lineageId==again.lineageId && e.parentId==again.parentId &&
               e.eastM==again.eastM && e.northM==again.northM && e.turnDeg==again.turnDeg &&
@@ -68,17 +92,18 @@ int main() try {
     CHECK(shoots>0);
     const auto coarseStart = std::chrono::steady_clock::now();
     const auto coarse = land::resolveRegion(world,*host,west,"17305","1",0.,true);
+    CHECK(!coarse.population);
     const auto coarseTime = std::chrono::steady_clock::now()-coarseStart;
-    std::cout << coarse.entities.size() << " canopy members in "
+    std::cout << coarse.entities().size() << " canopy members in "
               << std::chrono::duration<double,std::milli>(coarseTime).count() << " ms\n";
     std::size_t trees = 0;
-    for (const auto& e : first.entities) if (e.stratum==life::Stratum::Canopy) {
-        const auto& tree = coarse.entities.at(trees++);
+    for (const auto& e : first.entities()) if (e.stratum==life::Stratum::Canopy) {
+        const auto& tree = coarse.entities().at(trees++);
         CHECK(e.id==tree.id && e.form==tree.form && e.lineageId==tree.lineageId &&
               e.eastM==tree.eastM && e.northM==tree.northM && e.turnDeg==tree.turnDeg &&
               e.heightM==tree.heightM);
     }
-    CHECK(trees>0 && trees==coarse.entities.size());
+    CHECK(trees>0 && trees==coarse.entities().size());
     CHECK(*std::max_element(first.mat.begin(),first.mat.end())>0);
     for (int i=0; i<64; ++i) {
         CHECK(first.fines[i]>=0 && first.fines[i]<=1 && first.mat[i]>=0 && first.mat[i]<=1);
@@ -86,7 +111,26 @@ int main() try {
     }
     auto sea = west;
     for (auto& c : sea.cells) c.seaLevelM = 5;
-    CHECK(run(sea).entities.empty());
+    const auto flooded = run(sea);
+    CHECK(flooded.population && flooded.entities().empty() && flooded.key==first.key);
+    CHECK(flooded.population->origin.metres==first.population->origin.metres);
+    auto summit = west;
+    for (auto& c : summit.cells) { c.groundM = 10000.; c.wetShare = 0.; }
+    const auto empty = run(summit);
+    CHECK(empty.population && empty.entities().empty() && empty.population->poolId==patch.poolId);
+    // Above the climate grid, missing growth evidence cannot establish zero.
+    summit.cells[0].groundM = 15000.;
+    bool unresolved = false;
+    try { run(summit); } catch (const std::runtime_error&) { unresolved = true; }
+    CHECK(unresolved);
+    // A sterile control cannot supply a pool even on a dry bank.
+    graph::Graph sterile(stars::withBiosphere(),9354);
+    sterile.parts.insert("climate");
+    sterile.parts.insert("biosphere");
+    auto& bare = *sterile.find("p6");
+    CHECK(sterile.get(bare,"biosphere").text=="sterile");
+    const auto dry = land::resolveRegion(sterile,bare,west,"9354","1",0.);
+    CHECK(!dry.population && dry.entities().empty());
     // At every displayed scale sample 64 normal plots. No request may
     // expand to all of the finer pages it represents.
     for (int level : {2, 5, 9}) {
@@ -96,16 +140,17 @@ int main() try {
         far.surveyLevel = level;
         auto survey = [&]() { return land::resolveRegion(world,*host,far,"17305","1",0.,true); };
         const auto out = survey();
+        CHECK(!out.population);
         const auto again = survey();
-        CHECK(!out.entities.empty() && out.entities.size() <= 64*6);
-        CHECK(out.entities.size()==again.entities.size());
-        for (size_t i=0; i<out.entities.size(); ++i) {
-            const auto& e = out.entities[i];
-            CHECK(e.stratum==life::Stratum::Canopy && e.id==again.entities[i].id);
+        CHECK(!out.entities().empty() && out.entities().size() <= 64*6);
+        CHECK(out.entities().size()==again.entities().size());
+        for (size_t i=0; i<out.entities().size(); ++i) {
+            const auto& e = out.entities()[i];
+            CHECK(e.stratum==life::Stratum::Canopy && e.id==again.entities()[i].id);
             CHECK(e.eastM>=0 && e.eastM<128 && e.northM<=0 && e.northM>-112);
         }
         for (auto& c : far.cells) c.seaLevelM = 5;
-        CHECK(survey().entities.empty());
+        CHECK(survey().entities().empty());
         far.x = 65536 >> level;
         try { survey(); CHECK(false); } catch (const std::invalid_argument&) {}
     }

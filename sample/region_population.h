@@ -2,7 +2,6 @@
 #include <life/entity.h>
 #include <life/placement.h>
 #include <array>
-#include <map>
 #include <optional>
 
 namespace land {
@@ -35,13 +34,19 @@ struct CellAddress {
 };
 std::optional<CellAddress> cellAddress(int face, int x, int z);
 struct RegionPopulation {
+    // Full pages keep the immutable life.population result. Canopy
+    // requests are partial surveys and never publish a patch census.
+    std::shared_ptr<const life::Population> population;
+    std::vector<life::Entity> canopy;
     // Nominal chart metres from the northwest corner. East is +x in
     // [0,128), north is -z in (-128,0]. Heights are physical metres.
-    std::vector<life::Entity> entities;
+    const std::vector<life::Entity>& entities() const {
+        return population ? population->entities() : canopy;
+    }
     std::array<double,64> fines{}, mat{}; // area fractions in input cell order
-    // A shoot can name a primary root owned by another region. Keep
-    // only the stable link and its owner, never a second copy of a root.
-    std::map<std::string,std::array<int,3>> externalParents;
+    // A shoot can name a primary root owned by another region.
+    // population->externalParents uses the same key for its owner.
+    std::string key;
 };
 
 // Woody-only requests keep the same canopy, omit ground entities and

@@ -17,6 +17,25 @@ using Growth = std::shared_ptr<const life::GrowthReport>;
 constexpr int faceCells = span*faceRegions, side = span+2;
 bool inside(int col,int row) { return col>=0 && row>=0 && col<span && row<span; }
 
+// Signed basis directions in body axes (X=1,Y=2,Z=3).
+struct Frame { int up, east, south; };
+constexpr Frame frames[] = {{1,-3,-2},{-1,3,-2},{2,1,3},{-2,1,-3},{3,1,-2},{-3,-1,-2}};
+
+// Centre of the addressed square on the reference sphere, independent
+// of which terrain samples are dry or have living members.
+std::array<double,3> centre(const Region& region) {
+    const auto slope = [](int i) { return std::tan(((i+.5)/faceRegions-.5)*std::numbers::pi/2); };
+    const double u = slope(region.x), v = slope(region.z);
+    const auto frame = frames[region.face];
+    const double r = region.radiusM/std::hypot(1.,u,v);
+    std::array<double,3> point;
+    auto set = [&](int axis,double value) { point[std::abs(axis)-1] = axis<0 ? -value : value; };
+    set(frame.up,r);
+    set(frame.east,r*u);
+    set(frame.south,r*v);
+    return point;
+}
+
 // Exact quarter turns transport a local offset across folded chart axes.
 std::array<double,2> rotate(double x, double z, unsigned turns) {
     switch (turns%4) {
@@ -34,9 +53,6 @@ std::optional<CellAddress> cellAddress(int face, int x, int z) {
     const bool offX = x<0 || x==faceCells, offZ = z<0 || z==faceCells;
     if (offX && offZ) return {}; // three faces meet. There is no diagonal cell.
     if (!offX && !offZ) return CellAddress{face,x,z,0};
-    // Positive and negative basis directions in body axes (X=1,Y=2,Z=3).
-    struct Frame { int up, east, south; };
-    constexpr Frame frames[] = {{1,-3,-2},{-1,3,-2},{2,1,3},{-2,1,-3},{3,1,-2},{-3,-1,-2}};
     const auto here = frames[face];
     const int outward = offX ? (x<0 ? -here.east : here.east) : (z<0 ? -here.south : here.south);
     const int neighbor = 2*(std::abs(outward)-1)+(outward<0);
@@ -69,6 +85,10 @@ struct Field {
     std::array<std::uint64_t,6> soilSeeds;
 
     RegionPlot& at(int x,int z) { return plots[(z+1)*side+x+1]; }
+
+    std::string pageKey(int face,int x,int z) const {
+        return faces[face]+"/"+std::to_string(x)+"/"+std::to_string(z);
+    }
 
     // Project the same point into this cell's own chart, including
     // neighbouring cells whose axes run in a different direction.
@@ -117,13 +137,14 @@ struct Field {
     }
 };
 
-// Use a query-local observation so equal directions or repeated surveys
-// cannot pick up the previous cell's height, water fraction or slope.
+// Copy the registry once for this survey. Each sample finishes before
+// the next cell replaces the observation, even at equal directions.
 void survey(graph::Graph& world, graph::Entry& host, const Region& region,
-            const std::string& reality, const std::string& revision, double seconds, Field& field) {
-    auto module = world.module;
-    graph::Providers land;
-    registerProviders(module,land);
+            const std::string& reality, const std::string& revision, double seconds, Field& field,
+            graph::Providers rules) {
+    auto wet = graph::Observation::absent(graph::Status::Missing,"No regional cell bound");
+    rules.add({"ray.terrain.wet-share","1",stars::Planet,
+        [&wet](auto&,auto&){ return wet; },true,true,"1","Measured regional wet fraction"});
     unsigned edge = 0;
     for (int row=-1; row<=span; ++row) for (int col=-1; col<=span; ++col) {
         const bool local = inside(col,row);
@@ -142,14 +163,11 @@ void survey(graph::Graph& world, graph::Entry& host, const Region& region,
             !(c.grade >= 0 && std::isfinite(c.grade)) || !(c.wetShare >= 0 && c.wetShare <= 1))
             throw std::invalid_argument("Invalid terrain measurement in cell " + std::to_string(row*span+col));
         if (c.groundM <= c.seaLevelM || c.wetShare == 1.) continue;
-        graph::Observation wet(c.wetShare);
+        wet = graph::Observation(c.wetShare);
         wet.resolutionM = field.pitchM;
         wet.value.whole = std::make_shared<const surface::Footprint>(surface::Footprint{
             degree*std::atan2(y,std::hypot(x,z)),degree*std::atan2(x,z),region.radiusM,
             c.groundM,c.seaLevelM,c.grade,false});
-        auto rules = land;
-        rules.add({"ray.terrain.wet-share","1",stars::Planet,
-            [wet](auto&,auto&){ return wet; },true,true,"1","Measured regional wet fraction"});
         const auto r = region.radiusM+c.groundM;
         graph::Sample query(world,rules,{host.id,{r*x,r*y,r*z},seconds,.5*field.pitchM,field.pitchM,reality,revision});
         const auto& soil = query.inspect(host.id,"bodies.soil-rooting");
@@ -202,9 +220,14 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         field.faces[face] = "land/1/"+std::to_string(key)+"/"+std::to_string(face);
         field.soilSeeds[face] = graph::keyed(key,field.faces[face]);
     }
-    survey(world,host,region,reality,revision,seconds,field);
+    auto module = world.module;
+    graph::Providers land;
+    registerProviders(module,land);
+    survey(world,host,region,reality,revision,seconds,field,land);
 
     RegionPopulation out;
+    std::vector<life::Entity> members;
+    life::ExternalParents links;
     std::vector<life::Stem> stems;
     struct Source { const life::GrowthShape& shape; const RegionPlot& plot; };
     std::vector<Source> sources;
@@ -221,8 +244,7 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         }
         if (!plot.growth) continue;
         const auto& cell = *plot.owner;
-        const auto id = field.faces[cell.face]+"/"+std::to_string(cell.x/span)+"/"+
-            std::to_string(cell.z/span)+"/"+std::to_string(cell.z%span*span+cell.x%span);
+        const auto id = field.pageKey(cell.face,cell.x/span,cell.z/span)+"/"+std::to_string(cell.z%span*span+cell.x%span);
         const auto& growth = *plot.growth;
         const auto population = forPlacement(growth,plot.tuftCover);
         // Life preserves ground competition in the placement order even
@@ -242,11 +264,14 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
                 stems.push_back({p.id,x-half,z-half,tuft ? height : 0.,tuft ? shape.fraction : 0.,cell.turns});
                 sources.push_back({shape,plot});
             }
-            if (local) out.entities.push_back({p.id,shape.lineageId,{},shape.form,shape.stratum,
+            if (local) members.push_back({p.id,shape.lineageId,{},shape.form,shape.stratum,
                                               x/scale,-z/scale,p.turnDeg,height,tuft});
         }
     }
-    if (woodyOnly) return out;
+    if (woodyOnly) {
+        out.canopy = std::move(members);
+        return out;
+    }
     const double pad = field.border ? field.pitchM : 0.;
     for (auto shoot : life::spread(stems,2*(half+pad),8*stems.size())) {
         const double x = shoot.eastM+half, z = shoot.northM+half;
@@ -272,13 +297,26 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         deposit(out.mat,x/field.pitchM,z/field.pitchM,stand.heightM,field.pitchM);
         if (!inside(col,row)) continue;
         const auto& parentId = stems[shoot.parent].id;
-        if (!inside(source.plot.col,source.plot.row))
-            out.externalParents[parentId] = {owner.face,owner.x/span,owner.z/span};
-        out.entities.push_back({shoot.id,target->lineageId,parentId,target->form,target->stratum,
+        if (!inside(source.plot.col,source.plot.row) && !links.contains(parentId))
+            links.emplace(parentId,life::ExternalPrimary{field.pageKey(owner.face,owner.x/span,owner.z/span),
+                                                        source.shape.lineageId,source.shape.form,source.shape.stratum});
+        members.push_back({shoot.id,target->lineageId,parentId,target->form,target->stratum,
                                 x/scale,-z/scale,shoot.turnDeg,stand.heightM,stand.dense});
     }
     for (int i=0; i<64; ++i)
         out.mat[i] = (1.-std::exp(-1.4*out.mat[i]))*std::min(1.,out.fines[i]*255./104.);
+
+    const graph::Point origin{host.id,centre(region),seconds,half,field.pitchM,reality,revision};
+    const auto pool = graph::Sample(world,land,origin).inspect(host.id,"life.pool");
+    if (pool.status==graph::Status::Inapplicable && members.empty()) return out;
+    if (!pool.value.is()) throw std::runtime_error("Unresolved regional pool: "+pool.value.none);
+    life::registerPopulation(land,stars::Planet,std::make_shared<const life::Population>(
+        origin,pool.value.text,std::move(members),std::move(links)));
+    graph::Sample census(world,land,origin);
+    const auto& count = census.get(host.id,"life.population");
+    if (!count.whole) throw std::runtime_error("Unresolved regional population: "+count.none);
+    out.population = std::static_pointer_cast<const life::Population>(count.whole);
+    out.key = field.pageKey(region.face,region.x,region.z);
     return out;
 }
 } // namespace land
