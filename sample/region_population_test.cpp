@@ -87,6 +87,28 @@ int main() try {
     auto sea = west;
     for (auto& c : sea.cells) c.seaLevelM = 5;
     CHECK(run(sea).entities.empty());
+    // At every displayed scale sample 64 normal plots. No request may
+    // expand to all of the finer pages it represents.
+    for (int level : {2, 5, 9}) {
+        auto far = west;
+        far.x >>= level;
+        far.z >>= level;
+        far.surveyLevel = level;
+        auto survey = [&]() { return land::resolveRegion(world,*host,far,"17305","1",0.,true); };
+        const auto out = survey();
+        const auto again = survey();
+        CHECK(!out.entities.empty() && out.entities.size() <= 64*6);
+        CHECK(out.entities.size()==again.entities.size());
+        for (size_t i=0; i<out.entities.size(); ++i) {
+            const auto& e = out.entities[i];
+            CHECK(e.stratum==life::Stratum::Canopy && e.id==again.entities[i].id);
+            CHECK(e.eastM>=0 && e.eastM<128 && e.northM<=0 && e.northM>-112);
+        }
+        for (auto& c : far.cells) c.seaLevelM = 5;
+        CHECK(survey().entities.empty());
+        far.x = 65536 >> level;
+        try { survey(); CHECK(false); } catch (const std::invalid_argument&) {}
+    }
     auto invalid = [&](auto change) {
         auto broken = west;
         change(broken);
@@ -95,6 +117,7 @@ int main() try {
     invalid([](auto& r){ r.cells[7].wetShare = 1.01; });
     invalid([](auto& r){ r.cells[0].up = {}; });
     invalid([](auto& r){ r.x = 65536; });
+    invalid([](auto& r){ r.surveyLevel = 1; });
     invalid([](auto& r){ r.face = -1; });
     invalid([](auto& r){ r.radiusM = 0.; });
     return 0;

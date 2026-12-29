@@ -264,6 +264,14 @@ Each cell holds a unit direction in three components, ground and sea
 heights in metres, grade and wet fraction. See the [region
 sampler](../sample/README.md) for neighboring measurements.
 
+For a distant canopy estimate, send `"woodyOnly":true` and
+`"surveyLevel":L` without a halo or facts. Levels 1 through 9 index
+a tile spanning 2ᴸ regions on each axis. The worker echoes both `home`
+and `surveyLevel`. It evaluates the same growth rules in 64 representative
+plots using the supplied terrain samples. Record positions identify plots
+within a normalized 128 m square. Use their shape and density to estimate
+cover. Resolve individual roots and their IDs from detailed pages only.
+
 With `scatter-solid-stream`, rocky plate worlds with a partial liquid
 sea can add [mineral fragments](../modules/substrate/README.md#rocky-shores-with-a-local-survey)
 on surveyed dry ground. `plateFragments: 1` in the manifest enables
