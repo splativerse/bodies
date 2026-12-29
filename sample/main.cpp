@@ -76,11 +76,20 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["width"] = field->width;
         out["height"] = field->height;
         out["radiusRatio"] = field->radiusRatio;
+        if (field->thicknessRatio > 0) out["thicknessRatio"] = field->thicknessRatio;
         out["driftRadPerSec"] = field->driftRadPerSec;
         out["phaseRad"] = field->phaseRad;
         out["rgbaSha256"] = weather::rgbaSha256(*field);
-        out["probe"] = QJsonObject{{"latitudeDeg",0},{"longitudeDeg",0},
-                                   {"opticalDepth",weather::originDepth(*field)}};
+        const double lat = field->probeLatitudeDeg, lon = field->probeLongitudeDeg;
+        QJsonObject probe{{"latitudeDeg",lat},{"longitudeDeg",lon},
+                          {"opticalDepth",weather::depthAt(*field,lat,lon)}};
+        const auto& tile = field->detail;
+        if (tile.repeats) {
+            out["detail"] = QJsonObject{{"width",tile.width},{"height",tile.height},
+                                        {"repeats",tile.repeats},{"rgbaSha256",weather::rgbaSha256(tile)}};
+            probe["resolvedDepth"] = weather::depthAt(*field,lat,lon,true);
+        }
+        out["probe"] = probe;
     }
     if (!v.note.empty()) out["note"] = text(v.note);
     if (v.is()) out["origin"] = graph::nameOf(v.origin);

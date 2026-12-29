@@ -198,7 +198,8 @@ int main(int argc, char** argv) {
     const auto preview = options.value("preview-only");
     if (options.isSet("preview-only") && (!options.isSet("quick") || !epoch || preview.isEmpty()))
         return fail("Use --preview-only ID with --quick and --epoch.");
-    bool beltView = false, sheets = false;
+    bool beltView = false;
+    auto sheets = looks::Sheets::Unsupported;
     auto fragments = looks::Fragments::Unsupported;
     bool stream = false, solidStream = false, pieces = false;
 #ifdef BODIES_HAS_PLACEMENT

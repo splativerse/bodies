@@ -497,9 +497,28 @@ opaque alpha. Ray applies the drift at the selected epoch. The albedo
 support leave the map alone and include a reason. Local terrain, family
 views and quick previews do not generate a sheet.
 
+If `distant` also advertises `sheet-band` and the sample resolves a
+width, Looks adds `(thickness RATIO)` inside `sheet`. The record reports
+`geometry` as `band` and `thicknessRatio` as the full width in bulk radii.
+The slab is centred at `radiusRatio` and uses the same mask and integrated
+vertical depth. Older sheet readers, unresolved spreads and faces outside
+Ray's radius range or precision retain `geometry` of `thin`. The record
+includes a reason and omits the width.
+
+With `sheet-detail` in addition to `sheet-band`, a band also carries
+`(detail "file" REPEATS)`. The nested `detail` record gives the filename,
+dimensions, horizontal repeat count and RGBA hash. The tile repeats
+in both directions. Its [fine structure](../sample/README.md#suspended-ice-and-optical-depth)
+drifts with the coarse mask. A band without detail support or with a
+failed tile write keeps the original mask and reports `detailReason`.
+Thin sheets never request a tile.
+
 Run `ctest --test-dir build -R '^looks-sheet$'` to compare the orbital view
 of 5775/p5 and the globe of 276/p1 against independent point queries.
-The test also verifies decoded pixels when Pillow is installed.
+At 276/p1, the supplied water fractions 0.001 and 0.002 leave only one
+occupied height in the lesser trial. Raising them to 0.003 and 0.006
+gives three occupied heights and a 948 m slab. With Pillow installed the
+test also checks the probes against decoded pixels at the seam and poles.
 
 ## Pause the system at a shared epoch
 

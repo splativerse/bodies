@@ -11,17 +11,23 @@
 #include <QSaveFile>
 #endif
 
-bool looks::registerSheet(graph::Module& module) {
-    if (!module.supports("ray","distant",{"light","picture","sheet"})) return false;
+looks::Sheets looks::registerSheet(graph::Module& module) {
+    std::vector<std::string> forms{"light","picture","sheet"};
+    if (!module.supports("ray","distant",forms)) return Sheets::Unsupported;
+    const bool band = module.supports("ray","distant",{"sheet-band"});
+    if (band) forms.emplace_back("sheet-band");
+    const bool detail = band && module.supports("ray","distant",{"sheet-detail"});
+    if (detail) forms.emplace_back("sheet-detail");
     using R = graph::Requirement;
-    std::vector<R> needs{{R::Capability,"ray","distant",{},{"light","picture","sheet"}}};
+    std::vector<R> needs{{R::Capability,"ray","distant",{},forms}};
     for (auto kind : {"planet", "moon"}) {
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
-    return true;
+    if (detail) return Sheets::Detail;
+    return band ? Sheets::Band : Sheets::Thin;
 }
 
 namespace {
@@ -68,7 +74,7 @@ graph::Observation observe(const QJsonArray& catalogue, const QJsonObject& kept,
 }
 
 #ifdef QT_GUI_LIB
-bool save(const weather::Sheet& sheet, const QString& path) {
+bool save(const auto& sheet, const QString& path) {
     const QImage scalar(sheet.pixels.data(),sheet.width,sheet.height,sheet.width,QImage::Format_Grayscale8);
     const auto image = scalar.convertToFormat(QImage::Format_RGBA8888);
     if (image.isNull() || QFileInfo(path).isSymLink()) return false;
@@ -80,7 +86,7 @@ bool save(const weather::Sheet& sheet, const QString& path) {
 } // namespace
 
 QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const QJsonObject& body,
-                     double radiusM, std::optional<double> epoch, bool supported, const QString& maps,
+                     double radiusM, std::optional<double> epoch, Sheets supported, const QString& maps,
                      QJsonObject& record, QStringList& notices) {
     const auto id = body["id"].toString();
     QJsonObject detail{{"actual","omitted"},{"status","unsupported"}};
@@ -104,7 +110,7 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
         detail["radiusRatio"] = sheet->radiusRatio;
         detail["driftRadPerSec"] = sheet->driftRadPerSec;
         detail["phaseRad"] = sheet->phaseRad;
-        if (!supported) return omit("Ray lacks distant picture or sheet support.");
+        if (supported == Sheets::Unsupported) return omit("Ray lacks distant picture or sheet support.");
         if (float(sheet->radiusRatio) <= 1) return omit("Sheet height is below Ray's radius precision.");
         if (maps.isEmpty() || record["actual"] != "map") return omit("No base map available.");
 #ifndef QT_GUI_LIB
@@ -120,12 +126,47 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
         detail["height"] = sheet->height;
         detail["rgbaSha256"] = digest;
         detail["actual"] = "sheet";
-        record["sheet"] = detail;
         notices << id + " atmospheric sheet supplements the existing proxy map. Its albedo is illustrative.";
         // Scene numbers have no exponent syntax. Preserve tiny signed drifts.
         const auto number = [](double v) { return QString::number(v,'f',QLocale::FloatingPointShortest); };
+        QString thickness, fallback;
+        // Ray checks the inner edge both before and after rounding each
+        // parameter to the single precision used by the shader.
+        const double half = sheet->thicknessRatio/2;
+        const float radius = float(sheet->radiusRatio);
+        const float inner = radius-float(half), outer = radius+float(half);
+        if (!(sheet->thicknessRatio > 0)) fallback = "No supported width from the ice profile.";
+        else if (supported == Sheets::Thin) fallback = "Ray lacks distant sheet-band support.";
+        else if (!(float(sheet->radiusRatio-half) > 1 && inner > 1 && inner < outer && outer <= 2))
+            fallback = "Sheet faces outside Ray's supported radius range or precision.";
+        if (fallback.isEmpty()) {
+            detail["geometry"] = "band";
+            detail["thicknessRatio"] = sheet->thicknessRatio;
+            thickness = " (thickness " + number(sheet->thicknessRatio) + ")";
+            const auto& tile = sheet->detail;
+            if (supported != Sheets::Detail) detail["detailReason"] = "Ray lacks distant sheet-detail support.";
+            else {
+                const auto hash = weather::rgbaSha256(tile);
+                const auto file = "sheet-detail-" + hash + ".png";
+                const auto tilePath = QDir(maps).absoluteFilePath(file);
+                if (!save(tile,tilePath)) detail["detailReason"] = "Sheet detail map write failed.";
+                else {
+                    detail["detail"] = QJsonObject{{"width",tile.width},{"height",tile.height},
+                                                   {"repeats",tile.repeats},{"rgbaSha256",hash},{"picture",file}};
+                    thickness += " (detail \"" + tilePath + "\" " + QString::number(tile.repeats) + ")";
+                }
+            }
+            if (detail.contains("detailReason"))
+                notices << id + " uses the coarse atmospheric band. " + detail["detailReason"].toString();
+        } else {
+            detail["geometry"] = "thin";
+            detail["reason"] = fallback;
+            notices << id + " uses a thin atmospheric sheet. " + fallback;
+        }
+        record["sheet"] = detail;
         return "\n  (sheet \"" + path + "\" (radius " + number(sheet->radiusRatio) + ") (depth "
-            + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo 0.92 0.95 1))";
+            + number(sheet->depth) + ") (drift " + number(sheet->driftRadPerSec) + ") (albedo 0.92 0.95 1)"
+            + thickness + ")";
 #endif
     } catch (const std::exception& error) {
         return omit(QString::fromUtf8(error.what()));

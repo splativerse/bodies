@@ -3,13 +3,22 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <vector>
 
 namespace weather {
+struct Detail {
+    static constexpr int width = 512, height = width;
+    int repeats = 0;
+    std::vector<unsigned char> pixels;
+};
+
 struct Sheet {
     double radiusRatio = 1, depth = 0, driftRadPerSec = 0, phaseRad = 0;
+    double thicknessRatio = 0, probeLatitudeDeg = 0, probeLongitudeDeg = 0;
     static constexpr int width = 512, height = 256;
     std::vector<unsigned char> pixels;
+    Detail detail;
 };
 
 namespace pattern {
@@ -17,20 +26,43 @@ constexpr double pi = 3.14159265358979323846;
 inline double smooth(double u) { return u*u*(3-2*u); }
 inline double blend(double a, double b, double f) { return a+(b-a)*f; }
 
+inline double lattice(uint64_t seed, int a, int b, int c) {
+    uint64_t n = seed + uint64_t(a)*0x9e3779b97f4a7c15ULL + uint64_t(b)*0x632be59bd9b4e019ULL
+                      + uint64_t(c)*0x94d049bb133111ebULL;
+    n = (n^(n>>30))*0xbf58476d1ce4e5b9ULL;
+    n = (n^(n>>27))*0x94d049bb133111ebULL;
+    return double((n^(n>>31))>>40)/8388608. - 1.;
+}
+
 // Interpolate a repeatable three-dimensional field on the unit sphere.
 // Longitude is never used as a lattice coordinate, including at the seam.
 inline double noise(uint64_t seed, double x, double y, double z) {
     int i = int(std::floor(x)), j = int(std::floor(y)), k = int(std::floor(z));
-    const auto sample = [seed](int a, int b, int c) {
-        uint64_t n = seed + uint64_t(a)*0x9e3779b97f4a7c15ULL + uint64_t(b)*0x632be59bd9b4e019ULL
-                          + uint64_t(c)*0x94d049bb133111ebULL;
-        n = (n^(n>>30))*0xbf58476d1ce4e5b9ULL;
-        n = (n^(n>>27))*0x94d049bb133111ebULL;
-        return double((n^(n>>31))>>40)/8388608. - 1.;
-    };
     const double u = smooth(x-i), v = smooth(y-j), w = smooth(z-k);
-    const auto row = [&](int b, int c) { return blend(sample(i,b,c),sample(i+1,b,c),u); };
+    const auto row = [&](int b, int c) { return blend(lattice(seed,i,b,c),lattice(seed,i+1,b,c),u); };
     return blend(blend(row(j,k),row(j+1,k),v),blend(row(j,k+1),row(j+1,k+1),v),w);
+}
+
+// Both the displacement and the stretched wisps must join across the tile.
+inline double periodic(uint64_t key, int nx, int ny, double u, double v) {
+    const double x = (u-std::floor(u))*nx, y = (v-std::floor(v))*ny;
+    const int i = int(x), j = int(y);
+    const auto row = [&](int b) {
+        return blend(lattice(key,i,b,0),lattice(key,(i+1)%nx,b,0),smooth(x-i));
+    };
+    return blend(row(j),row((j+1)%ny),smooth(y-j));
+}
+
+inline double wisps(uint64_t key, double u, double v) {
+    const double x = u + .08*periodic(key,4,5,u,v) + .016*periodic(key+1,12,17,u,v);
+    const double y = v + .05*periodic(key+2,3,4,u,v) + .009*periodic(key+3,9,14,u,v);
+    // Leave contrast at scales below one band width (1/32 of a tile).
+    // Bend the small filaments around the same larger structures.
+    const double a = x + .008*periodic(key+10,24,38,x,y);
+    const double b = y + .006*periodic(key+11,16,26,x,y);
+    return .30*periodic(key+4,5,8,x,y) + .25*periodic(key+5,9,22,x,y)
+         + .23*periodic(key+6,15,50,x,y) + .21*periodic(key+7,33,106,a,b)
+         + .17*periodic(key+8,74,177,a,b) + .12*periodic(key+9,151,241,u,v);
 }
 
 // Use the same midlatitude length convention as the envelope provider.
@@ -90,14 +122,55 @@ inline bool distribute(Sheet& out, uint64_t key, double bands, double mean) {
     return std::isfinite(out.depth) && out.depth > 0;
 }
 
-// Bilinear centre of the equator at zero longitude, in the rotating host frame.
-inline double originDepth(const Sheet& field) {
-    constexpr int w = Sheet::width, h = Sheet::height;
-    const double u = w*(.5-field.phaseRad/(2*pattern::pi))-.5;
+inline void addDetail(Sheet& field, uint64_t key) {
+    if (!(field.thicknessRatio > 0)) return;
+    auto& tile = field.detail;
+    // Target a period of 32 slab widths at the equator. The same angular
+    // pitch in both directions requires an even number of repeats.
+    const double half = pattern::pi*field.radiusRatio/(32*field.thicknessRatio);
+    tile.repeats = 2*int(std::round(std::clamp(half,1.,8192.)));
+    constexpr int n = Detail::width, count = n*n;
+    std::vector<double> values(count);
+    for (int j=0; j<n; ++j) for (int i=0; i<n; ++i)
+        values[j*n+i] = pattern::wisps(key,(i+.5)/n,(j+.5)/n);
+    // Give the clear and opaque tails equal weight. Complementary ranks
+    // sum to 255 even after rounding, preserving a mean multiplier of one.
+    std::vector<int> order(count);
+    std::iota(order.begin(),order.end(),0);
+    std::sort(order.begin(),order.end(),[&](int a, int b) {
+        return values[a] == values[b] ? a < b : values[a] < values[b];
+    });
+    tile.pixels.resize(count);
+    for (int i=0; i<count/2; ++i) {
+        const double t = std::clamp(((i+.5)/count-.08)/.84,0.,1.);
+        const int byte = int(std::lround(255*pattern::smooth(t)));
+        tile.pixels[order[i]] = byte;
+        tile.pixels[order[count-1-i]] = 255-byte;
+    }
+}
+
+// Longitude wraps. The globe extends its edge rows to the poles, while
+// the detail repeats vertically as well.
+inline double bilinear(const auto& map, double x, double y, bool repeatY) {
+    const int w = map.width, h = map.height;
+    const double u = w*(x-std::floor(x))-.5;
+    const double v = repeatY ? h*(y-std::floor(y))-.5 : std::clamp(h*y-.5,0.,double(h-1));
     const int left = int(std::floor(u));
+    const int top = int(std::floor(v));
     const auto row = [&](int j) {
-        return pattern::blend(field.pixels[j*w+(left+w)%w],field.pixels[j*w+(left+1+w)%w],u-left);
+        return pattern::blend(map.pixels[j*w+(left+w)%w],map.pixels[j*w+(left+1+w)%w],u-left);
     };
-    return (row(h/2-1)+row(h/2))/510*field.depth;
+    return pattern::blend(row((top+h)%h),row((top+1)%h),v-top)/255;
+}
+
+inline double depthAt(const Sheet& field, double latitudeDeg, double longitudeDeg, bool resolved = false) {
+    const double u = .5 + longitudeDeg/360-field.phaseRad/(2*pattern::pi);
+    const double v = .5 - latitudeDeg/180;
+    const double depth = bilinear(field,u,v,false)*field.depth;
+    if (!resolved || !field.detail.repeats) return depth;
+    const double n = field.detail.repeats;
+    const double detail = bilinear(field.detail,u*n,v*n/2,true);
+    const double fade = pattern::smooth(std::clamp(std::cos(latitudeDeg*pattern::pi/180)/.10,0.,1.));
+    return depth*(1+(2*detail-1)*fade);
 }
 } // namespace weather

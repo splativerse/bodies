@@ -9,6 +9,7 @@ namespace weather {
 struct Parcel {
     double startK, startMoleFraction;
     double waterKgM2 = 0, iceKgM2 = 0, topK = 0, centroidM = 0;
+    double slabM = 0; // Zero when the pressure samples cannot resolve a width.
 };
 using Stock = std::array<Parcel,2>;
 
@@ -50,9 +51,11 @@ inline bool inventory(const Profile& dry, double gravity, double radius, double 
     const double heat = latent*water*k/R;
     double ice = 0, height = 0, temperature = parcel.startK;
     const auto& levels = dry.levels;
+    struct Node { double riseM = 0, iceKgM2 = 0; };
+    std::array<Node,std::tuple_size_v<decltype(dry.levels)>> nodes{};
     const double load = (levels.front().pressurePa-levels.back().pressurePa)/gravity;
     parcel.waterKgM2 = load*(total*water/mass);
-    parcel.iceKgM2 = parcel.centroidM = 0;
+    parcel.iceKgM2 = parcel.centroidM = parcel.slabM = 0;
     for (std::size_t i = 0; i < levels.size(); ++i) {
         const double p = levels[i].pressurePa;
         const double previousIce = ice, previousHeight = height;
@@ -70,12 +73,30 @@ inline bool inventory(const Profile& dry, double gravity, double radius, double 
             const double before = half*(previousIce*water/mass), after = half*(ice*water/mass);
             parcel.iceKgM2 += before + after;
             parcel.centroidM += before*previousHeight + after*height;
+            nodes[i-1].iceKgM2 += before;
+            nodes[i] = {height,after};
         }
     }
     if (!std::isfinite(parcel.waterKgM2) || !std::isfinite(parcel.iceKgM2) ||
         !std::isfinite(parcel.centroidM) || (total > 0 && parcel.waterKgM2 == 0) ||
         parcel.iceKgM2 > parcel.waterKgM2*(1+1e-12)) return false;
-    if (parcel.iceKgM2 > 0) parcel.centroidM /= parcel.iceKgM2;
+    if (parcel.iceKgM2 > 0) {
+        parcel.centroidM /= parcel.iceKgM2;
+        // Use the same pressure weights about the adjusted centroid. A
+        // single occupied node cannot resolve a spread, even with roundoff.
+        int occupied = 0;
+        double variance = 0;
+        for (const auto& node : nodes) {
+            if (node.iceKgM2 <= 0) continue;
+            ++occupied;
+            const double dz = node.riseM - parcel.centroidM;
+            variance += (node.iceKgM2/parcel.iceKgM2)*dz*dz;
+        }
+        // A uniform slab of full width w has variance w²/12. Keep both
+        // faces inside the modelled ascent without moving the centroid.
+        if (occupied >= 2 && std::isfinite(variance))
+            parcel.slabM = std::min({std::sqrt(12*variance),2*parcel.centroidM,2*(height-parcel.centroidM)});
+    }
     parcel.iceKgM2 = std::min(parcel.iceKgM2,parcel.waterKgM2);
     parcel.topK = temperature;
     return true;

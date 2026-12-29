@@ -238,16 +238,52 @@ in m/s, measured at the equator relative to the host. Zero is stationary.
 The lower ice mass times extinction sets the area mean vertical optical
 depth at that parcel's ice centroid.
 
+When the lesser trial retains ice at two or more heights, use the same
+trapezoid mass contributions to estimate the height variance about the
+centroid. A uniform slab of full width w has variance w²/12. Start with
+that equivalent width and shorten it symmetrically if either face would
+leave the ascent from the reference to half pressure. The centre and
+integrated optical depth stay fixed. The optional `thicknessRatio` is the
+resulting full width divided by the bulk body radius. With one occupied
+height the spread is unresolved and the sheet stays thin. The provider
+also retains a thin sheet if a face would touch the body or exceed twice
+its radius.
+
+For example, add `--set 'p5.level-east-wind=150 m/s'` and
+`--set 'p5.level-ice-extinction=6 m2/kg'` to the 5775 command above
+and inspect `bodies.column-ice-sheet`. Five occupied levels give an
+equivalent width of 1,872 m. The upper limit reduces it to 1,619 m
+around a centroid 3,238 m above the stated pressure level.
+
 The [spherical field](../modules/weather/sheet.h) distributes this mean
 over a 512 × 256 mask. The seed and host select the pattern. Rotation
 and wind set a characteristic band spacing when both are available.
 Normalisation weights each row by its area after quantisation.
-`bodies.column-ice-sheet` gives the peak vertical depth. Its `probe`
-samples the mask at zero latitude and longitude before GPU compression.
+`bodies.column-ice-sheet` gives the peak vertical depth of the coarse
+mask. Its `probe.opticalDepth` reports that depth along the direction of the
+sample point in the rotating body frame. For instance,
+`build/bin/sample p5 1 0 0 36000 0 p5` probes the equator at 90° east.
+At the centre or without a direction on the target, the probe defaults
+to 0° north, 0° east. Bilinear sampling wraps longitude and extends the
+edge rows to the poles. It uses the original mask before GPU compression.
 The pattern drifts rigidly by wind times elapsed seconds divided by
 layer radius. Rewinding changes the phase and preserves the map hash.
-The spatial pattern illustrates the supplied column. Local weather and
-vertical thickness remain unresolved.
+
+For a resolved slab, `detail` describes a second 512 × 512 repeating
+mask. Its period targets 32 slab widths at the equator. Divide the
+centroid circumference by this period and round to the nearest even
+`repeats` between 2 and 16,384. Use half as many periods from pole
+to pole. Warped noise at several scales produces illustrative wisps.
+Opposite ranks in the tile sum to 255, so its mean multiplier is exactly
+one before compression. The product with the coarse mask can still
+change the area mean slightly.
+
+`probe.resolvedDepth` includes this detail. Multiply the coarse depth
+by twice the linearly sampled tile value in [0,1]. Blend that multiplier
+back to one toward the poles using `smoothstep(0, 0.1, cos(latitude))`
+as the weight on the detail. Both masks share the same phase. The
+resolved depth can reach twice the coarse peak. These textures and the
+uniform slab do not predict local cloud boundaries or particle supply.
 
 ## Surface at a point
 

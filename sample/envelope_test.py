@@ -101,6 +101,13 @@ def column(seed, name, *settings, radius=0, replay=False, seconds=0):
     sheet = result["ice-sheet"]
     if sheet["value"] is not None:
         assert 0 <= sheet["value"] <= 100
+    if "thicknessRatio" in sheet:
+        assert sheet["value"] > 0 and 0 < sheet["thicknessRatio"] < 2*(sheet["radiusRatio"] - 1)
+        tile = sheet["detail"]
+        assert 2 <= tile["repeats"] <= 16384 and tile["repeats"] % 2 == 0
+        assert 0 <= sheet["probe"]["resolvedDepth"] <= 2*sheet["probe"]["opticalDepth"]
+    else:
+        assert "detail" not in sheet and "resolvedDepth" not in sheet.get("probe", {})
     for key in ("width", "height", "radiusRatio", "phaseRad", "driftRadPerSec", "probe", "rgbaSha256"):
         assert (key in sheet) == bool(sheet["value"])
     return body(raw, name), result
@@ -387,3 +394,65 @@ for seconds, speed, sheet in [(86400, 150, advanced), (86400, -150, backward),
     probe = sheet["probe"]
     assert probe["latitudeDeg"] == probe["longitudeDeg"] == 0
     assert 0 <= probe["opticalDepth"] <= sheet["value"]
+
+
+def check_slab(seed, name, carrier, molar, water, occupied, limit):
+    host, fields = column(seed, name, *carrier, *temperature, *trace(water, 2*water),
+                          f"level-molar-mass={molar} g/mol", "level-dry-exponent=0.28", east,
+                          "level-ice-extinction=1 m2/kg")
+    sheet = fields["ice-sheet"]
+    lesser = fields["ice-stock"]["cases"][0]
+    assert sheet["revision"] == "2" and sheet["value"] > 0
+    # Independently solve for adjusted temperature at each pressure.
+    # Assign each node half of each neighbouring pressure interval.
+    g, k, R = fields["gravity"]["value"], .28, 8.31446261815324
+    pressure = [level["pressurePa"] for level in fields["ice-lift"]["levels"]]
+    t = lesser["startK"]
+    total = lesser["startMoleFraction"] / (1-lesser["startMoleFraction"])
+    heat = 2.834e6 * .01801528 * k / R
+    ice = z = 0
+    samples = []
+    for i, p in enumerate(pressure):
+        if i:
+            cooled = t * (p/pressure[i-1])**k
+            z += R * (t-cooled) / (k * g * molar/1000)
+            t = cooled
+        base = t - heat*ice
+        lo, hi = base, base + heat*total
+        for _ in range(60):
+            t = (lo + hi)/2
+            saturation = ice_pa(t)
+            ice = max(0, total-saturation/(p-saturation)) if p > saturation else 0
+            if t < base + heat*ice:
+                lo = t
+            else:
+                hi = t
+        dp = (pressure[max(0,i-1)] - pressure[min(i+1,len(pressure)-1)])/2
+        if ice > 0:
+            samples.append((z, dp/g * ice*18.01528 / (molar + total*18.01528)))
+    assert len(samples) == occupied
+    mass = sum(weight for _, weight in samples)
+    centre = sum(h*weight for h, weight in samples)/mass
+    assert math.isclose(mass, lesser["iceKgM2"], rel_tol=1e-10)
+    assert math.isclose(centre, lesser["centroidM"], rel_tol=1e-10)
+    if occupied == 1:
+        assert "thicknessRatio" not in sheet and "unresolved" in sheet["validity"]
+        return
+    variance = sum((h-centre)**2*weight for h, weight in samples)/mass
+    widths = {"moment": math.sqrt(12*variance), "top": 2*(z-centre), "base": 2*centre}
+    assert min(widths, key=widths.get) == limit
+    bulk = host["radius"]["value"] * 6371000
+    assert math.isclose(sheet["thicknessRatio"]*bulk, widths[limit], rel_tol=1e-10)
+
+
+for water, count, limit in ((.0001, 5, "top"), (.002, 9, "moment"), (.005, 9, "base")):
+    check_slab(5775, "p5", (pressure, "level-radius=65650000 m"), 2.3, water, count, limit)
+check_slab(276, "p1", (), 28, .001, 1, None)
+check_slab(276, "p1", (), 28, .003, 3, "top")
+
+# The lower face would coincide with the bulk radius. Keep the optical
+# depth and the centre but omit a width outside the supported interval.
+_, touching = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
+                     *trace(.005, .01), molar, "level-dry-exponent=0.28", east, "level-ice-extinction=1 m2/kg")
+sheet = touching["ice-sheet"]
+assert sheet["value"] > 0 and "thicknessRatio" not in sheet and "radius range" in sheet["validity"]

@@ -6,7 +6,7 @@
 #include <QString>
 
 namespace weather {
-inline QString rgbaSha256(const Sheet& sheet) {
+inline QString rgbaSha256(const auto& sheet) {
     QByteArray pixels;
     pixels.reserve(4*int(sheet.pixels.size()));
     for (const auto value : sheet.pixels) {
@@ -65,7 +65,11 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             return graph::Value::nothing("Need the pressure and bulk radii");
         const double r = radius.number + low.centroidM;
         auto field = std::make_shared<weather::Sheet>();
-        field->radiusRatio = r/(bulk.number*stars::physics::earthRadius);
+        const double bodyRadiusM = bulk.number*stars::physics::earthRadius;
+        field->radiusRatio = r/bodyRadiusM;
+        const double width = low.slabM/bodyRadiusM;
+        if (width > 0 && field->radiusRatio-width/2 > 1 && field->radiusRatio+width/2 <= 2)
+            field->thicknessRatio = width;
         field->driftRadPerSec = wind.number/r;
         field->phaseRad = std::remainder(s.point.seconds*field->driftRadPerSec,2*stars::physics::pi);
         if (!(field->radiusRatio > 1 && field->radiusRatio <= 2 && std::abs(field->driftRadPerSec) <= 1 &&
@@ -77,11 +81,23 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
         if (!weather::distribute(*field,key,bands,low.iceKgM2*extinction.number) || field->depth > 100)
             return Observation::absent(Status::Unsupported,"Sheet peak optical depth outside (0,100]");
+        weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id));
+        const auto direction = radialSite(s,e);
+        if (direction.value.is()) {
+            field->probeLatitudeDeg = direction.value.list[0];
+            field->probeLongitudeDeg = direction.value.list[1];
+        }
         Observation out = field->depth;
         out.value.whole = field;
-        out.validity = "Peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
+        out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
                        "its ice centroid. Illustrative structure, rigid drift in the rotating body frame.";
+        if (field->thicknessRatio > 0)
+            out.validity += " Uniform slab from the ice variance, bounded by the ascent. Illustrative detail can double local depth.";
+        else if (width > 0)
+            out.validity += " Thin sheet, slab faces outside the supported radius range.";
+        else
+            out.validity += " Thin sheet, vertical spread unresolved.";
         return out;
-    },false,false,"1","Visible ice optical depth at the crest of the drifting field"});
+    },false,false,"2","Visible ice optical depth at the crest of the drifting field"});
 }
 } // namespace frames

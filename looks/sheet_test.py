@@ -16,6 +16,8 @@ except ImportError:
 system, sample, looks, plate, scenes = sys.argv[1:]
 legacy = "planet ground bare ice air\nsun toward\ndistant light picture track focus\nfar-lights\nepoch"
 forms = legacy.replace("picture", "picture sheet")
+bands = forms.replace("sheet", "sheet sheet-band")
+details = bands.replace("sheet-band", "sheet-band sheet-detail")
 
 
 def run(*args, data=None):
@@ -24,15 +26,71 @@ def run(*args, data=None):
 
 def registered(capabilities):
     schema = json.loads(run(looks, "--schema", "--ray-forms", capabilities))
-    return any(m["name"] == "bodies.ray.distant.sheet" for m in schema["extensions"])
+    return next((r["fields"] for m in schema["extensions"] if m["name"] == "bodies.ray.distant.sheet"
+                 for r in m["requires"] if r["type"] == "capability"), [])
 
 
-assert registered(forms) and not registered(legacy)
+assert registered(forms) == ["light", "picture", "sheet"]
+assert registered(bands) == [*registered(forms), "sheet-band"]
+assert registered(details) == [*registered(bands), "sheet-detail"]
+assert registered(details.replace("sheet-band ", "")) == registered(forms)
+assert not registered(legacy) and not registered(forms.replace("sheet", "sheet-band"))
 
 
-def test(seed, host, place, layer, maps):
-    def catalogue(*extra, keep=False):
-        flags = [arg for v in [*layer, "temperature-min=240 K", "temperature-max=250 K",
+def bilinear(pixels, u, v, repeat_y):
+    w, h = pixels.size
+    x, y = u*w-.5, v*h-.5
+    i, j = math.floor(x), math.floor(y)
+    return sum(pixels.getpixel((a % w, b % h if repeat_y else min(h-1, max(b, 0))))
+               * (1-abs(x-a)) * (1-abs(y-b)) for a in (i,i+1) for b in (j,j+1))/255
+
+
+def check_probes(raw, host, observed, path, tile_path):
+    if Image:
+        with Image.open(path) as image:
+            pixels = image.convert("L")
+        if tile_path:
+            info = observed["detail"]
+            with Image.open(tile_path) as image:
+                assert image.size == (info["width"], info["height"]) == (512, 512)
+                tile = image.convert("L")
+                rgba = image.convert("RGBA").tobytes()
+            assert hashlib.sha256(rgba).hexdigest() == info["rgbaSha256"]
+            assert 2*sum(tile.tobytes()) == 255*tile.width*tile.height
+            assert tile.getextrema() == (0, 255)
+    seam = math.degrees(observed["phaseRad"]) - 180
+    depths = []
+    for lat, lon in [(0, 0), (42.5, 72.25), (-23.1, seam), (-45, -135), (90, 0), (-90, 0), (87, 24),
+                     (15, 180), (15, -180)]:
+        a, b = map(math.radians, (lat, lon))
+        xyz = (math.cos(a)*math.sin(b), math.sin(a), math.cos(a)*math.cos(b))
+        target = json.loads(run(sample, host, *map(str, xyz), "36000", "0", host, data=raw))["targets"][0]
+        field = target["bodies.column-ice-sheet"]
+        probe = field["probe"]
+        assert field == dict(observed, probe=probe)
+        assert math.isclose(probe["latitudeDeg"], lat) and math.isclose(probe["longitudeDeg"], lon)
+        depths.append(probe["opticalDepth"])
+        assert ("resolvedDepth" in probe) == bool(tile_path)
+        if tile_path:
+            assert 0 <= probe["resolvedDepth"] <= 2*depths[-1]
+        if Image:
+            u = .5 + (b-observed["phaseRad"])/math.tau
+            v = .5 - lat/180
+            expected = bilinear(pixels, u, v, False)*field["value"]
+            assert math.isclose(depths[-1], expected, abs_tol=1e-12)
+            if tile_path:
+                n = info["repeats"]
+                sample_value = bilinear(tile, n*u, n*v/2, True)
+                t = min(1, math.cos(a)/.1)
+                multiplier = 1 + (2*sample_value-1)*t*t*(3-2*t)
+                assert math.isclose(probe["resolvedDepth"], expected*multiplier, abs_tol=1e-8)
+    assert depths[0] == observed["probe"]["opticalDepth"] and len(set(depths)) > 1
+    assert math.isclose(depths[-1], depths[-2], abs_tol=1e-12)
+
+
+def test(seed, host, place, layer, maps, resolved):
+    def catalogue(*extra, keep=False, profile=layer):
+        flags = [arg for v in [*profile, "temperature-min=240 K", "temperature-max=250 K",
                                "dry-exponent=0.28", *extra] for arg in ("--set", host + ".level-" + v)]
         return run(system, str(seed), "--with", "climate", *(["--keep"] if keep else []), *flags)
 
@@ -67,6 +125,8 @@ def test(seed, host, place, layer, maps):
     assert record["actual"] == "map" and record["picture"] == old["render"][host]["picture"]
     sheet = record["sheet"]
     assert sheet["actual"] == "sheet" and sheet["status"] == "available", sheet
+    assert sheet["geometry"] == "thin" and "thicknessRatio" not in sheet
+    assert any(sheet["reason"] in note for note in row["said"])
     assert sheet["epochSeconds"] == row["epochSeconds"] == 36000
     assert math.isclose(record["radius"] * record["metresPerUnit"], sheet["bodyRadiusM"], rel_tol=1e-5)
     target = json.loads(run(sample, host, "0", "0", "0", "36000", "0", host, data=raw))["targets"][0]
@@ -83,6 +143,31 @@ def test(seed, host, place, layer, maps):
     assert list(map(float, (radius, depth, drift))) == [sheet[k] for k in ("radiusRatio", "depth", "driftRadPerSec")]
     assert Path(path) == maps / sheet["picture"] and Path(path).parent == maps
     assert Path(path).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert not list(maps.glob("sheet-detail-*.png"))
+    capable = view(raw, bands)
+    rendered = capable["render"][host]["sheet"]
+    full = view(raw, details)
+    loaded = full["render"][host]["sheet"]
+    tile_path = None
+    if resolved:
+        assert "sheet-band" in sheet["reason"] and rendered["geometry"] == "band"
+        thickness = re.search(r"\(thickness (0\.\d+)\)\)", capable["scene"])[1]
+        assert float(thickness) == rendered["thicknessRatio"] == observed["thicknessRatio"] > 0
+        assert capable["scene"].replace(f" (thickness {thickness})", "") == scene
+        expected = dict(sheet, geometry="band", thicknessRatio=float(thickness))
+        del expected["reason"]
+        assert "sheet-detail" in rendered["detailReason"]
+        assert rendered == dict(expected, detailReason=rendered["detailReason"])
+        assert loaded == dict(expected, detail=loaded["detail"])
+        tile_path = maps / loaded["detail"]["picture"]
+        assert loaded["detail"] == dict(observed["detail"], picture=tile_path.name)
+        repeats = loaded["detail"]["repeats"]
+        assert repeats == 2*round(math.pi*sheet["radiusRatio"]/(32*float(thickness)))
+        assert full["scene"].replace(f' (detail "{tile_path}" {repeats})', "") == capable["scene"]
+    else:
+        assert "thicknessRatio" not in observed and "detail" not in observed and "unresolved" in sheet["validity"]
+        assert loaded == rendered == sheet and full["scene"] == capable["scene"] == scene
+    check_probes(raw, host, observed, path, tile_path)
     if Image:
         with Image.open(path) as image:
             assert image.size == (sheet["width"], sheet["height"]) == (512, 256)
@@ -96,7 +181,8 @@ def test(seed, host, place, layer, maps):
             mean = sum(a*b for a,b in zip(weights, rows))/(255*w*sum(weights))
             ice = target["bodies.column-ice-stock"]["value"][0]
             assert math.isclose(mean*sheet["depth"], ice*20, rel_tol=1e-10)
-    assert view(raw, seconds=0)["render"][host]["sheet"]["picture"] == sheet["picture"]
+    initial = view(raw, details, seconds=0)["render"][host]["sheet"]
+    assert initial["picture"] == sheet["picture"] and initial.get("detail") == loaded.get("detail")
     assert view(raw)["render"][host]["sheet"] == sheet
     reverse = view(catalogue("east-wind=-0.00000015 m/s", extinction))
     drift = re.search(r"\(drift (-0\.\d+)\)", reverse["scene"])[1]
@@ -109,15 +195,25 @@ def test(seed, host, place, layer, maps):
     if place == "globe":
         assert "(sheet " not in view(raw, destination="orbit")["scene"]  # local surface scene
     else:
+        # The inner face is 1 m above a 65,646,784 m sphere. The provider
+        # resolves it in double precision, but Ray's shader cannot.
+        near = catalogue(wind, "ice-extinction=1 m2/kg", profile=[
+            "pressure=100000 Pa", "radius=65646785 m", "molar-mass=2.3 g/mol",
+            "water-fraction-min=0.005", "water-fraction-max=0.01"])
+        limited = view(near, details)
+        thin = limited["render"][host]["sheet"]
+        assert thin["geometry"] == "thin" and "precision" in thin["reason"]
+        assert "thicknessRatio" not in thin and "detail" not in thin and "(thickness " not in limited["scene"]
         assert "refused" in json.loads(run(looks, host, "--at=0,0", "--scenes", scenes, "--ray-forms", forms, data=raw))
 
 
 with tempfile.TemporaryDirectory() as folder:
-    for seed, host, place, layer in [
+    for seed, host, place, layer, resolved in [
         (5775, "p5", "orbit", ["pressure=100000 Pa", "radius=65650000 m", "molar-mass=2.3 g/mol",
-                               "water-fraction-min=0.0001", "water-fraction-max=0.0002"]),
-        (276, "p1", "globe", ["molar-mass=28 g/mol", "water-fraction-min=0.001", "water-fraction-max=0.002"]),
+                               "water-fraction-min=0.0001", "water-fraction-max=0.0002"], True),
+        (276, "p1", "globe", ["molar-mass=28 g/mol", "water-fraction-min=0.001", "water-fraction-max=0.002"], False),
+        (276, "p1", "globe", ["molar-mass=28 g/mol", "water-fraction-min=0.003", "water-fraction-max=0.006"], True),
     ]:
-        maps = Path(folder) / host
+        maps = Path(folder) / f"{host}-{resolved}"
         maps.mkdir()
-        test(seed, host, place, layer, maps)
+        test(seed, host, place, layer, maps, resolved)
