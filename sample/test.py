@@ -106,7 +106,8 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "site-elevation", "site-grade-east", "site-grade-north", "site-grade", "site-aspect", "site-curvature", "site-relief",
     "envelope-level", "envelope-radius", "envelope-rotation", "envelope-wind", "envelope-latitude",
     "envelope-beta", "envelope-jet-spacing",
-    "column-pressure", "column-radius", "column-gravity", "column-mass")}
+    "column-pressure", "column-radius", "column-gravity", "column-mass",
+    "column-temperature", "column-water-fraction", "column-water-pressure")}
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 assert all(p["footprints"] == p["name"].startswith(("bodies.substrate-", "bodies.site-")) for p in schema["providers"])
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]

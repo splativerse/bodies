@@ -116,6 +116,33 @@ or frozen air makes the column inapplicable. A conflicting stated level
 leaves the result unknown. Query a point without a filter or footprint.
 The reference is global and the uncertainty is unquantified.
 
+### Gas bounds at one pressure level
+
+Add temperature and water vapour bounds to the same scenario. These are
+illustrative inputs. The generated world alone leaves them unknown.
+
+```sh
+build/bin/system 278 --set 'p7.level-pressure=100000 Pa' --set 'p7.level-radius=64000000 m' \
+  --set 'p7.level-temperature-min=240 K' --set 'p7.level-temperature-max=250 K' \
+  --set p7.level-water-fraction-min=0 --set p7.level-water-fraction-max=0.002 |
+  build/bin/sample p7 0 0 0 0 0 p7 |
+  jq '.targets[0] | with_entries(select(.key | startswith("bodies.column-")))'
+```
+
+| Observation | Inclusive bounds | Origin |
+| --- | --- | --- |
+| `bodies.column-temperature` | [240, 250] K | Stated |
+| `bodies.column-water-fraction` | [0, 0.002] mole fraction | Stated |
+| `bodies.column-water-pressure` | [0, 200] Pa | Ideal mixture, total pressure times each mole fraction |
+
+Each pair needs both endpoints in ascending order or equal. A water
+fraction of [0, 0] states dry gas. Missing or reversed endpoints leave
+that interval unknown. Water partial pressure requires a valid fraction
+and pressure reference and is independent of the temperature input.
+Changing the query height still returns bounds for the reference level
+alone. The sampler infers no vertical profile, full composition,
+condensation or motion.
+
 ## Surface at a point
 
 Within a rigid hierarchy the sampler composes the local transforms up to

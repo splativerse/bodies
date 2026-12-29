@@ -16,14 +16,19 @@ inline void install(graph::Module& module) {
         graph::Kinds worlds = 0;
         for (const auto& kind : m.kinds)
             if (kind.name == "planet" || kind.name == "moon") worlds |= kind.bit;
-        const auto input = [&](const char* key, const char* unit, const char* description) {
+        const auto input = [&](const char* key, const char* unit, const char* description,
+                               graph::Range range = {0,HUGE_VAL,true}) {
             m.rules.push_back({key,unit,worlds,description,
                 [](graph::Ask&) { return graph::Value::nothing("no stated atmospheric reference"); },
                 [key](graph::Graph&, graph::Entry& e) { return e.stated.count(key) || e.given.count(key); }});
-            m.ranges[key] = {0,HUGE_VAL,true};
+            m.ranges[key] = range;
         };
         input("level-pressure","Pa","Absolute atmospheric pressure at level-radius");
         input("level-radius","m","Distance from the body centre at level-pressure");
+        input("level-temperature-min","K","Inclusive lower gas temperature at the pressure reference");
+        input("level-temperature-max","K","Inclusive upper gas temperature at the pressure reference");
+        input("level-water-fraction-min","","Inclusive lower water vapour mole fraction at the pressure reference",{0,1});
+        input("level-water-fraction-max","","Inclusive upper water vapour mole fraction at the pressure reference",{0,1});
     });
 }
 } // namespace stars::column

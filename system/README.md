@@ -224,6 +224,13 @@ belong to `bodies.atmosphere.reference`. Supply both on the same planet
 or moon to [sample a pressure level](../sample/README.md#atmospheric-pressure-reference).
 This leaves the ground pressure and the visible envelope proxy unchanged.
 
+At the same reference, state either or both [gas intervals](../sample/README.md#gas-bounds-at-one-pressure-level).
+Use `level-temperature-min` and `level-temperature-max` in positive kelvin,
+and `level-water-fraction-min` and `level-water-fraction-max` as unitless
+water vapour mole fractions from 0 to 1. Endpoints are inclusive. Neither
+the planet's balance temperature nor its initial dry gas mixture supplies
+these bounds.
+
 The [clear gas provider](atmosphere.md) resolves molecular columns,
 scale heights and three-band optical depths. The guide shows how to
 vary pressure and absorption independently for the same world.

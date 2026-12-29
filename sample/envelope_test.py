@@ -78,12 +78,17 @@ module, = [m for m in json.loads(run(system, "--schema"))["extensions"]
 assert any(r["name"] == "gravity" and r["unit"] == "m/s2" for r in module["requires"])
 
 
-def column(seed, name, *settings, radius=0):
+def column(seed, name, *settings, radius=0, replay=False):
     args = [arg for prop in settings for arg in ("--set", name + "." + prop)]
-    raw = run(system, str(seed), "--with", "climate", *args)
+    if replay:
+        kept = run(system, str(seed), "--keep", *args)
+        raw = run(system, "-", "--with", "climate", source=kept)
+    else:
+        raw = run(system, str(seed), "--with", "climate", *args)
     data = run(sample, name, "0", "0", "0", "0", str(radius), name, source=raw)
     target = json.loads(data)["targets"][0]
-    units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2"}
+    units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2",
+             "temperature": "K", "water-fraction": "", "water-pressure": "Pa"}
     result = {key: target["bodies.column-" + key] for key in units}
     for key, obs in result.items():
         assert obs["unit"] == units[key] and obs["uncertainty"] is None
@@ -125,6 +130,46 @@ absent(5158, "p3", "unknown", pressure, "level-radius=1 m")
 for name in ("p3", "p9"):
     absent(10, name, "inapplicable")
     absent(10, name, "unknown", pressure, level)
-for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa"):
+
+# Independent inclusive intervals. The stated gas need not resemble the
+# world's balance temperature or the initial dry mixture.
+temperature = ("level-temperature-min=240 K", "level-temperature-max=250 K")
+water = ("level-water-fraction-min=0", "level-water-fraction-max=0.002")
+scenario = (pressure, level, *temperature, *water)
+assert all(deep[key]["status"] == gas[key]["status"] == "unknown"
+           for key in ("temperature", "water-fraction", "water-pressure"))
+absent(334, "p3", "unknown", *temperature, *water)
+absent(278, "p7", "unknown", pressure, *temperature, *water)
+absent(278, "p7", "unsupported", *scenario, radius=8)
+absent(10, "p3", "inapplicable", *temperature, *water)
+_, bounded = column(278, "p7", *scenario)
+assert bounded["temperature"]["value"] == [240, 250]
+assert bounded["water-fraction"]["value"] == [0, 0.002]
+assert bounded["temperature"]["origin"] == bounded["water-fraction"]["origin"] == "stated"
+assert bounded["water-pressure"]["origin"] == "follows"
+assert bounded["water-pressure"]["value"] == [0, 200]
+assert column(278, "p7", *scenario, replay=True)[1] == bounded
+_, lower_pressure = column(278, "p7", "level-pressure=50000 Pa", level, *water)
+assert lower_pressure["temperature"]["status"] == "unknown"
+assert lower_pressure["water-pressure"]["value"] == [0, 100]
+
+_, dry = column(5158, "p3", temperature[0], "level-temperature-max=240 K",
+                water[0], "level-water-fraction-max=0")
+assert dry["temperature"]["value"] == [240, 240]
+assert dry["water-fraction"]["value"] == dry["water-pressure"]["value"] == [0, 0]
+_, span = column(5158, "p3", water[0], "level-water-fraction-max=1")
+assert span["water-pressure"]["value"] == [0, gas["pressure"]["value"]]
+
+for incomplete in [(temperature[0],), ("level-temperature-min=260 K", temperature[1])]:
+    _, result = column(278, "p7", pressure, level, *incomplete, *water)
+    assert result["temperature"]["status"] == "unknown"
+    assert result["water-pressure"]["value"] == [0, 200]
+for incomplete in [(water[1],), ("level-water-fraction-min=0.01", water[1])]:
+    _, result = column(278, "p7", pressure, level, *temperature, *incomplete)
+    assert result["water-fraction"]["status"] == result["water-pressure"]["status"] == "unknown"
+    assert result["temperature"]["value"] == [240, 250]
+for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
+                "level-temperature-min=0 K", "level-temperature-max=245 Pa",
+                "level-water-fraction-min=-0.1", "level-water-fraction-max=1.01"):
     rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
     assert rejected.returncode, invalid
