@@ -88,6 +88,34 @@ Values are independent of the requested point. No local pressure, weather or
 uncertainty interval is implied. The same query on p2 returns an unknown jet
 spacing and p1 reports that the layer is inapplicable on exposed ground.
 
+### Atmospheric pressure reference
+
+Supply a spherical pressure level in the host frame. This example uses
+an explicit scenario on a groundless hydrogen planet.
+
+```sh
+build/bin/system 278 --set 'p7.level-pressure=100000 Pa' --set 'p7.level-radius=64000000 m' |
+  build/bin/sample p7 0 0 0 0 0 p7 |
+  jq '.targets[0] | with_entries(select(.key | startswith("bodies.column-")))'
+```
+
+The [reference provider](column.h) returns the stated pressure and radius
+as `bodies.column-pressure` and `bodies.column-radius`. It estimates
+`bodies.column-gravity` at 284.73 m/s² and `bodies.column-mass` at
+351.21 kg/m² **above** that level. Gravity scales with inverse radius
+squared outside the bulk sphere. The mass estimate uses pressure divided
+by gravity and assumes a thin hydrostatic column. Below the bulk radius
+the enclosed mass is unresolved. No weather, cloud height or landing
+surface follows from this reference.
+
+Without both values a hydrogen envelope's column remains unknown.
+For retained gas over ground, omitting both selects the initial pressure
+at the bulk radius. On 5158 p3 this gives 136,648 Pa before climate
+adjustments. Supplying only one value leaves the pair unknown. Lost
+or frozen air makes the column inapplicable. A conflicting stated level
+leaves the result unknown. Query a point without a filter or footprint.
+The reference is global and the uncertainty is unquantified.
+
 ## Surface at a point
 
 Within a rigid hierarchy the sampler composes the local transforms up to

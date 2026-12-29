@@ -2,6 +2,7 @@
 #include "../system/physics.h"
 #include "../system/envelope.h"
 #include "sea.h"
+#include "column.h"
 #include "scene/scene.h"
 #include <algorithm>
 #include <cmath>
@@ -228,6 +229,7 @@ void registerProviders(graph::Providers& p) {
     }, false, false, "1", "Normal irradiance without attenuation"});
     p.add({"bodies.sea-covered", "", seaHosts, uniformSea, false, false, "1", "Projection onto uniform whole-body coverage"});
     registerSea(p);
+    column::install(p);
     for (const auto& field : stars::envelope::fields) {
         p.add({std::string("bodies.") + field.key, field.unit, Planet | Moon, [field](Sample& s, Entry& e) {
             if (s.graph.get(e,"ground").text == "yes")

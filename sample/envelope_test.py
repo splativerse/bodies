@@ -71,3 +71,60 @@ for key in list(row):
     if key.startswith("envelope-"):
         del row[key]
 assert bands("\n".join(map(json.dumps, rows)).encode()) is None  # legacy wind guess
+
+# A pressure datum does not imply a solid surface or known local weather.
+module, = [m for m in json.loads(run(system, "--schema"))["extensions"]
+           if m["name"] == "bodies.atmosphere.reference"]
+assert any(r["name"] == "gravity" and r["unit"] == "m/s2" for r in module["requires"])
+
+
+def column(seed, name, *settings, radius=0):
+    args = [arg for prop in settings for arg in ("--set", name + "." + prop)]
+    raw = run(system, str(seed), "--with", "climate", *args)
+    data = run(sample, name, "0", "0", "0", "0", str(radius), name, source=raw)
+    target = json.loads(data)["targets"][0]
+    units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2"}
+    result = {key: target["bodies.column-" + key] for key in units}
+    for key, obs in result.items():
+        assert obs["unit"] == units[key] and obs["uncertainty"] is None
+        assert (obs["value"] is not None) == (obs["status"] == "available")
+    return body(raw, name), result
+
+
+def absent(seed, name, status, *settings, **options):
+    _, fields = column(seed, name, *settings, **options)
+    assert all(v["status"] == status and v["none"] for v in fields.values()), fields
+
+
+pressure, level = "level-pressure=100000 Pa", "level-radius=64000000 m"
+for partial in ([], [pressure], [level]):
+    absent(278, "p7", "unknown", *partial)
+for name in ("p1", "p3"):
+    absent(334, name, "unknown")
+absent(278, "p7", "unsupported", pressure, level, radius=8)
+host, deep = column(278, "p7", pressure, level)
+assert host["ground"]["value"] == "no" and host["pressure"].get("value") is None
+assert host["envelope-jet-spacing"] == groundless["envelope-jet-spacing"]
+assert deep["pressure"]["origin"] == deep["radius"]["origin"] == "stated"
+assert deep["pressure"]["value"] == 100000 and deep["radius"]["value"] == 64000000
+g = host["gravity"]["value"] * (host["radius"]["value"] * 6371000 / 64000000)**2
+assert math.isclose(deep["gravity"]["value"], g, rel_tol=1e-5)
+assert math.isclose(deep["mass"]["value"], 100000/g, rel_tol=1e-5)
+_, half = column(278, "p7", "level-pressure=50000 Pa", level)
+assert half["mass"]["value"] * 2 == deep["mass"]["value"]
+_, below = column(278, "p7", pressure, "level-radius=60000000 m")
+assert below["pressure"]["value"] == 100000
+assert below["gravity"]["status"] == below["mass"]["status"] == "unsupported"
+
+land, gas = column(5158, "p3")
+assert land["pressure"]["value"] != land["climate-pressure"]["value"]
+assert math.isclose(gas["pressure"]["value"], 1e5*land["pressure"]["value"], rel_tol=1e-5)
+assert math.isclose(gas["mass"]["value"], gas["pressure"]["value"]/land["gravity"]["value"], rel_tol=1e-5)
+absent(5158, "p3", "unknown", pressure)
+absent(5158, "p3", "unknown", pressure, "level-radius=1 m")
+for name in ("p3", "p9"):
+    absent(10, name, "inapplicable")
+    absent(10, name, "unknown", pressure, level)
+for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa"):
+    rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
+    assert rejected.returncode, invalid

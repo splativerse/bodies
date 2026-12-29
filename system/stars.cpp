@@ -8,6 +8,7 @@
 #include "thermal.h"
 #include "molecular.h"
 #include "envelope.h"
+#include "column.h"
 #include "companions.h"
 #include "../climate/rows.h"
 #include <cmath>
@@ -113,6 +114,7 @@ Module make() {
     thermal::install(m);
     molecular::install(m);
     envelope::install(m);
+    column::install(m);
     companions::install(m);
     material::install(m);
     wind::install(m);

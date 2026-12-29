@@ -219,6 +219,11 @@ Partial coverage and unresolved phase leave the estimate unavailable.
 
 ## Molecular atmosphere
 
+The optional inputs `level-pressure` in Pa and `level-radius` in metres
+belong to `bodies.atmosphere.reference`. Supply both on the same planet
+or moon to [sample a pressure level](../sample/README.md#atmospheric-pressure-reference).
+This leaves the ground pressure and the visible envelope proxy unchanged.
+
 The [clear gas provider](atmosphere.md) resolves molecular columns,
 scale heights and three-band optical depths. The guide shows how to
 vary pressure and absorption independently for the same world.
