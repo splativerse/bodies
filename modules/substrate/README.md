@@ -144,6 +144,29 @@ This approximates exposed blocks at a slope break. It cannot identify a
 fault, fold or formation age. It advances no sediment, infers no water
 and does not require a climate history. See the [paired survey](https://github.com/splativerse/splativerse/blob/main/docs/reference/milestone-6.md#where-do-boulders-collect).
 
+## How much of the bank is connected?
+
+A `Relief` with `profileM` adds three interior heights on each spoke.
+Start at the centre, read towards the edge and stop at the first flat
+or descending interval. A high ridge across a dip cannot supply this
+cell. Use those four connected rises for the uphill opportunity and
+directional bias. The original four edge heights still measure
+curvature and retention. This is a local approximation.
+
+The largest connected rise bounds the thickness of a hypothetical
+detached piece. For an aspect ratio *a* and thickness ratio *b* the
+corresponding long axis is at most rise / (*a* × *b*). A thin slab can
+extend farther than a thick one at the same rise. Apply this cap before
+sampling size, alongside any supplied source limit. Preserve the recipe
+minimum. A bank too low to supply a complete block leaves its block area
+unresolved. Chips and grains can still fit. With the profile absent, keep
+the edge-only rule. Dry ice and frozen water ignore the mineral profile.
+
+The ordinary profile reaches the edge of one cell. This does not
+measure joint spacing, trace distant sources or establish ice transport.
+The constraint applies to the sampled physical axes before Looks
+selects and fits an approximate display mesh. See the [live comparison](https://github.com/splativerse/splativerse/blob/main/docs/reference/milestone-6.md#what-fits-below-a-bank).
+
 ## How large a block can a source supply?
 
 Use `placeFromSource` for a supplied mineral source. Keep ordinary

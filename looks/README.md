@@ -357,6 +357,11 @@ runs on both delivery levels that include blocks. The measurement
 does not change the seven numbers in a cell. Older requests or resources
 keep the previous rule. A malformed active stencil fails the request.
 Block labels include `placement: relief-1` when the rule applies.
+With `blockProfile: 1` and both height arrays, each `profileM` row
+adds three heights from centre to edge in each of the four directions,
+12 numbers in total. The provider applies the [connected rise](../modules/substrate/README.md#how-much-of-the-bank-is-connected)
+to the sampling distribution. The block label also reports
+`sizeModel: bank-1`. Older readers and resources retain edge placement.
 Frozen water and dry ice retain their earlier placement.
 
 The worker resolves the population and material grid before applying

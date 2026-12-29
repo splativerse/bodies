@@ -126,6 +126,56 @@ void checkSource(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
     }
 }
 
+void checkBank(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
+    auto scenario = rules;
+    scenario.blockAreaSpread = .70;
+    auto square = cell;
+    square.relief = Relief{0., {2,2,2,2}};
+    auto& profile = square.relief->profileM.emplace();
+    const auto run = [&](const SurfaceEstimate& site) {
+        auto p = place(square,site,scenario,limits);
+        auto area = p.residualCover->at(2);
+        for (const auto& b : p.fragments)
+            if (b.layer==Layer::Block)
+                area += M_PI/4*b.axesM[0]*b.axesM[1]/(square.widthM*square.widthM);
+        CHECK(std::abs(area-site.cover.value.list[2])<1e-12);
+        return p.fragments;
+    };
+    // Every direction has a high edge but a trench before it.
+    profile.fill({-.25,.5,1.});
+    const auto trench = run(rock), icy = run(ice);
+    CHECK(!trench.empty() && trench.front().layer==Layer::Chip);
+    profile.fill({.5,1.,1.5});
+    const auto intact = run(rock), cold = run(ice);
+    CHECK(intact.front().layer==Layer::Block);
+    CHECK(std::equal(icy.begin(),icy.end(),cold.begin(),cold.end(),same));
+    auto legacy = square;
+    legacy.relief->profileM.reset();
+    const auto prior = place(legacy,rock,scenario,limits).fragments;
+    CHECK(std::equal(intact.begin(),intact.end(),prior.begin(),prior.end(),same));
+
+    // The first reversal cuts off the higher ridge. A thin slab can
+    // still have a long horizontal dimension. Repeat above a shifted datum.
+    profile.fill({.2,.4,.3});
+    auto ledge = run(rock);
+    CHECK(ledge.front().layer==Layer::Block);
+    for (const auto& b : ledge)
+        if (b.layer==Layer::Block) CHECK(b.axesM[2]<=.4+1e-12 && b.axesM[0]>.4);
+    square.relief->centreM += 10;
+    square.relief->edgesM.fill(12.);
+    profile.fill({10.2,10.4,10.3});
+    auto shifted = run(rock);
+    CHECK(ledge.size()==shifted.size());
+    for (size_t i=0;i<ledge.size();++i) {
+        CHECK(ledge[i].id==shifted[i].id);
+        CHECK(std::abs(ledge[i].axesM[2]-shifted[i].axesM[2])<1e-12);
+    }
+    profile[1][2]=NAN;
+    bool refused = false;
+    try { run(rock); } catch (const std::invalid_argument&) { refused=true; }
+    CHECK(refused);
+}
+
 void checkRelief(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
     const auto blocks = [&](const SurfaceEstimate& site, Cell square) {
         auto result = place(square,site,rules,{6,0,0});
@@ -185,6 +235,7 @@ int main(int argc, char** argv) try {
         CHECK(contact(kept,site->host,0,-1.).cover.status==Status::Unknown);
     }
     CHECK(contact(R"({"id":"star","seed":10})","p13",0,1.).cover.value.list==frozen.cover.value.list);
+    checkBank(rock,dryIce);
     checkRelief(rock,dryIce);
     checkSource(rock,dryIce);
     verify(rock,Support::Ground,rules);

@@ -12,6 +12,9 @@ namespace substrate {
 struct Relief {
     double centreM;
     std::array<double,4> edgesM; // -x, +x, -y, +y
+    // Same four directions. Three interior heights from centre to edge.
+    using Profile = std::array<std::array<double,3>,4>;
+    std::optional<Profile> profileM = {};
 };
 struct Cell {
     std::string id; // stable grid revision, face and indices within the host

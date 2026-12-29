@@ -1,4 +1,5 @@
 #include "placement.h"
+#include <limits>
 #include <numeric>
 
 namespace substrate {
@@ -12,6 +13,7 @@ double unit(uint64_t key) { return double(graph::mixed(key) >> 11) * 0x1p-53; }
 // loose material. The scale parameters are grades, not transport rates.
 struct BlockExposure {
     double chance, xBias, yBias;
+    std::optional<double> bankHeightM;
 
     double at(double x, double y) const {
         return std::clamp(chance*(1 + x*xBias + y*yBias),0.,1.);
@@ -20,21 +22,38 @@ struct BlockExposure {
 
 BlockExposure exposure(const Relief& relief, double widthM) {
     double rise[4];
+    const double half = widthM/2;
     for (int i=0; i<4; ++i) {
         rise[i] = (relief.edgesM[i]-relief.centreM)/(widthM/2);
         if (!std::isfinite(rise[i])) throw std::invalid_argument("Invalid block relief");
     }
+    // Retention includes the downslope side. Only a continuously
+    // rising profile can supply a block from higher ground.
+    const double bend = ((rise[0]+rise[1])+(rise[2]+rise[3]))/4;
+    if (relief.profileM) {
+        for (int i=0; i<4; ++i) {
+            double top = relief.centreM;
+            bool connected = true;
+            for (double z : relief.profileM->at(i)) {
+                if (!std::isfinite(z-relief.centreM)) throw std::invalid_argument("Invalid bank profile");
+                connected = connected && z>top;
+                if (connected) top=z;
+            }
+            if (connected) top=std::max(top,relief.edgesM[i]);
+            rise[i]=(top-relief.centreM)/half;
+        }
+    }
     // A high bank supplies an opportunity. A convex crest sheds blocks,
     // a break to a gentler slope or a hollow tends to retain them.
     const double bank = std::max({0.,rise[0],rise[1],rise[2],rise[3]});
-    const double bend = ((rise[0]+rise[1])+(rise[2]+rise[3]))/4;
     const double opportunity = .04+.96*std::clamp(bank/.14,0.,1.);
     const double retention = std::clamp(.45+bend/.04,0.,1.);
     // Bias the existing proposals toward the foot of an uphill bank.
     // Opposing equal banks cancel. Avoid a fixed target at every cell centre.
     const auto up = [&](int i){ return std::max(0.,rise[i]); };
     const double scale = .8/std::max(.04,up(0)+up(1)+up(2)+up(3));
-    return {opportunity*retention,scale*(up(1)-up(0)),scale*(up(3)-up(2))};
+    return {opportunity*retention,scale*(up(1)-up(0)),scale*(up(3)-up(2)),
+            relief.profileM ? std::optional<double>(bank*half) : std::nullopt};
 }
 
 bool valid(const FragmentScenario& scenario) {
@@ -129,6 +148,8 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
         blocks = exposure(*cell.relief,cell.widthM);
         out.count.validity = "Mineral block exposure estimated from nearby banks and local relief. No transport history.";
     }
+    if (blocks && blocks->bankHeightM)
+        out.count.validity += " Assumed local detachment. Sampled uphill rise bounds block thickness.";
     if (sourceLimitM) out.count.validity += " Block spans limited by a supplied source and intact piece size.";
     auto seed = graph::keyed(site.bodySeed,"substrate.fragments/1");
     for (auto part : {&site.point.reality,&site.point.revision,&site.host,&cell.id,&scenario.revision,&material})
@@ -154,10 +175,17 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
             const auto key = graph::mixed(graph::mixed(seed+i)+slot);
             const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
             double scale = i==0 ? 1 + scenario.blockAreaSpread*(2*unit(key+5)-1) : 1;
-            if (i==0 && sourceLimitM) {
+            const double thicknessRatio = scenario.minThicknessRatio +
+                (scenario.maxThicknessRatio-scenario.minThicknessRatio)*unit(key+3);
+            if (i==0 && (sourceLimitM || (blocks && blocks->bankHeightM))) {
                 // major = diameter * sqrt(scale / aspect). Truncate the
                 // distribution before sampling to avoid a pile at the cap.
-                const double ratioLimit = *sourceLimitM / diameter;
+                // The thickness of the original slab is major * aspect *
+                // thicknessRatio. Preserve thin slabs from low banks.
+                double limit = sourceLimitM.value_or(std::numeric_limits<double>::infinity());
+                if (blocks && blocks->bankHeightM)
+                    limit = std::min(limit, *blocks->bankHeightM / (aspect*thicknessRatio));
+                const double ratioLimit = limit / diameter;
                 const double upper = ratioLimit*ratioLimit*aspect;
                 const double lower = 1-scenario.blockAreaSpread;
                 if (upper < lower) continue; // no complete block at this aspect
@@ -180,8 +208,7 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
             })) continue;
             occupied.push_back({x,y,radius});
             if (emitted >= cap[i]) continue;
-            const double thickness = minor*(scenario.minThicknessRatio +
-                (scenario.maxThicknessRatio-scenario.minThicknessRatio)*unit(key+3));
+            const double thickness = minor*thicknessRatio;
             out.fragments.push_back({"fragment-1-"+std::to_string(key),static_cast<Layer>(i),x,y,{major,minor,thickness},
                                      thickness*scenario.burialFraction,360*unit(key+4)});
             residual[i+2] -= share;

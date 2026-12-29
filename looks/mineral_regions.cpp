@@ -65,7 +65,7 @@ struct MineralRegions::State {
     substrate::FragmentScenario rules = substrate::exampleScenario();
     std::string host, reality, revision;
     double seconds, radius;
-    bool frozen, icy = false, plates, surveyed, relief;
+    bool frozen, icy = false, plates, surveyed, relief, profile;
     substrate::ShoreHost shore;
     std::optional<FragmentReference> reference;
     RGB color{};
@@ -82,7 +82,9 @@ struct MineralRegions::State {
         : host(input["body"].toString().toStdString()), revision(input["terrainRevision"].toString().toStdString()),
           seconds(scalar(input["seconds"])), radius(scalar(input["physicalRadiusM"])), frozen(input["frozen"].toBool()),
           plates(input["plateFragments"].toInt()==1), surveyed(input.contains("dryGrade")),
-          relief(input.contains("reliefStencil") && (plates || surveyed)) {
+          relief(input.contains("reliefStencil") && (plates || surveyed)),
+          profile(relief && input.contains("blockProfile")) {
+        if (profile && input["blockProfile"]!=1) throw std::runtime_error("Unsupported block profile");
         if (relief && input["reliefStencil"]!=1) throw std::runtime_error("Unsupported relief stencil");
         if (surveyed && (input["dryGrade"]!=1 || frozen || plates))
             throw std::runtime_error("Unsupported dry grade revision or surface");
@@ -186,6 +188,9 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
     const bool relief = state->relief && !state->icy && request.contains("reliefM");
     const auto stencil = request["reliefM"].toArray();
     if (relief && stencil.size()!=cells*cells) throw std::runtime_error("Incomplete relief survey");
+    const bool profile = relief && state->profile && request.contains("profileM");
+    const auto profiles = request["profileM"].toArray();
+    if (profile && profiles.size()!=cells*cells) throw std::runtime_error("Incomplete bank profiles");
     const bool facts=request["facts"].toBool();
     quint8 block=0, chip=0;
     if (facts && !occupied)
@@ -206,6 +211,12 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
             const auto edges = stencil[i].toArray();
             if (edges.size()!=4) throw std::runtime_error("Expected four terrain edge heights");
             cell.relief = {height,{scalar(edges[0]),scalar(edges[1]),scalar(edges[2]),scalar(edges[3])}};
+        }
+        if (profile) {
+            const auto values = profiles[i].toArray();
+            if (values.size()!=12) throw std::runtime_error("Expected twelve intermediate heights");
+            auto& taps = cell.relief->profileM.emplace();
+            for (int j=0;j<12;++j) taps[j/3][j%3]=scalar(values[j]);
         }
         std::optional<substrate::SurfaceEstimate> sample;
         if (state->plates) {
@@ -230,7 +241,9 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
             QJsonObject label{{"material",QString::fromStdString(site.material.value.text)},
                               {"phase",QString::fromStdString(site.phase.value.text)},{"layer","block"}};
             if (relief) label["placement"]="relief-1";
+            if (profile) label["sizeModel"]="bank-1";
             block=records.label(label);
+            label.remove("sizeModel");
             label.remove("placement");
             label["layer"]="chip";
             chip=records.label(label);

@@ -253,6 +253,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
     QJsonObject summary{{"id",id},{"host",input["body"]},{"seconds",input["seconds"]},
                         {"prototypeCount",resources.declarations.size()},{"regionWidth",128}};
     if (input.contains("dryGrade")) summary["dryGrade"]=input["dryGrade"];
+    if (input.contains("blockProfile")) summary["blockProfile"]=input["blockProfile"];
     if (input.contains("reliefStencil")) summary["reliefStencil"]=input["reliefStencil"];
     if (!support.isEmpty()) summary["support"]=support;
     else {
@@ -310,7 +311,10 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
         if (plate) input["plateFragments"]=1;
         else input["frozen"]=frozen;
         if (dry) input["dryGrade"]=1;
-        if (dry || plate) input["reliefStencil"]=1;
+        if (dry || plate) {
+            input["reliefStencil"]=1;
+            input["blockProfile"]=1;
+        }
         input["physicalRadiusM"]=body["radius"].toObject()["value"].toDouble()*stars::physics::earthRadius;
         input["terrainRevision"]=plate ? surface::plateSea(sea).terrain() :
             frozen ? "frozen-sea-1" : scene.terrain["id"].toString();

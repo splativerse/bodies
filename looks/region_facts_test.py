@@ -64,7 +64,23 @@ def _check_relief(looks, resource, manifest, request, plain):
 
     dense = list(blocks(high))
     assert len(dense) > max(len(list(blocks(low))), len(list(blocks(level))))
+    assert manifest['blockProfile'] == 1
+    connected = dict(toe, profileM=[[5.5,6,6.5]*4]*64)
+    divided = dict(toe, profileM=[[4.9,6,6.5]*4]*64)
+    same, split, inspected, missing, short, invalid = run(
+        resource, connected, divided, dict(connected, facts=True),
+        dict(connected, profileM=[]), dict(connected, profileM=[[6]*11]*64),
+        dict(connected, profileM=[[6]*11+[None]]*64))
+    assert same == high and not list(blocks(split))
+    assert any(label.get('sizeModel')=='bank-1' and label['layer']=='block'
+               for label in inspected.pop('facts')['labels'])
+    assert same == inspected and all('error' in p for p in (missing,short,invalid))
+    prior = resource.with_name('prior.json')
+    prior.write_text(json.dumps({k:v for k,v in manifest.items() if k!='blockProfile'}))
+    assert run(prior, divided)==[high]
     if "key" not in manifest:
+        coarse, = run(resource, dict(connected, woodyOnly=True))
+        assert list(_records(coarse)) == dense
         coarse, short, invalid = run(resource, dict(toe, woodyOnly=True),
                                      dict(toe, reliefM=[[7]*4]*63), dict(toe, reliefM=[[7]*3]*64))
         assert list(_records(coarse)) == dense

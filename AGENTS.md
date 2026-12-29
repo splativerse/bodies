@@ -25,7 +25,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   Use the standard launcher at arbitrary sites for visual checks.
 
 - For mineral blocks check relief at fixed grade, datum shifts, rotated
-  banks, hidden area and legacy replay. Run `substrate-fragments`,
+  banks, hidden area and legacy replay. For the intermediate heights
+  compare an uninterrupted rise with the same edge across a dip, a
+  thin ledge and the dry ice control. Run `substrate-fragments`,
   `looks-fragments` and `looks-stream-replay`. Compare the application
   block survey against complete searches including the empty disk.
 
