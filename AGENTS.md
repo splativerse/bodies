@@ -9,7 +9,7 @@ different responsibilities. Keep each usable with its declared dependencies.
   time, provenance and the difference between zero and unavailable data.
 - Resolve populations before mesh budgets. Keep plant morphology in Life,
   geology independent of Life and resource serialization in Looks.
-  Run `ctest --test-dir build -R 'region-|coastal-placement|looks-fragment|looks-stream-replay|substrate|lithos|landscape|liquid-shelf|soil|regolith'`.
+  Run `ctest --test-dir build -R 'region-|coastal-placement|looks-fragment|looks-stream-replay|substrate|lithos|landscape|liquid-shelf|soil|regolith|system-loose-survey|sampled-loose|slope-mobility'`.
   For fragment shape changes compare the scene resource ID and the
   placement digest separately. Check both solid and planted surfaces.
   Check the rotated seam, clock reversal, linked parent and identical records

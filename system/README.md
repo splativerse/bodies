@@ -217,6 +217,30 @@ has no local measurements behind it. The graph records the assumption in
 `note`. An author can state a different value independently of `sea-index`.
 Partial coverage and unresolved phase leave the estimate unavailable.
 
+## A local survey of loose material
+
+The `bodies.surface.loose-survey` extension lets an author describe one
+circular area per planet or moon. Use body-fixed latitude (north positive)
+and longitude (east positive) in degrees, then the surface distance from
+the centre to the edge in metres. The disk and its inputs stay fixed as
+the observer and clock move.
+
+```sh
+./build/bin/system 5158 --set 'p3.loose-latitude=22.7011208 degree' \
+  --set 'p3.loose-longitude=-151.4149915 degree' --set 'p3.loose-radius=125 m' \
+  --set 'p3.loose-depth=0.25 m' --set 'p3.loose-friction=0.15' \
+  --set 'p3.loose-resistance=0.02 m/s2'
+```
+
+These are illustrative values. The disk needs a positive radius. The
+three material inputs are independent and nonnegative. `loose-depth`
+gives the available thickness in metres. `loose-friction` gives a
+dimensionless coefficient. `loose-resistance` adds a resisting
+acceleration in m/s². Explicit zero means no contribution from that
+term. An omitted property stays unknown. The generator never assigns
+these properties from a material name or from the
+[regolith exchange scenario](../modules/regolith/README.md).
+
 ## Molecular atmosphere
 
 The optional inputs `level-pressure` in Pa and `level-radius` in metres

@@ -109,6 +109,78 @@ static void requireInterface(Module& m, Providers& p, const char* extension) {
     m.extend(extension,m.extensions.at(source),[](auto&){});
 }
 
+// A stated material disk is independent of the terrain footprint and of
+// the illustrative shore exchange. Use the same sphere as the terrain.
+namespace {
+struct Disk {
+    double latitude, longitude, radiusM, distanceM;
+};
+
+bool stated(const Value& v) {
+    return v.origin == Origin::Stated && v.is() && !v.isText && v.list.empty() && std::isfinite(v.number);
+}
+
+Observation looseAt(Sample& s, Entry& e, const char* field) {
+    const auto& phase = s.inspect(e.id,"bodies.interface-phase");
+    if (!phase.value.is()) return phase;
+    if (phase.value.text != "solid")
+        return Observation::absent(Status::Inapplicable,"Requires exposed solid ground");
+    const auto& lat = s.graph.get(e,"loose-latitude");
+    const auto& lon = s.graph.get(e,"loose-longitude");
+    const auto& radius = s.graph.get(e,"loose-radius");
+    if (!stated(lat) || !stated(lon) || !stated(radius))
+        return Observation::absent(Status::Unknown,"Need a stated loose material survey centre and radius");
+    const auto& survey = s.inspect(e.id,grid);
+    if (!survey.value.is()) return survey;
+    const auto patch = std::static_pointer_cast<const Landscape>(survey.value.whole);
+    if (!patch) return Observation::absent(Status::Missing,"No landscape reference sphere");
+    if (std::abs(lat.number) > 90 || std::abs(lon.number) > 180 ||
+        radius.number <= 0 || radius.number > places::pi*patch->radiusM)
+        return Observation::absent(Status::Unsupported,"Invalid material disk on the terrain reference sphere");
+    const double y = lat.number * places::pi/180, a = lon.number * places::pi/180;
+    const double c = std::abs(lat.number) == 90 ? 0 : std::cos(y);
+    const places::Vec centre{c*std::sin(a),std::sin(y),c*std::cos(a)};
+    const double distance = patch->radiusM * std::atan2(places::length(places::cross(centre,patch->up)),
+                                                       places::dot(centre,patch->up));
+    // Allow round-off when the two directions describe the same point at ±180°.
+    if (radius.number < places::pi*patch->radiusM &&
+        distance+s.point.radius > radius.number + 1e-14*patch->radiusM)
+        return Observation::absent(Status::Unsupported,"Footprint extends beyond the declared material disk");
+    const auto& value = s.graph.get(e,field);
+    if (!stated(value) || value.number < 0)
+        return Observation::absent(Status::Unknown,std::string("Need a nonnegative stated number for ") + field);
+    Observation out = value.number;
+    out.value.whole = std::make_shared<const Disk>(Disk{lat.number,lon.number,radius.number,distance});
+    out.resolutionM = 2*radius.number;
+    out.validity = "Stated uniform disk in the body frame. Fixed through time, with no terrain exchange applied.";
+    return out;
+}
+}
+
+void registerLoose(Module& m, Providers& p) {
+    constexpr auto source = "bodies.surface.interface";
+    if (!m.extensions.count(source) || !m.extensions.count("bodies.surface.loose-survey"))
+        throw std::invalid_argument("Loose material observations require an interface and a declared survey");
+    const auto* phase = p.find("bodies.interface-phase");
+    if (!phase || !phase->unit.empty() || (phase->kinds & hosts) != hosts ||
+        !phase->footprints || !phase->acceptsResolution)
+        throw std::invalid_argument("Loose material requires the phase at the survey resolution");
+    auto needs = m.extensions.at(source);
+    for (auto kind : {"planet","moon"})
+        for (auto [name,unit] : {std::pair{"loose-latitude","degree"}, {"loose-longitude","degree"},
+             {"loose-radius","m"}, {"loose-depth","m"}, {"loose-friction",""}, {"loose-resistance","m/s2"}})
+            needs.push_back({Requirement::Property,kind,name,unit});
+    m.extend("bodies.surface.loose-material",needs,[](auto&){});
+    const auto add = [&](const char* name, const char* unit, const char* method) {
+        p.add({std::string("bodies.")+name,unit,hosts,[name](Sample& s,Entry& e) {
+            return looseAt(s,e,name);
+        },true,true,"1",method});
+    };
+    add("loose-depth","m","Declared thickness of loose material within the survey disk");
+    add("loose-friction","1","Declared coefficient of friction within the survey disk");
+    add("loose-resistance","m/s2","Declared extra resisting acceleration within the survey disk");
+}
+
 // Match the centre and four tips of the soil footprint, independent of grid density.
 void registerRegolith(Module& m, Providers& p) {
     requireInterface(m,p,"bodies.surface.regolith");
@@ -294,7 +366,12 @@ void registerExposure(Module& m, Providers& p) {
 
 void describe(QJsonObject& out, const Observation& obs, const Provider& rule) {
     if (!obs.value.whole) return;
-    if (rule.name == grid) {
+    if (rule.name == "bodies.loose-depth" || rule.name == "bodies.loose-friction" ||
+        rule.name == "bodies.loose-resistance") {
+        const auto disk = std::static_pointer_cast<const Disk>(obs.value.whole);
+        out["survey"] = QJsonObject{{"latitudeDeg",disk->latitude},{"longitudeDeg",disk->longitude},
+                                     {"radiusM",disk->radiusM},{"distanceM",disk->distanceM}};
+    } else if (rule.name == grid) {
         const auto p = std::static_pointer_cast<const Landscape>(obs.value.whole);
         QJsonArray heights;
         for (double z : p->groundM) heights.append(z);

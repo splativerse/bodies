@@ -9,6 +9,7 @@
 #include "molecular.h"
 #include "envelope.h"
 #include "column.h"
+#include "loose.h"
 #include "companions.h"
 #include "../climate/rows.h"
 #include <cmath>
@@ -115,6 +116,7 @@ Module make() {
     molecular::install(m);
     envelope::install(m);
     column::install(m);
+    loose::install(m);
     companions::install(m);
     material::install(m);
     wind::install(m);

@@ -1,6 +1,7 @@
 #include "frames.h"
 #include "landscape.h"
 #include <regolith/loads.h>
+#include <regolith/mobility.h>
 #include "../modules/surface/landscape.h"
 #include "thermal.h"
 #include "lift.h"
@@ -17,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <algorithm>
 #include <iostream>
 #include <iterator>
 
@@ -190,6 +192,15 @@ int main(int argc, char** argv) try {
         surface::registerLandscape(module,providers,frames::radialSite,probe);
         landscape::registerInterface(module,providers);
         regolith::registerLoads(module, providers, stars::Planet | stars::Moon);
+        landscape::registerLoose(module,providers);
+        auto needs = module.extensions.at("bodies.surface.loose-material");
+        for (const auto& requirement : module.extensions.at("bodies.surface.slope-load")) {
+            if (std::none_of(needs.begin(),needs.end(),[&](const auto& r) {
+                return r.type == requirement.type && r.kind == requirement.kind &&
+                       r.name == requirement.name && r.unit == requirement.unit && r.fields == requirement.fields;
+            })) needs.push_back(requirement);
+        }
+        regolith::registerMobility(module,providers,stars::Planet | stars::Moon,needs);
         landscape::registerRegolith(module,providers);
         landscape::registerShelf(module,providers);
         landscape::registerDrainage(module,providers);

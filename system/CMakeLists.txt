@@ -25,6 +25,8 @@ if(BODIES_TESTS)
     target_link_libraries(system_test stars)
     add_test(NAME system COMMAND system_test 10000 ${CMAKE_CURRENT_SOURCE_DIR})
     if(Python3_Interpreter_FOUND)
+        add_test(NAME system-loose-survey COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/loose_test.py
+                 $<TARGET_FILE:system>)
         add_test(NAME system-biosphere COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/biosphere_test.py
                  $<TARGET_FILE:system> ${BIOSPHERE_ENABLED})
     endif()

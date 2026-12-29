@@ -112,3 +112,34 @@ body's reference gravity neglects local mass anomalies, altitude, rotation
 and tides. These components do not establish surface strength or movement.
 The [controlled slope comparison](https://github.com/splativerse/splativerse/blob/main/tests/terrain_guide/README.md#hold-the-slope-fixed-and-vary-gravity)
 uses them independently of the loose layer scenario.
+
+## Survey a loose layer
+
+Use [the optional survey inputs](../../system/README.md) to ask what would
+happen if a particular loose material covered a region. Each planet or moon
+can have one circular survey fixed in its own frame. Its centre and radius
+use the terrain reference sphere. Values stay fixed as the clock advances.
+
+The `bodies.surface.loose-material` provider checks for solid ground at the
+centre and requires the entire footprint to fit inside the disk. Each
+available observation carries the disk diameter in `resolutionM` and a
+`survey` record with centre coordinates, radius and arc distance to the
+query centre. Missing stated inputs are unknown. An incomplete overlap
+is unsupported. A submerged centre makes the calculation inapplicable.
+
+The independent `bodies.surface.mobility` provider accepts compatible
+observations from other sources. Its two results use the terrain footprint
+diameter. Gravity components must match this diameter, and the material
+inputs must cover at least that much ground.
+
+- `bodies.slope-excess` = max(0, downhill − friction × normal − resistance).
+  Friction is dimensionless. Both gravity components, the additional
+  resisting acceleration and the result are in m/s².
+- `bodies.loose-active` is 1 when depth in metres and excess are both
+  positive. A stated zero depth rules out onset even with unknown friction.
+  Missing depth leaves onset unknown even with positive excess.
+
+This static test assumes a uniform material and a planar slope. It omits
+fluid forces. The separate coastal exchange experiment's initial
+`regolith-depth` supplies no evidence for these inputs. Predicting
+transport or changing placement would require a time evolution model.
