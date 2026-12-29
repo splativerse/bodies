@@ -7,7 +7,7 @@ import struct
 import subprocess
 
 
-def inspect(looks, folder, scene, radius, revision, measurements):
+def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, coarse=False):
     resource = Path(folder) / "surface.json"
     resource.write_text(scene["files"]["surface.json"])
     manifest = json.loads(resource.read_text())
@@ -19,8 +19,10 @@ def inspect(looks, folder, scene, radius, revision, measurements):
             v = math.tan((z+.5)/8*math.pi/131072)
             norm = math.hypot(u, v, 1)
             survey = cells if 0 <= x < 8 and 0 <= z < 8 else halo
-            survey.append([u/norm, -v/norm, 1/norm, 5, 0, .1, 0])
+            survey.append([u/norm, -v/norm, 1/norm, 5, 0, grade, 0])
     request = dict(home=[4, 54613, 32768], radiusM=radius, cells=cells, halo=halo)
+    if coarse:
+        request["woodyOnly"] = True
     queries = [request, dict(request, facts=True)]
     if measurements == ["heightM"] or plates:
         queries.append(dict(request, facts=True, cells=[p[:3]+[-1, 0, .1, 1] for p in cells]))

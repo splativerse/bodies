@@ -236,6 +236,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
     scene.text.replace(location,location+" (scatter \"surface.scatter.json\")");
     QJsonObject summary{{"id",id},{"host",input["body"]},{"seconds",input["seconds"]},
                         {"prototypeCount",resources.declarations.size()},{"regionWidth",128}};
+    if (input.contains("dryGrade")) summary["dryGrade"]=input["dryGrade"];
     if (!support.isEmpty()) summary["support"]=support;
     else {
         summary["pool"]=input["pool"];
@@ -290,6 +291,7 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
     if (mineral || plate) {
         if (plate) input["plateFragments"]=1;
         else input["frozen"]=frozen;
+        if (dry) input["dryGrade"]=1;
         input["physicalRadiusM"]=body["radius"].toObject()["value"].toDouble()*stars::physics::earthRadius;
         input["terrainRevision"]=plate ? surface::plateSea(sea).terrain() :
             frozen ? "frozen-sea-1" : scene.terrain["id"].toString();

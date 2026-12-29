@@ -111,15 +111,31 @@ with tempfile.TemporaryDirectory() as cache:
     caps = forms.replace("fragment-v1", "scatter-v1 scatter-layered scatter-prototypes scatter-stream scatter-solid-stream")
     unsupported = scene(rock, "p5", caps=caps.replace(" scatter-layered", ""), worker=looks)
     assert "surfaceStream" not in unsupported and "surface.json" not in unsupported.get("files", {})
-    for catalogue, host, material, radius in [(rock, "p5", "mineral", 2095517), (frozen, "p13", "water", 6371000)]:
+    for catalogue, host, material in [(rock, "p5", "mineral"), (rock, "p4.m1", "ice"), (frozen, "p13", "water")]:
         streamed = scene(catalogue, host, caps=caps, worker=looks)
+        manifest = json.loads(streamed["files"]["surface.json"])
+        radius = 6371000 if material=="water" else round(manifest["physicalRadiusM"])
+        assert manifest.get("dryGrade") == streamed["surfaceStream"].get("dryGrade") == (None if material=="water" else 1)
         shape = streamed["fragmentShape"]
         assert shape["provider"] == "lithos" and shape["level"] == 2 and shape["assumptions"]
         assert shape["form"] == ("freezing" if material == "water" else "fresh-fracture")
         meshes = [text for name, text in streamed["files"].items() if name.endswith(".obj")]
         assert len(meshes) == 24 and all(mesh.count("\nf ") == 320 for mesh in meshes)
-        items = inspect(looks, cache, streamed, radius, "substrate.fragments/1/visible-2",
-                        ["majorM", "minorM", "thicknessM", "burialM"])
+        def survey(**options):
+            return inspect(looks, cache, streamed, radius, "substrate.fragments/1/visible-2",
+                           ["majorM", "minorM", "thicknessM", "burialM"], **options)
+        items = survey()
+        blocks = {k:v for k,v in items.items() if not v[2]}
+        assert survey(coarse=True) == blocks
+        if material == "water":
+            assert survey(grade=1.) == items
+        else:
+            steep = survey(grade=1., coarse=True)
+            assert steep.items() < blocks.items()
+            # Old resources keep the half-degree relief estimate.
+            del manifest["dryGrade"]
+            streamed["files"]["surface.json"] = json.dumps(manifest)
+            assert survey(grade=0.) == survey(grade=1.)
         for label, parent, chip, (major, minor, thick, burial) in items.values():
             assert parent is None and major >= minor >= thick > burial >= 0
             assert label == dict(material=material, phase="solid", layer="chip" if chip else "block")

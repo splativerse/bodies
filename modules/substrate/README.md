@@ -33,6 +33,25 @@ unresolved. The frozen sea estimate assumes level support. It leaves the
 height and the local slope to the surface implementation. Ice grain sizes
 and mineral fragment sizes are illustrative in both cases.
 
+### Dry sites with a local terrain normal
+
+For a surveyed dry mineral or icy site, call
+`substrate::estimateAtGrade(world, providers, point, grade)` from
+[providers.h](providers.h) with the host as the point frame. The
+query registers `bodies.terrain-grade` for that one cell. Supply rise over
+run at its centre. Level ground gives a grade of zero.
+The independent `bodies.substrate-slope` observation retains its broad
+half-degree baseline. A local normal cannot supply missing material,
+phase or relief evidence.
+
+After those checks, `bodies.substrate-cover` evaluates the existing
+partition at the local grade. At fixed location and filter width, changing
+grade from 0 to 1 halves the area shares of blocks, chips and fines.
+Exposed base and outcrops take up the difference. Counts also depend on
+the area of each trial fragment and the cell budget. This is an
+illustrative exposure model. It cannot establish sediment transport,
+rounding or how much material accumulated downslope.
+
 ### Rocky shores with a local survey
 
 On a rocky host with a partial liquid sea, `substrate::estimate` stays

@@ -3,20 +3,24 @@
 #include "../../sample/frames.h"
 #include <fstream>
 #include <iostream>
+#include <numeric>
 
 using namespace substrate;
 using graph::Status;
 #define CHECK(cond) do { if (!(cond)) throw std::runtime_error(#cond); } while (false)
 
 namespace {
-SurfaceEstimate contact(const std::string& source, const std::string& target, double seconds = 0) {
+SurfaceEstimate contact(const std::string& source, const std::string& target, double seconds = 0,
+                        std::optional<double> grade = {}) {
     auto module = frames::world();
     graph::Providers providers;
     registerProviders(module,providers,frames::radialSite);
     auto data = graph::fromLines(module,source);
     graph::Graph world(module,data.seed,std::move(data.statements),data.kept);
     world.parts.insert("climate");
-    graph::Sample sample(world,providers,{target,{0,0,1},seconds,8,1,"catalog","one"});
+    graph::Point point{target,{0,0,1},seconds,8,1,"catalog","one"};
+    if (grade) return estimateAtGrade(world,providers,point,*grade);
+    graph::Sample sample(world,providers,point);
     return estimate(sample,target);
 }
 
@@ -72,6 +76,19 @@ int main(int argc, char** argv) try {
     auto frozen = contact(R"({"id":"star","seed":10})","p13");
     CHECK(rock.material.value.text=="mineral" && dryIce.material.value.text=="ice");
     CHECK(frozen.material.value.text=="water" && frozen.slope.status==Status::Unknown);
+    for (const auto* site : {&rock,&dryIce}) {
+        const auto flat = contact(kept,site->host,0,0.);
+        const auto steep = contact(kept,site->host,0,1.);
+        CHECK(steep.slope.value.number==site->slope.value.number && steep.slope.resolutionM==site->slope.resolutionM);
+        CHECK(steep.cover.resolutionM==site->cover.resolutionM);
+        const auto& a = flat.cover.value.list;
+        const auto& b = steep.cover.value.list;
+        CHECK(a.size()==5 && b.size()==5 && b[0]>a[0] && b[1]>a[1]);
+        CHECK(std::abs(std::accumulate(b.begin(),b.end(),0.)-1.) < 1e-12);
+        for (int i=2;i<5;++i) CHECK(a[i]>0 && std::abs(a[i]-2*b[i])<1e-12);
+        CHECK(contact(kept,site->host,0,-1.).cover.status==Status::Unknown);
+    }
+    CHECK(contact(R"({"id":"star","seed":10})","p13",0,1.).cover.value.list==frozen.cover.value.list);
     verify(rock,Support::Ground,rules);
     verify(dryIce,Support::Ground,rules);
     verify(frozen,Support::FrozenSea,rules);
@@ -89,6 +106,8 @@ int main(int argc, char** argv) try {
         CHECK(result.fragments.empty() && result.support==Support::None);
     };
     missing(contact(kept,"p12"),Status::Unknown); // partial sea
+    missing(contact(kept,"p12",0,.4),Status::Unknown);
+    missing(contact(kept,"p4",0,.4),Status::Inapplicable);
     // The same world can have local evidence in a ground survey.
     const graph::Point point{"p12",{0,0,6371000},0,8,16,"kept","plates"};
     const auto here = site(0,0,6371000,42);

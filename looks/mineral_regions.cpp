@@ -65,21 +65,25 @@ struct MineralRegions::State {
     substrate::FragmentScenario rules = substrate::exampleScenario();
     std::string host, reality, revision;
     double seconds, radius;
-    bool frozen, icy = false, plates;
+    bool frozen, icy = false, plates, surveyed;
     substrate::ShoreHost shore;
     std::optional<FragmentReference> reference;
     RGB color{};
 
-    substrate::SurfaceEstimate estimate(double x, double y, double z, double widthM) {
-        graph::Sample query(*world,providers,{host,{x*radius,y*radius,z*radius},seconds,widthM/2,
-                                             1.,reality,revision});
+    substrate::SurfaceEstimate estimate(double x, double y, double z, double widthM,
+                                        std::optional<double> grade = {}) {
+        graph::Point point{host,{x*radius,y*radius,z*radius},seconds,widthM/2,1.,reality,revision};
+        if (grade) return substrate::estimateAtGrade(*world,providers,std::move(point),*grade);
+        graph::Sample query(*world,providers,std::move(point));
         return substrate::estimate(query,host);
     }
 
     explicit State(const QJsonObject& input)
         : host(input["body"].toString().toStdString()), revision(input["terrainRevision"].toString().toStdString()),
           seconds(scalar(input["seconds"])), radius(scalar(input["physicalRadiusM"])), frozen(input["frozen"].toBool()),
-          plates(input["plateFragments"].toInt()==1) {
+          plates(input["plateFragments"].toInt()==1), surveyed(input.contains("dryGrade")) {
+        if (surveyed && (input["dryGrade"]!=1 || frozen || plates))
+            throw std::runtime_error("Unsupported dry grade revision or surface");
         if (input["version"].toInt()!=1 || host.empty() || revision.empty() ||
             (plates ? input.contains("frozen") : !input["frozen"].isBool()) || !(radius>0))
             throw std::runtime_error("Invalid solid surface resource");
@@ -187,7 +191,7 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
         const auto c = samples[i].toArray();
         if (c.size()!=7) throw std::runtime_error("Incomplete solid surface measurement");
         const double a = scalar(c[0]), b = scalar(c[1]), d = scalar(c[2]);
-        // Plates use this measured grade. Dry maps use the relief estimate.
+        // Frozen seas and legacy dry resources keep their original estimates.
         const double height = scalar(c[3]), sea = scalar(c[4]), grade = scalar(c[5]), wet = scalar(c[6]);
         if (!(std::abs(std::hypot(a,b,d)-1.)<1e-5) || !(height+displayed>0) ||
             !std::isfinite(height-sea) || grade<0 || wet<0 || wet>1)
@@ -202,7 +206,7 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
             sample = substrate::exposedMineral(state->shore,point,here,{height,sea,grade,wet,
                 occupied ? occupied->fines[i] : 0.,occupied ? occupied->mat[i] : 0.});
             if (!sample) continue;
-        } else sample = state->estimate(a,b,d,widthM);
+        } else sample = state->estimate(a,b,d,widthM,state->surveyed ? std::optional{grade} : std::nullopt);
         const auto& site = *sample;
         const auto limits = state->plates ? substrate::Limits{2,coarse ? 0 : 8,0}
                                           : substrate::Limits{6,coarse ? 0 : 18,0};

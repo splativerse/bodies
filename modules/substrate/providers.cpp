@@ -1,5 +1,5 @@
 #include "providers.h"
-#include "distribution.h"
+#include "placement.h"
 #include "../../system/sea_material.h"
 #include "../../system/stars.h"
 
@@ -9,7 +9,8 @@ using graph::Entry, graph::Observation, graph::Sample, graph::Status, graph::Val
 using surface::relief::Shape, surface::relief::Odds;
 constexpr auto hosts = stars::Planet | stars::Moon;
 constexpr auto materialKey = "bodies.substrate-material", phaseKey = "bodies.substrate-phase",
-               slopeKey = "bodies.substrate-slope", coverKey = "bodies.substrate-cover";
+               slopeKey = "bodies.substrate-slope", coverKey = "bodies.substrate-cover",
+               gradeKey = "bodies.terrain-grade";
 
 bool scalar(const Value& v) {
     return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number);
@@ -124,19 +125,47 @@ Observation estimate(Sample& s, Entry& e, Project project, bool slopeOnly) {
         return out;
     }
     double referenceGrade = 0;
+    bool measured = false;
     if (!sea) {
         const auto& slope = s.inspect(e.id,slopeKey);
         if (!slope.value.is()) return slope;
         referenceGrade = slope.value.number;
+        // Preserve the broad survey and its support checks. A local normal
+        // refines only the partition of an already confirmed dry surface.
+        const auto& grade = s.inspect(e.id,gradeKey);
+        if (grade.status != Status::Missing) {
+            if (!grade.value.is()) return grade;
+            if (!scalar(grade.value) || grade.value.number < 0)
+                return Observation::absent(Status::Unknown,"Invalid terrain grade");
+            referenceGrade = grade.value.number;
+            measured = true;
+        }
     }
     const auto areas = cover(here,type != "mineral",referenceGrade,s.point.radius,filter);
     Observation out = std::vector<double>(areas.begin(),areas.end());
     out.resolutionM = filter;
     out.validity = sea ? "Estimated ice cover assuming a level frozen sea. No measured slope, transport or sublimation."
+                       : measured ? "Estimated dry cover at surveyed centre grade. No measured fractures, transport or weathering."
                        : "Estimated dry cover at broad centre grade. No measured fractures, transport or weathering.";
     return out;
 }
 } // namespace
+
+SurfaceEstimate estimateAtGrade(graph::Graph& world, graph::Providers p, graph::Point point, double grade) {
+    // This registry lives for exactly one query. It cannot supply another
+    // cell's normal on the next request, even when the host stays the same.
+    p.add({gradeKey,"1",hosts,[grade](Sample& s, Entry& e) {
+        if (&e!=&s.frame)
+            return Observation::absent(Status::Inapplicable,"Terrain grade belongs to the surveyed host");
+        if (!std::isfinite(grade) || grade < 0)
+            return Observation::absent(Status::Unknown,"Invalid terrain grade");
+        Observation out = grade;
+        out.validity = "Rise over run from the cell centre terrain normal. Baseline unresolved.";
+        return out;
+    },true,true,"1","Terrain grade at the surveyed cell centre"});
+    Sample sample(world,p,std::move(point));
+    return estimate(sample,sample.point.frame);
+}
 
 void registerProviders(graph::Module& m, graph::Providers& p, Project project) {
     if (!project) throw std::invalid_argument("substrate needs a surface projection");

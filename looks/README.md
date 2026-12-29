@@ -283,6 +283,15 @@ Each cell holds a unit direction in three components, ground and sea
 heights in metres, grade and wet fraction. See the [region
 sampler](../sample/README.md) for neighboring measurements.
 
+On dry mineral and icy ground, `dryGrade: 1` in the resource and
+`surfaceStream` receipt selects [cover at the supplied centre
+grade](../modules/substrate/README.md#dry-sites-with-a-local-terrain-normal).
+Detailed pages and their block-only summaries use the same 64 cell
+measurements. The resource hash reflects the choice of grade source.
+Candidate IDs and prototype meshes retain their original keys. Dry
+resources without this field use the original half-degree relief slope.
+A frozen sea still assumes a level interface.
+
 For living surfaces, `placementRevision` in the receipt and resource
 selects Life's root placement rules. Revision 3 uses the expected crown
 area over supported sizes. The worker reads older resources without that
