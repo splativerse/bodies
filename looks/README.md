@@ -522,8 +522,9 @@ features painted on that map can remain visible underneath.
 Inspect `render.<id>.sheet` for the provider revision, status and actual
 representation. A rendered sheet carries peak optical depth, radius ratio,
 drift in radians per second and the SHA-256 of its uncompressed RGBA pixels.
-The PNG stores the same linear mask in each colour channel, with
-opaque alpha. Ray applies the drift at the selected epoch. The albedo
+For an 8-bit mask the PNG repeats the linear value in each colour channel
+with opaque alpha. Regional masks use the two-byte encoding below.
+Ray applies the drift at the selected epoch. The albedo
 `(0.92 0.95 1)` is illustrative. Zero depth, missing data or missing renderer
 support leave the map alone and include a reason. Local terrain, family
 views and quick previews do not generate a sheet.
@@ -541,7 +542,9 @@ seasonal step and centroid. Peak depth can be hundreds of times the
 depth around a pole. The 1,024 × 512 mask uses `sheet-depth16` and
 `(precision 16)`. Each PNG pixel encodes the unsigned linear value in
 red (high byte) and green (low byte). Blue repeats red and alpha is 255.
-Ray unpacks before filtering. The digest covers the decoded RGBA bytes.
+Ray unpacks `(256 × red + green) / 65535` before filtering. The digest
+covers the decoded RGBA bytes. Compare the [provider's local depth](../modules/weather/README.md)
+with the mask at the same phase and body coordinates.
 A reader without this capability receives an explicit omission. Existing
 single bands, supplied gas and fine detail keep their original encoding.
 

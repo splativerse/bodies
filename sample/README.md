@@ -28,7 +28,7 @@ Give it one asset ID or one generator ID and a complete coordinate triple. Use s
 ## Request and result
 
 ```text
-sample FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl
+sample [--with=regional-ice] [--with=landscape] [--with=biosphere] FRAME X Y Z SECONDS RADIUS [--sources=irradiance] [--resolution=M] [--reality=ID --revision=ID] TARGET... < world.jsonl
 ```
 
 The point is a local displacement from FRAME in metres. Time is signed simulation seconds since the generated snapshot. RADIUS is the nonnegative footprint radius in metres.
@@ -151,8 +151,12 @@ and no mass. A missing climate solution leaves the entire field unavailable.
 The unitless `value` counts supported rows including known zero. A count
 of zero means no lift could be evaluated. Rows are evenly spaced in
 latitude and represent unequal areas. The field supplies no optical depth.
-Ordinary queries omit this extension. A directed query with the option
-also computes the independent point observation.
+With the option, every requested target gets the regional field. A directed
+query also computes the independent point observation. Without the option,
+only a target with a stated `level-ice-source` gets the field. See
+[provider registration](../modules/README.md#inspect-provider-registration)
+for the schema and [regional optics](../modules/weather/README.md) for a
+comparison of local and area-weighted values.
 
 ### Atmospheric pressure reference
 
@@ -941,7 +945,7 @@ The first command describes the ordinary star system. The second includes the sc
 
 ## Seasonal communities on land
 
-Build the [optional profile](../system/README.md#scenario-biosphere) and select it on both commands. Supply an absolute path to the terrain probe described above. From the Bodies checkout, run
+Build the [optional profile](../system/README.md#search-for-a-scenario-biosphere) and select it on both commands. Supply an absolute path to the terrain probe described above. From the Bodies checkout, run
 
 ```sh
 export SPLATIVERSE_TERRAIN_PROBE="$(realpath ../ray/build/wind_fetch)"

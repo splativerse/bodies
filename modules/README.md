@@ -1,10 +1,54 @@
-# Rendering adapters
+# Physical models, providers and rendering adapters
+
+Use [system](../system/README.md) for properties of a generated body,
+[sample](../sample/README.md) for observations in a frame at a given time,
+and [Looks](../looks/README.md) to turn selected values into scene instructions.
+You can inspect a provider's results without a renderer.
+
+| Question | Where to start |
+| --- | --- |
+| How much ice can a parcel retain, and how does that affect light? | [Weather](weather/README.md) |
+| What lies under a footprint? | [Ground shape](landform/README.md), [substrate](substrate/README.md), [rock formation and wear](lithos/README.md) |
+| Where can loose material and water collect? | [Regolith](regolith/README.md), [drainage](drainage/README.md), [soil](soil/README.md), [submerged beds](liquid/README.md) |
+| What blocks the light? | [Terrain exposure](exposure/README.md), [stellar debris](debris/README.md) |
+
+## Inspect provider registration
+
+The [sampler](../sample/main.cpp) assembles the selected providers before
+evaluating targets. An extension declares the graph properties, units and
+relationships it needs through `Module::extend`. A provider registered
+with `Providers::add` names the observation, its target kinds, output unit
+and sampling options. Inspect both entries from the Bodies checkout with
+`jq` and a Qt 6 Core build.
+
+```sh
+build/bin/sample --with=regional-ice --schema |
+  jq '(.extensions[] | select(.name == "bodies.atmosphere.regional-ice")),
+      (.providers[] | select(.name == "bodies.column-regional-ice"))'
+```
+
+The [regional extension](../sample/epoch_ice.h) requires a planet's
+climate, orbit and relationship to a star. Its provider returns a count
+and accepts neither a footprint nor a resolution override. Omit
+`--with=regional-ice` from the schema query and both entries disappear.
+During a [real query](../sample/README.md#all-climate-latitudes-at-one-time),
+a planet with an explicit regional ice source also selects the provider.
+Registration alone cannot establish that a given atmosphere supports the model.
+
+Other profiles select different observations. `sample --with=landscape`
+adds the [terrain survey](../sample/README.md#survey-the-horizon-and-potential-drainage).
+With the [optional Life build](../system/README.md#search-for-a-scenario-biosphere),
+`system --with biosphere` selects a world occurrence scenario and
+`sample --with=biosphere` adds [local community observations](../sample/README.md#seasonal-communities-on-land).
+Check the site separately even on a world marked `established`.
+
+## Rendering adapters
 
 The [system module](../system/README.md) evaluates the facts about each body. [Navigator](https://github.com/splativerse/navigator) passes the selected engine's forms to [looks](../looks/README.md). At startup `looks` registers them with Latentverse and selects compatible adapters. Each adapter reads a resolved entry and adds local scene instructions. Ray can then use those values without consulting the graph during rendering.
 
 ## Inspect the assembled schema
 
-Build `looks` and `system` with Qt 6 Core. From the Bodies checkout, point `RAY` at a Ray build and compare these exports.
+Build `looks` with Qt 6 Core. From the Bodies checkout, point `RAY` at a Ray build and compare these exports.
 
 ```sh
 RAY=../ray/build/ray
