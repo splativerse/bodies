@@ -1,4 +1,5 @@
 #include "sheet.h"
+#include "../sample/carrier.h"
 #include "../sample/lift.h"
 #include "../sample/stock.h"
 #include "../sample/supply.h"
@@ -88,6 +89,7 @@ void observe(const QJsonArray& catalogue, const QJsonObject& kept, const QString
     graph::Providers providers;
     frames::registerProviders(providers);
     if (ice.requested) {
+        frames::registerCarrier(module,providers);
         frames::registerLift(module,providers);
         frames::registerStock(module,providers);
         frames::registerEpochIce(module,providers);

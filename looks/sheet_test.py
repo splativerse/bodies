@@ -114,8 +114,8 @@ def check_probes(raw, host, observed, path, tile_path):
     assert math.isclose(depths[-1], depths[-2], abs_tol=1e-12)
 
 
-def test(seed, host, place, layer, maps, resolved):
-    def catalogue(*extra, keep=False, profile=layer):
+def test(seed, host, place, settings, maps, resolved):
+    def catalogue(*extra, keep=False, profile=settings):
         flags = [arg for v in [*profile, "temperature-min=240 K", "temperature-max=250 K",
                                "dry-exponent=0.28", *extra] for arg in ("--set", host + ".level-" + v)]
         return run(system, str(seed), "--with", "climate", *(["--keep"] if keep else []), *flags)
@@ -290,9 +290,20 @@ def test(seed, host, place, layer, maps, resolved):
     replay = view(kept)["render"][host]["sheet"]
     assert replay["depth"] == original["bodies.column-ice-sheet"]["value"]
     assert replay["rgbaSha256"] == original["bodies.column-ice-sheet"]["rgbaSha256"]
+    # The same pressure, reference gas and parcel must produce identical
+    # optical inputs whether the mean comes from the mixture or an override.
+    no_mass = [v for v in settings if not v.startswith("molar-mass=")]
+    initial = catalogue(wind, extinction, profile=no_mass)
     if place == "globe":
+        derived = view(initial, profiles)
+        assert derived["render"][host]["sheet"]["actual"] == "sheet"
+        mass = next(r for r in map(json.loads, initial.splitlines()) if r.get("id") == host)["air-weight"]["value"]
+        equal = view(catalogue(wind, extinction, f"molar-mass={mass} g/mol", profile=no_mass), profiles)
+        assert derived["render"][host]["sheet"] == equal["render"][host]["sheet"]
+        assert derived["scene"] == equal["scene"]
         assert "(sheet " not in view(raw, destination="orbit")["scene"]  # local surface scene
     else:
+        assert omitted(view(initial, profiles))["status"] == "unknown"
         # The inner face is 1 m above a 65,646,784 m sphere. The provider
         # resolves it in double precision, but Ray's shader cannot.
         near = catalogue(wind, "ice-extinction=1 m2/kg", profile=[

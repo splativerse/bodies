@@ -213,8 +213,21 @@ A supersaturated estimate alone supplies no particle inventory.
 
 `bodies.column-ice-lift` tests where a parcel *could* become
 supersaturated. The [provider](lift.h) requires reference pressure,
-radius, gravity, temperature bounds and water fraction bounds. Also
-supply the dry molar mass and exponent. For example, on a giant use
+radius, gravity, temperature bounds, water fraction bounds and a
+stated dry exponent. Lift and inventory share the [dry carrier
+observation](carrier.h), `bodies.column-molar-mass` in g/mol.
+
+At the initial ground reference the provider can derive the mean from
+the [validated dry mixture](../system/molecular.h). The molecular column
+must follow from retained gas, consistent mole fractions, pressure and
+gravity. A supplied count alone is insufficient. Climate adjustments
+and seasonal ice have their own reference. On 276/p1 the initial mixture
+gives 28.0164 g/mol. Supplying that same number changes the observation's
+origin from `follows` to `stated` and preserves all nine ascent levels.
+
+An explicit `level-molar-mass` takes precedence. A separate pressure
+level needs its own mass, even above retained ground. A bulk hydrogen
+label alone leaves the mass unknown. On a giant use
 
 ```sh
 build/bin/system 5775 --set 'p5.level-pressure=100000 Pa' --set 'p5.level-radius=65650000 m' \

@@ -106,7 +106,7 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "site-elevation", "site-grade-east", "site-grade-north", "site-grade", "site-aspect", "site-curvature", "site-relief",
     "envelope-level", "envelope-radius", "envelope-rotation", "envelope-wind", "envelope-latitude",
     "envelope-beta", "envelope-jet-spacing",
-    "column-pressure", "column-radius", "column-gravity", "column-mass", "column-haze",
+    "column-pressure", "column-radius", "column-gravity", "column-mass", "column-molar-mass", "column-haze",
     "column-temperature", "column-water-fraction", "column-water-pressure",
     "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock",
     "column-ice-supply", "column-ice-optics", "column-ice-sheet",

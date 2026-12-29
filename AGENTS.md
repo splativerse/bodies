@@ -45,6 +45,9 @@ different responsibilities. Keep each usable with its declared dependencies.
   paused-epoch tests. Compare the independent sky and seasonal clocks
   with the application's `tests/epoch_ice.py`. Preserve rejected steps
   and verify unknown orbital inputs before solving.
+  For dry parcel changes use `envelope`, `scene-anchors` and `looks-sheet`.
+  Resolve the carrier through the same observation for lift and inventory.
+  Compare an equal stated mass and preserve the missing mixture control.
   For climate-driven optics run `ice-supply`, `envelope`, `sheet-mask` and
   `looks-sheet`. Use `./splat journey particles` in the application to
   separate ice mass from particle count. Check

@@ -5,6 +5,7 @@
 #include <regolith/mobility.h>
 #include "../modules/surface/landscape.h"
 #include "thermal.h"
+#include "carrier.h"
 #include "lift.h"
 #include "stock.h"
 #include "epoch_ice.h"
@@ -223,6 +224,7 @@ int main(int argc, char** argv) try {
     graph::Providers providers;
     frames::registerProviders(providers);
     frames::registerHaze(module,providers);
+    frames::registerCarrier(module,providers);
     frames::registerLift(module,providers);
     frames::registerStock(module,providers);
     frames::registerSeasonalIce(module,providers);

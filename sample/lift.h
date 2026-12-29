@@ -6,10 +6,10 @@ namespace frames {
 inline void registerLift(graph::Module& module, graph::Providers& providers) {
     using graph::Entry, graph::Observation, graph::Sample, graph::Status;
     constexpr auto hosts = stars::Planet | stars::Moon;
-    const std::array<std::pair<std::string,std::string>,5> inputs{{
+    const std::array<std::pair<std::string,std::string>,6> inputs{{
         {"bodies.column-pressure","Pa"}, {"bodies.column-radius","m"},
         {"bodies.column-gravity","m/s2"}, {"bodies.column-temperature","K"},
-        {"bodies.column-water-fraction",""}}};
+        {"bodies.column-water-fraction",""}, {"bodies.column-molar-mass","g/mol"}}};
     for (const auto& [key,unit] : inputs) {
         const auto* source = providers.find(key);
         if (!source || source->unit != unit || (source->kinds & hosts) != hosts)
@@ -18,7 +18,6 @@ inline void registerLift(graph::Module& module, graph::Providers& providers) {
     using R = graph::Requirement;
     std::vector<R> needs;
     for (const auto* kind : {"planet","moon"}) {
-        needs.push_back({R::Property,kind,"level-molar-mass","g/mol"});
         needs.push_back({R::Property,kind,"level-dry-exponent",""});
     }
     module.extend("bodies.atmosphere.ice-lift",needs,[](auto&){});
@@ -27,11 +26,11 @@ inline void registerLift(graph::Module& module, graph::Providers& providers) {
             const auto& field = s.inspect(e.id,input.first);
             if (!field.value.is()) return field;
         }
-        const auto& mass = s.graph.get(e,"level-molar-mass");
+        const auto& mass = s.inspect(e.id,"bodies.column-molar-mass").value;
         const auto& k = s.graph.get(e,"level-dry-exponent");
-        if (mass.origin != graph::Origin::Stated || k.origin != graph::Origin::Stated ||
+        if (k.origin != graph::Origin::Stated ||
             !column::positive(mass) || !column::positive(k) || k.number >= 1)
-            return graph::Value::nothing("Need stated level-molar-mass and level-dry-exponent");
+            return graph::Value::nothing("Need valid dry gas and stated level-dry-exponent");
         const auto& p = s.inspect(e.id,"bodies.column-pressure");
         const auto& r = s.inspect(e.id,"bodies.column-radius");
         const auto& g = s.inspect(e.id,"bodies.column-gravity");

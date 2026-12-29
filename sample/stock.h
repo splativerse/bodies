@@ -9,11 +9,10 @@ inline void registerStock(graph::Module& module, graph::Providers& providers) {
     using R = graph::Requirement;
     std::vector<R> needs;
     for (const auto* kind : {"planet","moon"}) {
-        needs.push_back({R::Property,kind,"level-molar-mass","g/mol"});
         needs.push_back({R::Property,kind,"level-dry-exponent",""});
     }
     for (const auto& [name,unit] : std::map<std::string,std::string>{
-        {"ice-lift",""}, {"gravity","m/s2"}, {"radius","m"}, {"water-fraction",""}}) {
+        {"ice-lift",""}, {"molar-mass","g/mol"}, {"gravity","m/s2"}, {"radius","m"}, {"water-fraction",""}}) {
         const auto* source = providers.find("bodies.column-"+name);
         if (!source || source->unit != unit || (source->kinds & hosts) != hosts)
             throw std::invalid_argument("Ice inventory requires compatible bodies.column-"+name);
@@ -22,7 +21,7 @@ inline void registerStock(graph::Module& module, graph::Providers& providers) {
     providers.add({"bodies.column-ice-stock","kg/m2",hosts,[](Sample& s, Entry& e) -> Observation {
         const auto& lift = s.inspect(e.id,"bodies.column-ice-lift");
         if (!lift.value.is()) return lift;
-        const auto& mass = s.graph.get(e,"level-molar-mass");
+        const auto& mass = s.inspect(e.id,"bodies.column-molar-mass").value;
         const auto& k = s.graph.get(e,"level-dry-exponent");
         const auto& g = s.inspect(e.id,"bodies.column-gravity").value;
         const auto& radius = s.inspect(e.id,"bodies.column-radius").value;
