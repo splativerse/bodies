@@ -12,6 +12,10 @@ root = Path(__file__).resolve().parents[1]
 kept = (root / "system/kept-190.jsonl").read_bytes()
 key = "ray.terrain.sea-covered"
 area = "ray.terrain.wet-share"
+landform = {"bodies.site-" + name: value for name, value in {
+    "elevation": -15, "grade-east": -.08, "grade-north": -.08,
+    "grade": math.hypot(.08, .08), "aspect": 45, "curvature": .0032, "relief": 16,
+}.items()}
 frame = dict(id="site", kind="scene", parent="p12", asset="survey/reference",
              latitude=27.697865396337683, longitude=-86.86737370363295, height=0)
 
@@ -34,7 +38,10 @@ with TemporaryDirectory() as folder:
     probe.chmod(0o700)
     baseline = read([sample, "--schema"])
     original = query()
-    assert {key, area}.isdisjoint(p["name"] for p in baseline["providers"])
+    baseline_names = {p["name"] for p in baseline["providers"]}
+    assert {key, area}.isdisjoint(baseline_names) and landform.keys() <= baseline_names
+    unmeasured = query(radius=100)["targets"][0]
+    assert all(unmeasured[field]["status"] == "missing" for field in landform)
     assert read([sample, "--schema"], probe=probe.parent / "absent") == baseline
     assert query(probe.parent / "absent") == original
     for mode in ("no-forms", "oversize", "timeout", "forms:garbage", 'forms:{"ray.terrain":{"footprint":["1"]}}',
@@ -48,10 +55,12 @@ with TemporaryDirectory() as folder:
         partial = read([sample, "--schema"], probe=probe, mode=mode)
         names = {p["name"] for p in partial["providers"]}
         assert key in names and area not in names
+        assert landform.keys() <= names
         assert "bodies.surface.footprint" not in {m["name"] for m in partial["extensions"]}
         assert query(probe, mode)["targets"][0][key]["value"] == 1
         result = query(probe, mode, radius=100)
         assert area not in result["targets"][0] and "shoreline" not in result
+        assert all(result["targets"][0][field] == unmeasured[field] for field in landform)
         assert not Path(str(probe) + ".unexpected").exists()
 
     # The host and site move together. Unknown spin prevents a stellar
@@ -83,6 +92,8 @@ with TemporaryDirectory() as folder:
     assert any(r["kind"] == "ray.terrain" and r["name"] == "point" for r in extension["requires"])
     extension, = [m for m in schema["extensions"] if m["name"] == "bodies.surface.footprint"]
     assert any(r["kind"] == "ray.terrain" and r["name"] == "footprint" for r in extension["requires"])
+    shape, = [m for m in schema["extensions"] if m["name"] == "bodies.surface.landform"]
+    assert shape in baseline["extensions"]
     wet = query(probe)
     measurement = wet.pop("shoreline")
     assert measurement["body"] == "p12" and measurement["seconds"] == 43
@@ -90,6 +101,8 @@ with TemporaryDirectory() as folder:
     assert measurement["cellM"] == wet["targets"][0][key]["resolutionM"] == 2
     for target in wet["targets"]:
         assert target.pop(area)["status"] == "inapplicable"
+        for field in landform:
+            assert target[field]["status"] == "inapplicable"
     assert wet["targets"][0].pop(key)["value"] == 1 and wet["targets"][1].pop(key)["value"] is None
     assert wet == original and wet["targets"][0]["bodies.sea-covered"]["value"] is None
     dry = query(probe, '{"groundM":2,"depthM":0,"seaCovered":false}')
@@ -101,6 +114,12 @@ with TemporaryDirectory() as folder:
     assert evidence["radiusM"] == 100 and evidence["cellM"] == target[area]["resolutionM"] == 3.25
     assert target[area]["value"] == .6 and target[area]["status"] == "available"
     assert target[area]["uncertainty"] is None and target[area]["validity"]
+    for field, expected in landform.items():
+        observation = target[field]
+        assert observation["status"] == "available" and observation["validity"], field
+        assert math.isclose(observation["value"], expected), field
+        assert observation["resolutionM"] == (3.25 if field == "bodies.site-elevation" else 200)
+        assert result["targets"][1][field]["status"] == "inapplicable"
     assert target[key]["status"] == "unsupported" and result["targets"][1][area]["status"] == "inapplicable"
     assert [p["name"] for p in evidence["points"]] == ["center","east","west","north","south"]
     assert evidence["points"][1]["longitudeDeg"] < -179 and "seaCovered" not in evidence
@@ -170,7 +189,9 @@ with TemporaryDirectory() as folder:
     assert unavailable(query(probe, resolution=.001)) == "unsupported"
     assert unavailable(query(probe, radius=11000000), area) == "unsupported"
     assert unavailable(query(probe, "old", radius=100), area) == "unsupported"
-    assert unavailable(query(probe, "level", radius=100), area) == "unknown"
+    inconsistent = query(probe, "level", radius=100)
+    for field in (area, *landform):
+        assert unavailable(inconsistent, field) == "unknown"
     assert unavailable(query(probe, 'point:{"depthM":1}', radius=100), area) == "unknown"
     for mode in ("short", "extra", "reordered", '{"radiusM":30}', 'point:{"latitudeDeg":0}',
                  'point:{"cellM":5}', 'point:{"radiusM":100}', 'point:{"revision":2}'):

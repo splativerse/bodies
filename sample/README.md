@@ -321,6 +321,40 @@ version, coordinates and filter. A failed or inconsistent measurement
 gives a null value and a reason for the registered property. With
 the variable unset there is no probe process, provider or evidence.
 
+## Compare local ground shape across scales
+
+The [landform module](../modules/landform/README.md) registers seven
+`bodies.site-*` fields independently of Life. Request a positive radius.
+The centre and four cardinal heights share a reference sphere, epoch and
+filter. Use `resolutionM` and `validity` on each result. The centre can
+be resolved more finely than the shape of its surroundings.
+
+For example, run these queries from the Bodies checkout with the terrain
+probe configured as above.
+
+```sh
+for radius in 8 128; do
+    printf '%s\n' '{"id":"star","seed":5158}' \
+      '{"id":"site","kind":"scene","parent":"p3","asset":"survey/reference","latitude":22.6988859,"longitude":-152.00633646514154,"height":0}' |
+      build/bin/sample site 0 0 0 0 "$radius" --resolution=2 p3
+done
+```
+
+The elevation stays near 255.49 m. Across a 16 m diameter the gradient
+is 13.26% downhill toward 73.85° and the elevation Laplacian is positive.
+Across 256 m it is 7.82% toward 68.70° and the Laplacian is negative.
+The small hollow lies on a broader convex slope. Flow paths and horizon
+shelter require additional observations.
+
+Dry relief uses the unscaled analytic surface with half-degree source
+support. Try `build/bin/sample p5 0 0 1 0 8 p5 < system/kept-190.jsonl`,
+then change the radius to 40000 m. The smaller footprint only resolves a
+regional centre elevation. The larger footprint can sample shape. These
+estimates exclude the local details used for rendered contact. A partial
+sea still requires a compatible footprint probe. Continuous seas and deep
+atmospheres lack a ground survey. Their phase and envelope properties
+remain independently queryable.
+
 ## Generated candidates
 
 [offer.cpp](offer.cpp) exercises a test-only module that offers a dust cloud around a star.

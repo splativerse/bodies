@@ -104,6 +104,7 @@ int main(int argc, char** argv) try {
     substrate::registerProviders(module,providers,frames::radialSite);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
     if (!probe.isEmpty()) surface::registerShoreline(module, providers, frames::radialSite, probe, shoreline);
+    surface::registerLandform(module, providers, frames::radialSite);
 #ifdef BODIES_HAS_LIFE
     if (biosphere) land::registerProviders(module, providers);
 #endif

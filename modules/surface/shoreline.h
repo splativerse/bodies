@@ -1,6 +1,7 @@
 #pragma once
 #include "sample.h"
 #include "plates.h"
+#include "../landform/landform.h"
 #include <QJsonObject>
 #include <QString>
 
@@ -11,6 +12,7 @@ struct Footprint {
     double latitudeDeg, longitudeDeg, referenceRadiusM;
     double groundM, seaLevelM, grade;
     bool inundated;
+    std::optional<landform::CardinalHeights> cardinal = {};
 };
 using Location = std::array<double,2>; // latitude and longitude in degrees
 // One terrain construction for a bounded set of observations. All must
@@ -22,4 +24,6 @@ std::vector<graph::Observation> footprints(const QString& probe, const PlateSea&
 // the host of this request. Only this target can contribute terrain evidence.
 using Project = graph::Observation (*)(graph::Sample&, graph::Entry&);
 void registerShoreline(graph::Module&, graph::Providers&, Project, const QString& probe, QJsonObject& evidence);
+// Register after optional shoreline discovery. Dry relief works without a probe.
+void registerLandform(graph::Module&, graph::Providers&, Project);
 } // namespace surface

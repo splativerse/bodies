@@ -1,5 +1,6 @@
 #include "shoreline.h"
 #include "plates.h"
+#include "relief.h"
 #include "../../system/places.h"
 #include "../../system/sea_material.h"
 #include <QDeadlineTimer>
@@ -19,15 +20,16 @@ constexpr double defaultCellM = 2; // Ray's site-sample filter.
 // longitudes, antimeridian crossings and the pole itself remain unambiguous.
 places::Vec radial(double latitude, double longitude) {
     const double a = latitude * degree, o = longitude * degree;
-    return {std::cos(a)*std::sin(o), std::sin(a), std::cos(a)*std::cos(o)};
+    const double around = std::abs(latitude) == 90 ? 0. : std::cos(a);
+    return {around*std::sin(o), std::sin(a), around*std::cos(o)};
 }
 struct Site {
     const char* name;
     places::Vec up;
 };
-std::array<Site,5> sites(double latitude, double longitude, double radiusM) {
+std::array<Site,5> sites(double latitude, double longitude, double radiusM, double referenceRadiusM) {
     using namespace places;
-    const double o = longitude * degree, angle = radiusM / terrainRadiusM;
+    const double o = longitude * degree, angle = radiusM / referenceRadiusM;
     const Vec up = radial(latitude,longitude), east{std::cos(o), 0, -std::sin(o)}, north = cross(up,east);
     const auto at = [&](const char* name, const Vec& axis, double sign) {
         return Site{name,up * std::cos(angle) + axis * (sign*std::sin(angle))};
@@ -83,7 +85,7 @@ Observation validate(const QJsonObject& data, const PlateSea& plates, double lat
     if (!matches(data,radius) || data["latitudeDeg"] != latitude || data["longitudeDeg"] != longitude)
         return Observation::absent(Status::Unsupported, "terrain probe returned a different projection, filter or location");
 
-    const auto expected = sites(latitude,longitude,radius);
+    const auto expected = sites(latitude,longitude,radius,terrainRadiusM);
     const auto rows = radius ? data["points"].toArray() : QJsonArray{data};
     if (rows.size() != (radius ? 5 : 1))
         return Observation::absent(Status::Unsupported, "terrain footprint requires five points");
@@ -122,9 +124,10 @@ Observation validate(const QJsonObject& data, const PlateSea& plates, double lat
     if (radius) {
         const auto height = [&](int i) {return points[i].toObject()["groundM"].toDouble();};
         const auto centre = points[0].toObject();
+        const landform::CardinalHeights cardinal{height(1),height(2),height(3),height(4)};
         out.value.whole = std::make_shared<Footprint>(Footprint{
             latitude, longitude, terrainRadiusM, height(0), centre["seaLevelM"].toDouble(),
-            std::hypot(height(1)-height(2),height(3)-height(4)) / (2*radius), centre["seaCovered"].toBool()});
+            cardinal.grade(radius), centre["seaCovered"].toBool(), cardinal});
     }
     out.resolutionM = cell;
     out.validity = "Radial surface projection on static Ray plate terrain only. Excludes local altitude, lakes, clearing overrides and phase.";
@@ -172,6 +175,24 @@ Observation survey(graph::Sample& sample, graph::Entry& target, Project project,
     }
     return out;
 }
+
+// Both surveys need a body-fixed direction and an explicit sea inventory.
+graph::Kinds requireProjection(const graph::Module& module, std::vector<graph::Requirement>& needs) {
+    using R = graph::Requirement;
+    needs.push_back({R::Property,"scene","latitude","degree"});
+    needs.push_back({R::Property,"scene","longitude","degree"});
+    needs.push_back({R::Edge,"scene","scene"});
+    for (auto key : {"height","x","y","z"}) needs.push_back({R::Property,"scene",key,"m"});
+    graph::Kinds hosts = 0;
+    for (const auto& kind : module.kinds)
+        if (kind.name == "planet" || kind.name == "moon") hosts |= kind.bit;
+    for (auto kind : {"planet","moon"}) {
+        needs.push_back({R::Edge,kind,"scene"});
+        needs.push_back({R::Property,kind,"radius","earth"});
+        for (auto key : {"ground","sea"}) needs.push_back({R::Property,kind,key});
+    }
+    return hosts;
+}
 }
 
 std::vector<Observation> footprints(const QString& probe, const PlateSea& plates,
@@ -217,18 +238,9 @@ void registerShoreline(graph::Module& module, graph::Providers& providers, Proje
     if (supportsV1("footprint")) forms["footprint"] = {"1"};
     module.registerCapabilities("ray.terrain", std::move(forms));
     using R = graph::Requirement;
-    std::vector<R> needs{{R::Capability,"ray.terrain","point",{},{"1"}},
-                         {R::Property,"scene","latitude","degree"}, {R::Property,"scene","longitude","degree"},
-                         {R::Edge,"scene","scene"}};
-    for (const auto key : {"height","x","y","z"}) needs.push_back({R::Property,"scene",key,"m"});
-    graph::Kinds hosts = 0;
-    for (const auto& kind : module.kinds)
-        if (kind.name == "planet" || kind.name == "moon") hosts |= kind.bit;
-    for (const auto kind : {"planet","moon"}) {
-        needs.push_back({R::Edge,kind,"scene"});
-        needs.push_back({R::Property,kind,"radius","earth"});
-        for (const auto key : {"ground","sea","sea-phase"}) needs.push_back({R::Property,kind,key});
-    }
+    std::vector<R> needs{{R::Capability,"ray.terrain","point",{},{"1"}}};
+    const auto hosts = requireProjection(module,needs);
+    for (auto kind : {"planet","moon"}) needs.push_back({R::Property,kind,"sea-phase"});
     module.extend("bodies.surface.shoreline", needs, [](auto&) {});
     const auto measureSite = [project,probe,&evidence](graph::Sample& sample, graph::Entry& target) {
         return survey(sample, target, project, probe, evidence);
@@ -243,5 +255,82 @@ void registerShoreline(graph::Module& module, graph::Providers& providers, Proje
             return Observation::absent(Status::Inapplicable, "wet share requires a positive footprint radius");
         return measureSite(sample, target);
     }, true, true, "1", "Fraction covered at the center and four cardinal points on Ray plate terrain"});
+}
+
+namespace {
+// Match the physical inputs of terrain::fromPrinted directly on the graph.
+// Shapes are analytic. The dry map's half-degree spacing bounds the support
+// we advertise even if the caller asks for a much finer filter.
+landform::Survey drySurvey(graph::Sample& sample, graph::Entry& target, double latitude, double longitude) {
+    auto& g = sample.graph;
+    const auto& material = g.get(target,"class").text;
+    const auto& air = g.get(target,"air").text;
+    const auto& age = g.get(g.root(),"age");
+    const auto& radius = g.get(target,"radius");
+    const auto& gravity = g.get(target,"gravity");
+    const auto& ice = g.get(target,"ice");
+    const auto& balance = g.get(target,"balance");
+    const auto scalar = [](const graph::Value& v) {
+        return v.is() && !v.isText && v.list.empty() && std::isfinite(v.number);
+    };
+    if ((material != "rock" && material != "ice and rock") ||
+        (air != "lost" && air != "frozen" && air != "can stay") ||
+        !scalar(age) || age.number < 0 || !scalar(radius) || radius.number <= 0 ||
+        !scalar(gravity) || gravity.number <= 0 || !scalar(ice) || ice.number < 0 || ice.number > 1 ||
+        !scalar(balance) || balance.number < 0)
+        return {Observation::absent(Status::Unknown,
+            "Dry relief needs rocky or icy ground, air retention, stellar age, radius, gravity, ice fraction and balance temperature")};
+    const double reference = radius.number * stars::physics::earthRadius;
+    const double spacing = reference * (degree/2);
+    if (!std::isfinite(reference) || !(spacing > 0) || sample.point.radius > reference * (places::pi/2))
+        return {Observation::absent(Status::Unsupported,"Dry survey requires a valid local hemisphere")};
+    if (sample.point.resolutionM && *sample.point.resolutionM > spacing)
+        return {Observation::absent(Status::Unsupported,"Dry relief has no averaging filter wider than half a degree")};
+
+    const bool icy = relief::icySurface(material,ice.number,balance.number);
+    const relief::Shape shape{relief::Odds{relief::bodySeed(g.seed,target.id)},air == "can stay",icy,age.number};
+    const auto limit = shape.limitM(reference,gravity.number);
+    const auto points = sites(latitude,longitude == 180 ? -180 : longitude,sample.point.radius,reference);
+    const auto height = [&](int i) {return shape.elevationM(points[i].up,limit);};
+    Observation centre = height(0);
+    centre.resolutionM = spacing;
+    centre.validity = "Modeled dry-v1 ground relative to the body reference sphere, half-degree support. "
+                      "Unscaled relief excludes map interpolation, local detail and collision contact.";
+    if (sample.point.radius < spacing) return {centre,{},spacing};
+    return {centre,landform::CardinalHeights{height(1),height(2),height(3),height(4)},spacing};
+}
+}
+
+void registerLandform(graph::Module& module, graph::Providers& providers, Project project) {
+    if (!project) throw std::invalid_argument("Landform needs a surface projection");
+    using R = graph::Requirement;
+    std::vector<R> needs{{R::Edge,"star","planet"}, {R::Edge,"planet","moon"}, {R::Property,"star","age","Gyr"}};
+    const auto hosts = requireProjection(module,needs);
+    for (auto kind : {"planet","moon"}) {
+        needs.push_back({R::Property,kind,"gravity","m/s2"});
+        needs.push_back({R::Property,kind,"balance","K"});
+        for (auto key : {"class","ice","air"}) needs.push_back({R::Property,kind,key});
+    }
+    module.extend("bodies.surface.landform", needs, [](auto&) {});
+    landform::registerProviders(providers,hosts,[project](graph::Sample& sample, graph::Entry& target) -> landform::Survey {
+        const auto position = project(sample,target);
+        if (!position.value.is()) return {position};
+        const auto& ground = sample.graph.get(target,"ground");
+        const auto fraction = stars::material::coverage(ground,sample.graph.get(target,"sea"));
+        if (!fraction.is())
+            return {Observation::absent(ground.text == "no" ? Status::Inapplicable : Status::Unknown,fraction.none)};
+        if (fraction.number == 0)
+            return drySurvey(sample,target,position.value.list.at(0),position.value.list.at(1));
+        if (fraction.number == 1)
+            return {Observation::absent(Status::Inapplicable,"No ground survey on a continuous sea")};
+        const auto& wet = sample.inspect(target.id,"ray.terrain.wet-share");
+        if (!wet.value.is()) return {wet};
+        const auto site = std::static_pointer_cast<const Footprint>(wet.value.whole);
+        if (!site) return {Observation::absent(Status::Missing,"Need surveyed ground elevations")};
+        Observation height = site->groundM;
+        height.resolutionM = wet.resolutionM;
+        height.validity = wet.validity + " Modeled ground includes submerged terrain.";
+        return {height,site->cardinal};
+    });
 }
 } // namespace surface
