@@ -34,11 +34,13 @@ def missing(row, status):
 schema = run(land,"--schema")
 names = {m["name"] for m in schema["extensions"]}
 assert {"bodies.surface.landscape","bodies.surface.drainage","bodies.surface.exposure",
-        "bodies.surface.liquid"} <= names
+        "bodies.surface.liquid","bodies.surface.regolith"} <= names
 original = at(profiles=())
 assert "bodies.landscape-spacing" not in original
 assert "bodies.liquid-depth" not in original
+assert "bodies.regolith-depth" not in original
 dry = at()
+assert dry["bodies.regolith-depth"]["status"] == "unsupported"
 assert dry["bodies.liquid-depth"]["status"] == "inapplicable"
 assert all(dry[k] == v for k,v in original.items())
 assert dry["bodies.interface-material"]["value"] == "mineral"
@@ -221,6 +223,7 @@ else:
         assert failed["shoreline"] == ordinary["shoreline"]
         target = failed["targets"][0]
         missing(target,"unknown")
+        assert target["bodies.regolith-rooting"]["status"] == "unknown"
         assert target["bodies.liquid-depth"]["status"] == "unknown"
         assert why in target["bodies.landscape-spacing"]["none"], mode
         assert "grid" not in target["bodies.landscape-spacing"] and "route" not in target["bodies.catchment-area"]
@@ -230,10 +233,16 @@ else:
     volume = "bodies.depression-volume"
     assert measured["targets"][0][volume]["value"] == 0
     bowl = seam(probe, 180, mode="bowl")["targets"][0]
+    assert bowl["bodies.regolith-depth"]["value"] == 1
+    assert bowl["bodies.regolith-depth"]["resolutionM"] == 8
+    assert bowl["bodies.regolith-in"]["value"] == .5 and bowl["bodies.regolith-out"]["value"] == 0
+    assert bowl["bodies.regolith-rooting"]["value"] == 1
     assert bowl["bodies.spill-depth"]["value"] == 8
     assert bowl[volume]["status"] == "available" and bowl[volume]["unit"] == "m3"
     assert bowl[volume]["value"] == 32 and bowl[volume]["resolutionM"] == 2
     wet = seam(probe, 180, mode="wet")["targets"][0]
+    assert wet["bodies.regolith-depth"]["value"] == .5
+    assert wet["bodies.regolith-rooting"]["status"] == "inapplicable"
     assert wet["bodies.interface-material"]["value"] == "water"
     assert wet["bodies.interface-phase"]["value"] == "liquid"
     assert wet["bodies.landscape-spacing"]["status"] == "available"
@@ -244,6 +253,8 @@ else:
 
     for mode, distance, edge in (("shelf",1/3,0),("deep",4,1)):
         shelf = seam(probe, 180, mode=mode)["targets"][0]
+        assert shelf["bodies.regolith-depth"]["value"] == (.5 if mode == "shelf" else 0)
+        assert shelf["bodies.regolith-rooting"]["status"] == "inapplicable"
         assert shelf["bodies.liquid-depth"]["value"] == 2
         assert shelf["bodies.liquid-depth"]["resolutionM"] == 2
         assert shelf["bodies.bed-grade"]["value"] == 0

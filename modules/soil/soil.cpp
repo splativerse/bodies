@@ -48,6 +48,12 @@ Assumptions exampleAssumptions() {
     return {.5,.15,.5,.5,.75 * .25,.5};
 }
 
+double rootableFraction(double wetShare, double depthM, double referenceDepthM) {
+    if (!share(wetShare) || !std::isfinite(depthM) || depthM < 0 || !positive(referenceDepthM))
+        throw std::invalid_argument("Invalid exposed area or rooting depth");
+    return (1 - wetShare) * std::min(1.,depthM / referenceDepthM);
+}
+
 Result estimate(const graph::Point& point, const Inputs& f, const Assumptions& a) {
     validate(a);
     if (point.frame.empty() || point.reality.empty() != point.revision.empty() ||
@@ -66,7 +72,7 @@ Result estimate(const graph::Point& point, const Inputs& f, const Assumptions& a
     if (!scalar(f.wetShare) || f.wetShare.value.number >= 1)
         return unavailable(missing("Wet share at a dry centre",f.wetShare));
 
-    Observation roots = (1 - f.wetShare.value.number) * std::min(1.,a.depthM / a.referenceDepthM);
+    Observation roots = rootableFraction(f.wetShare.value.number,a.depthM,a.referenceDepthM);
     roots.resolutionM = coarsest({&f.inundated,&f.wetShare});
     roots.validity = "Assumed rootable fraction from exposed area and depth " + std::to_string(a.depthM)
         + " m relative to " + std::to_string(a.referenceDepthM) + " m. Uncalibrated.";

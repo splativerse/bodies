@@ -116,6 +116,7 @@ int main(int argc, char** argv) try {
     if (terrain) {
         surface::registerLandscape(module,providers,frames::radialSite,probe);
         landscape::registerInterface(module,providers);
+        landscape::registerRegolith(module,providers);
         landscape::registerShelf(module,providers);
         landscape::registerDrainage(module,providers);
         landscape::registerExposure(module,providers);

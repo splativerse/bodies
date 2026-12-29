@@ -59,6 +59,9 @@ void finePatch() {
 }
 
 int main() try {
+    CHECK(soil::rootableFraction(0.,0.,.5) == 0.);
+    CHECK(soil::rootableFraction(.25,.25,.5) == .375);
+    CHECK(soil::rootableFraction(.25,1.,.5) == .75);
     const graph::Point contact{"plot",{1,2,3},42,4,2,"fixture","1"};
     const auto reference = soil::exampleAssumptions();
     soil::Inputs fields{0.,.2,0.,0.,0.,.5,200.};

@@ -27,6 +27,7 @@ struct Assumptions {
     double initialFill = unset, evaporationEnergyFraction = unset, runoffGrade = unset;
 };
 Assumptions exampleAssumptions();
+double rootableFraction(double wetShare, double depthM, double referenceDepthM);
 
 struct Budget {
     double days, capacityKgM2, initialKgM2;

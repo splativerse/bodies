@@ -4,6 +4,8 @@
 #include "../modules/exposure/exposure.h"
 #include <drainage/drainage.h>
 #include <liquid/shelf.h>
+#include <regolith/regolith.h>
+#include <soil.h>
 #include <substrate/shore.h>
 #include "../system/sea_material.h"
 #include <QJsonArray>
@@ -94,19 +96,61 @@ void registerInterface(Module& m, Providers& p) {
     }
 }
 
-// The liquid column and the ground below it are distinct observations.
-// Retain the source filter for depth and the survey spacing for transects.
-void registerShelf(Module& m, Providers& p) {
+static void requireInterface(Module& m, Providers& p, const char* extension) {
     constexpr auto source = "bodies.surface.interface";
     if (!m.extensions.count(source))
-        throw std::invalid_argument("Liquid shelf requires a surveyed surface interface");
+        throw std::invalid_argument(std::string(extension) + " requires a surveyed surface interface");
     for (auto key : {"bodies.interface-material","bodies.interface-phase"}) {
         const auto* rule = p.find(key);
         if (!rule || !rule->unit.empty() || !rule->footprints || (rule->kinds & hosts) != hosts)
-            throw std::invalid_argument(std::string("Invalid liquid interface observation ") + key);
+            throw std::invalid_argument(std::string("Invalid surface interface observation ") + key);
     }
     // The interface already declares its grid and substrate requirements.
-    m.extend("bodies.surface.liquid",m.extensions.at(source),[](auto&){});
+    m.extend(extension,m.extensions.at(source),[](auto&){});
+}
+
+// Match the centre and four tips of the soil footprint, independent of grid density.
+void registerRegolith(Module& m, Providers& p) {
+    requireInterface(m,p,"bodies.surface.regolith");
+    constexpr auto depth = "bodies.regolith-depth";
+    p.add({depth,"m",hosts,[](Sample& s, Entry& e) -> Observation {
+        const auto& phase = s.inspect(e.id,"bodies.interface-phase");
+        if (!phase.value.is()) return phase;
+        const auto host = substrate::shoreHost(s.graph,e);
+        if (host.status != Status::Available) return Observation::absent(host.status,host.reason);
+        const auto& sample = s.inspect(e.id,grid);
+        if (!sample.value.is()) return sample;
+        const auto patch = std::static_pointer_cast<const Landscape>(sample.value.whole);
+        if (!patch || !patch->seaLevelM)
+            return Observation::absent(Status::Missing,"No surveyed terrain and sea level");
+        const int n = patch->side, j = n*n/2, k = n/2;
+        const auto& z = patch->groundM;
+        const double radius = k*patch->spacingM;
+        const auto column = std::make_shared<const regolith::Column>(regolith::exchange(
+            {.5,8.},radius,*patch->seaLevelM,z.at(j),
+            {z.at(j-k),z.at(j+k),z.at(j-n*k),z.at(j+n*k)}));
+        Observation out = column->depthM;
+        out.value.whole = column;
+        out.resolutionM = 2*radius;
+        out.validity = "Scenario only. One exchange with 0.5 m loose material on dry ground, "
+                       "integrated mobility 8 m² and water receiving only. No placement change.";
+        return out;
+    },true,true,"1","Loose layer after one hypothetical downhill exchange"});
+    related<regolith::Column>(p,depth,"bodies.regolith-in","m","Incoming thickness in this scenario",
+        [](const auto& v) -> Observation { return v.incomingM; });
+    related<regolith::Column>(p,depth,"bodies.regolith-out","m","Outgoing thickness in this scenario",
+        [](const auto& v) -> Observation { return v.outgoingM; });
+    related<regolith::Column>(p,depth,"bodies.regolith-rooting","1","Potential rootable fraction at 0.5 m reference depth",
+        [](const auto& v) -> Observation {
+            if (v.inundated) return Observation::absent(Status::Inapplicable,"Submerged centre");
+            return soil::rootableFraction(v.wetSamples/5.,v.depthM,soil::exampleAssumptions().referenceDepthM);
+        });
+}
+
+// The liquid column and the ground below it are distinct observations.
+// Retain the source filter for depth and the survey spacing for transects.
+void registerShelf(Module& m, Providers& p) {
+    requireInterface(m,p,"bodies.surface.liquid");
     constexpr auto depth = "bodies.liquid-depth";
     p.add({depth,"m",hosts,[](Sample& s, Entry& e) -> Observation {
         const auto& phase = s.inspect(e.id,"bodies.interface-phase");
