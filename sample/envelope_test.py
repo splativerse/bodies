@@ -89,11 +89,14 @@ def column(seed, name, *settings, radius=0, replay=False):
     target = json.loads(data)["targets"][0]
     units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2",
              "temperature": "K", "water-fraction": "", "water-pressure": "Pa",
-             "ice-equilibrium": "Pa", "ice-ratio": ""}
+             "ice-equilibrium": "Pa", "ice-ratio": "", "ice-lift": ""}
     result = {key: target["bodies.column-" + key] for key in units}
     for key, obs in result.items():
         assert obs["unit"] == units[key] and obs["uncertainty"] is None
         assert (obs["value"] is not None) == (obs["status"] == "available")
+    lift = result["ice-lift"]
+    if lift["status"] != "available":
+        assert lift["none"] and "levels" not in lift
     return body(raw, name), result
 
 
@@ -171,6 +174,8 @@ for incomplete in [(water[1],), ("level-water-fraction-min=0.01", water[1])]:
     assert result["temperature"]["value"] == [240, 250]
 for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
                 "level-temperature-min=0 K", "level-temperature-max=245 Pa",
+                "level-molar-mass=0 g/mol", "level-molar-mass=2.3 Pa",
+                "level-dry-exponent=0", "level-dry-exponent=1",
                 "level-water-fraction-min=-0.1", "level-water-fraction-max=1.01"):
     rejected = subprocess.run([system, "278", "--set", "p7."+invalid], capture_output=True, timeout=10)
     assert rejected.returncode, invalid
@@ -200,3 +205,85 @@ low, high = wet["ice-ratio"]["value"]
 assert 1 < low < high
 assert math.isclose(low, 100/76.01267, rel_tol=1.e-6)
 assert math.isclose(high, 200/27.26684, rel_tol=1.e-6)
+
+
+# The dry parcel is an explicit experiment. Neither host supplies its gas
+# properties from equilibrium temperature, cloud cover or bulk hydrogen.
+module, = [m for m in json.loads(run(sample, "--schema"))["extensions"]
+           if m["name"] == "bodies.atmosphere.ice-lift"]
+required = {(r["kind"], r["name"], r["unit"]) for r in module["requires"] if r["type"] == "property"}
+for kind in ("planet", "moon"):
+    assert (kind, "level-molar-mass", "g/mol") in required
+    assert (kind, "level-dry-exponent", "") in required
+
+
+def ice_pa(t):
+    theta = t / 273.16
+    terms = ((-21.2144006, 0.00333333333), (27.3203819, 1.20666667), (-6.10598130, 1.70333333))
+    return 611.657 * math.exp(math.fsum(a * theta**(b - 1) for a, b in terms))
+
+
+def check_lift(fields, molar, exponent, expected):
+    lift = fields["ice-lift"]
+    assert lift["value"] == expected and lift["origin"] == "follows", lift
+    levels = lift["levels"]
+    assert len(levels) == 9
+    p0 = fields["pressure"]["value"]
+    g = fields["gravity"]["value"]
+    x = fields["water-fraction"]["value"]
+    assert levels[0]["iceRatio"] == fields["ice-ratio"]["value"]
+    for i, row in enumerate(levels):
+        p = p0 * 2**(-i / 8)
+        assert math.isclose(row["pressurePa"], p, rel_tol=1e-12)
+        for key in ("temperatureK", "riseM", "iceRatio"):
+            assert len(row[key]) == 2
+        for j, t0 in enumerate(fields["temperature"]["value"]):
+            t = t0 * (p / p0)**exponent
+            # Integrate hydrostatic balance. expm1 preserves the small-k limit.
+            change = -math.expm1(exponent * math.log(p / p0))
+            rise = 8.31446261815324 * t0 * change / (molar / 1000 * g * exponent)
+            ratio = p * x[1-j] / ice_pa(t)
+            for key, index, value in (("temperatureK", j, t), ("riseM", j, rise), ("iceRatio", 1-j, ratio)):
+                assert math.isclose(row[key][index], value, rel_tol=1e-10), (key, row, value)
+    return levels
+
+
+def giant(*settings, **options):
+    return column(5775, "p5", pressure, "level-radius=65650000 m", *settings, **options)[1]
+
+
+def trace(lo, hi):
+    return (f"level-water-fraction-min={lo}", f"level-water-fraction-max={hi}")
+
+
+molar = "level-molar-mass=2.3 g/mol"
+exponent = "level-dry-exponent=0.285"
+parcel = (*temperature, *trace(0.0001, 0.0002), molar, exponent)
+for i in range(len(parcel)):
+    incomplete = giant(*parcel[:i], *parcel[i+1:])
+    assert incomplete["ice-lift"]["status"] == "unknown"
+absent(5775, "p5", "unknown", *parcel)
+_, interior = column(5775, "p5", pressure, "level-radius=65000000 m", *parcel)
+assert interior["ice-lift"]["status"] == "unsupported"
+lifted = giant(*parcel)
+levels = check_lift(lifted, 2.3, 0.285, "above")
+assert levels[0]["iceRatio"][1] < 1 < levels[-1]["iceRatio"][0]
+assert giant(*parcel, replay=True) == lifted
+for bounds, expected in [((0, 0), "dry"), ((0, 0.01), "possible"), ((1e-7, 2e-7), "below")]:
+    check_lift(giant(*temperature, *trace(*bounds), molar, exponent), 2.3, 0.285, expected)
+flat = giant(*parcel[:-1], "level-dry-exponent=1e-14")
+check_lift(flat, 2.3, 1e-14, "below")
+
+# Reject the whole profile if any level leaves the modeled regime.
+for settings in [(*temperature, *trace(0, 0.0101), molar, exponent),
+                 ("level-temperature-min=55 K", *parcel[1:]),
+                 (*parcel[:-2], "level-molar-mass=0.01 g/mol", exponent)]:
+    unsupported = giant(*settings)
+    assert unsupported["ice-ratio"]["status"] == "available"
+    assert unsupported["ice-lift"]["status"] == "unsupported"
+
+rock = (*temperature, *trace(0.001, 0.002), exponent)
+assert column(276, "p1", *rock)[1]["ice-lift"]["status"] == "unknown"
+host, retained = column(276, "p1", *rock, "level-molar-mass=28 g/mol")
+assert math.isclose(retained["pressure"]["value"], host["pressure"]["value"] * 1e5)
+check_lift(retained, 28, 0.285, "above")

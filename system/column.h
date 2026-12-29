@@ -25,6 +25,8 @@ inline void install(graph::Module& module) {
         };
         input("level-pressure","Pa","Absolute atmospheric pressure at level-radius");
         input("level-radius","m","Distance from the body centre at level-pressure");
+        input("level-molar-mass","g/mol","Dry carrier molar mass at the pressure reference");
+        input("level-dry-exponent","","Dry carrier gas constant divided by constant-pressure heat capacity",{0,1,true});
         input("level-temperature-min","K","Inclusive lower gas temperature at the pressure reference");
         input("level-temperature-max","K","Inclusive upper gas temperature at the pressure reference");
         input("level-water-fraction-min","","Inclusive lower water vapour mole fraction at the pressure reference",{0,1});

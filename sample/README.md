@@ -165,6 +165,48 @@ ratio to 1.32. These bounds include only the specified input ranges.
 They exclude fit uncertainty, other phases and nonideal mixture effects.
 A supersaturated estimate alone supplies no particle inventory.
 
+### Dry ascent
+
+`bodies.column-ice-lift` tests where a parcel *could* become
+supersaturated. The [provider](lift.h) requires reference pressure,
+radius, gravity, temperature bounds and water fraction bounds. Also
+supply the dry molar mass and exponent. For example, on a giant use
+
+```sh
+build/bin/system 5775 --set 'p5.level-pressure=100000 Pa' --set 'p5.level-radius=65650000 m' \
+  --set 'p5.level-temperature-min=240 K' --set 'p5.level-temperature-max=250 K' \
+  --set p5.level-water-fraction-min=0.0001 --set p5.level-water-fraction-max=0.0002 \
+  --set 'p5.level-molar-mass=2.3 g/mol' --set p5.level-dry-exponent=0.28 |
+  build/bin/sample p5 0 0 0 0 0 p5 |
+  jq '.targets[0]["bodies.column-ice-lift"].value'
+```
+
+The [calculation](../modules/weather/lift.h) uses the
+[dry Poisson relation and hydrostatic balance](https://courses.ems.psu.edu/meteo300/book/export/html/2).
+For pressure fraction `q = 2^(-i/8)` at indices 0 through 8, the
+temperature is `T0 q^k` and the rise in metres is
+`R T0 (1 - q^k) / (M g k)`. Here M is in kg/mol, R is the molar gas
+constant and k is R divided by the molar heat capacity at constant
+pressure. Each entry in `levels` reports `pressurePa`, the intervals
+`temperatureK` and `riseM`, and the dimensionless `iceRatio` using
+the same ice curve as the single reference. The colder endpoint gives
+the smaller rise and the larger saturation ratio at fixed water content.
+
+| Result | Interpretation across the nine samples |
+| --- | --- |
+| dry | Both water bounds are explicitly zero |
+| above | At least one lower ratio bound exceeds one |
+| possible | An upper bound reaches one and no lower bound exceeds it |
+| below | All upper bounds are below one with some water allowed |
+
+Missing inputs leave the profile unknown. Atmospheric loss or freeze-out
+makes it inapplicable. Decline the entire profile outside the ice curve,
+above 1% water by mole or beyond a rise of 1% of the reference radius.
+These are model limits, not accuracy bounds. Gravity, heat capacity and
+carrier molar mass stay fixed. Water remains mixed even past saturation.
+The model ignores latent heat, depletion and vapour loading, which can
+matter especially in light gases. No clouds or optical depth are implied.
+
 ## Surface at a point
 
 Within a rigid hierarchy the sampler composes the local transforms up to

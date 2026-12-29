@@ -231,6 +231,12 @@ water vapour mole fractions from 0 to 1. Endpoints are inclusive. Neither
 the planet's balance temperature nor its initial dry gas mixture supplies
 these bounds.
 
+An optional [dry ascent](../sample/README.md#dry-ascent) also needs a
+positive `level-molar-mass` in g/mol and a dimensionless
+`level-dry-exponent` strictly between zero and one. Both refer to the
+dry carrier at that same reference. State them explicitly. A gas label,
+surface composition or bulk hydrogen content cannot fix both values.
+
 The [clear gas provider](atmosphere.md) resolves molecular columns,
 scale heights and three-band optical depths. The guide shows how to
 vary pressure and absorption independently for the same world.

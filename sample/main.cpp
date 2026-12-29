@@ -3,6 +3,7 @@
 #include <regolith/loads.h>
 #include "../modules/surface/landscape.h"
 #include "thermal.h"
+#include "lift.h"
 #ifdef BODIES_HAS_LIFE
 #include "land_site.h"
 #include "../system/biosphere.h"
@@ -51,6 +52,15 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["value"] = a;
     }
     landscape::describe(out,sample,provider);
+    if (provider.name == "bodies.column-ice-lift" && v.whole) {
+        QJsonArray levels;
+        for (const auto& level : std::static_pointer_cast<const weather::Profile>(v.whole)->levels) {
+            const auto bounds = [](weather::Interval pair) { return QJsonArray{checked(pair[0]),checked(pair[1])}; };
+            levels.append(QJsonObject{{"pressurePa",checked(level.pressurePa)}, {"riseM",bounds(level.riseM)},
+                                      {"temperatureK",bounds(level.temperatureK)}, {"iceRatio",bounds(level.iceRatio)}});
+        }
+        out["levels"] = levels;
+    }
     if (!v.note.empty()) out["note"] = text(v.note);
     if (v.is()) out["origin"] = graph::nameOf(v.origin);
 #ifdef BODIES_HAS_LIFE
@@ -109,6 +119,7 @@ int main(int argc, char** argv) try {
     QJsonObject shoreline;
     graph::Providers providers;
     frames::registerProviders(providers);
+    frames::registerLift(module,providers);
     frames::registerThermal(module,providers);
     substrate::registerProviders(module,providers,frames::radialSite);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
