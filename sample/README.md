@@ -377,14 +377,18 @@ from the level before ice first appears (or the first level if already
 icy) to the top. Both faces must lie above the body and within twice its
 radius. The nested `radiusRatio` and `thicknessRatio` give the midpoint
 and full width in bulk radii. The outer fields still describe the uniform
-slab. This applies to seasonal bands too, where the sampled interval can
-touch sea level even when the uniform slab clears the surface.
+slab. For a clear first sample followed by ice, revision 8 solves for
+the first saturation height along the dry ascent. The profile starts
+there. If ice already exists at the surface, the uniform fallback
+still applies when it fits.
 
 Read `profile.fractions` from bottom to top. Each of four equal height
 bins receives its share of the vertical optical depth. Interpolate height
 and ice mass fraction linearly in pressure between successive levels.
 Split each pressure interval at bin edges and integrate the ice fraction
-against pressure drop. Normalising by the total cancels the common gravity
+against pressure drop. When the first ramp starts at saturation, spread
+its original pressure weight over the shorter ramp. The total mass stays
+the same. Normalising by the total cancels the common gravity
 and mass extinction. Neither shape establishes a local cloud base.
 
 For example, add `--set 'p5.level-east-wind=150 m/s'` and
@@ -413,7 +417,7 @@ by the radius at the ice centroid for a supplied parcel, or the bulk
 radius for a seasonal band. Multiply by the absolute epoch in seconds
 and wrap to ±π to get `phaseRad`. Returning to an epoch restores its phase.
 
-Revision 7 accepts a second speed for the upper half of a four-bin
+The provider accepts a second speed for the upper half of a four-bin
 profile. Try `--set 'p5.level-upper-east-wind=-75 m/s'` with the
 150 m/s example. The top two bins move west at half the angular speed
 of the bottom two. Both speeds use the same reference radius. Read
@@ -447,6 +451,37 @@ second by the sum of fractions 2 and 3. Their sum is `opticalDepth`.
 Use the same weights for `lowerResolvedDepth` and `upperResolvedDepth`
 to obtain `resolvedDepth`. The mask peak bounds the combined coarse
 column even when the two maxima move apart.
+
+### Upper drift from ascent
+
+Use `--set p5.level-ice-slip=1` with the lower wind in the supplied
+parcel example. Omit `level-upper-east-wind`. Revision 8 estimates a
+second angular rate from the body's sidereal day and the separation
+between the centres of the lower and upper halves. The same option
+works for a seasonal band.
+
+At fixed latitude, the distance to the spin axis scales with radius.
+For a parcel with no external torque the
+[axial angular momentum](https://atmos.uw.edu/~david/Geen_etal_2020_inpress.pdf#page=10)
+per unit mass is conserved. With spin Ω and lower body-relative angular
+speed ω, the upper body-relative rate in this trial is
+
+```text
+ω + slip × (Ω + ω) × ((lowerRadiusM / upperRadiusM)² − 1)
+```
+
+Zero slip locks the two halves together. One gives the torque-free
+limit. Intermediate values interpolate between those cases. The
+fraction is a scenario input. It cannot tell us the actual torque,
+vertical mixing or horizontal pressure gradients.
+
+Inspect `momentum` for the fraction, spin in rad/s, both radii in metres
+and the number of contributing profiles. For a seasonal source we average
+each radius over resolved profiles in calendar order. The instantaneous
+ice inventory still changes. Using a fixed pair for the year's motion
+prevents a new layer height from changing all earlier displacement.
+For a positive optical depth, competing upper inputs or a missing profile
+with requested slip are unsupported. The lower wind remains required.
 
 ## Surface at a point
 

@@ -222,6 +222,17 @@ def test(seed, host, place, layer, maps, resolved):
             assert result["scene"].replace(form[0], "") == reference["scene"]
         held = view(catalogue(wind, extinction, "upper-east-wind=0 m/s"), shear)
         assert "(upper-drift 0)" in held["scene"] and held["render"][host]["sheet"]["upperPhaseRad"] == 0
+        ascent = catalogue(wind, extinction, "ice-slip=1")
+        field = json.loads(run(sample, host, "0", "0", "0", "36000", "0", host,
+                               data=ascent))["targets"][0]["bodies.column-ice-sheet"]
+        moving = view(ascent, shear)
+        layer = moving["render"][host]["sheet"]
+        assert layer["momentum"] == field["momentum"]
+        assert layer["upperPhaseRad"] == field["upperPhaseRad"]
+        assert float(re.search(r"\(upper-drift ([^)]+)\)", moving["scene"])[1]) == field["upperDriftRadPerSec"]
+        fallback = view(ascent, profiles)
+        assert fallback["scene"] == profiled["scene"]
+        assert "sheet-shear" in fallback["render"][host]["sheet"]["shearReason"]
     if Image:
         with Image.open(path) as image:
             assert image.size == (sheet["width"], sheet["height"]) == (512, 256)
@@ -300,13 +311,20 @@ def seasonal(maps, latitude=80, *extra, keep=False):
                            "--scenes", scenes, "--plate", plate, "--maps", maps, data=raw))
     loaded = scene["render"]["p2"]["sheet"]
     assert loaded["geometry"] == "band" and loaded["status"] == "available"
-    # The first icy interval touches sea level. Keep the bounded slab.
-    assert "profile" not in observed and "fractions" not in loaded and "(profile " not in scene["scene"]
+    # The clear sea-level sample and first icy sample bracket the base.
+    profile = observed["profile"]
+    base = (profile["radiusRatio"] - profile["thicknessRatio"]/2 - 1)*loaded["bodyRadiusM"]
+    parcel = facts["bodies.column-ice-supply"]["parcel"]
+    assert 0 < base < parcel["levels"][1]["riseM"]
+    assert loaded["fractions"] == profile["fractions"] and "(profile " in scene["scene"]
+    assert math.isclose(sum(loaded["fractions"]), 1) and "(upper-drift " not in scene["scene"]
     assert source["value"] > 0 and source["step"] == 9
     assert loaded["band"] == observed["band"] == dict(latitudeDeg=80, step=9, iceKgM2=source["value"])
     assert loaded["depth"] == observed["value"]
-    for key in ("rgbaSha256", "driftRadPerSec", "radiusRatio", "thicknessRatio", "width", "height"):
+    for key in ("rgbaSha256", "driftRadPerSec", "width", "height"):
         assert loaded[key] == observed[key]
+    for key in ("radiusRatio", "thicknessRatio"):
+        assert loaded[key] == profile[key]
     if Image:
         with Image.open(Path(maps)/loaded["picture"]) as image:
             assert image.size == (512, 1024)
@@ -319,7 +337,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "7" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "8" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):

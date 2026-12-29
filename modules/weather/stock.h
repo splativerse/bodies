@@ -16,6 +16,7 @@ struct Parcel {
         double iceKgM2 = 0; // This node's trapezoidal contribution to the column.
     };
     std::array<Level,std::tuple_size_v<decltype(Profile::levels)>> levels{};
+    double dryExponent = 0; // For locating saturation before the first ice sample.
 };
 using Stock = std::array<Parcel,2>;
 
@@ -60,6 +61,7 @@ inline bool inventory(const Profile& dry, double gravity, double radius, double 
     auto& nodes = parcel.levels;
     const double load = (levels.front().pressurePa-levels.back().pressurePa)/gravity;
     parcel.waterKgM2 = load*(total*water/mass);
+    parcel.dryExponent = k;
     parcel.iceKgM2 = parcel.centroidM = parcel.slabM = 0;
     for (std::size_t i = 0; i < levels.size(); ++i) {
         const double p = levels[i].pressurePa;

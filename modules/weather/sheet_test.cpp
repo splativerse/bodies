@@ -33,6 +33,32 @@ double integral(const Sheet& field) {
 }
 
 int main() try {
+    // Choose humidity so that the dry ascent first saturates exactly
+    // halfway through the first log-pressure step. The first pressure
+    // trapezoid still contributes its original ice inventory.
+    constexpr double radius = 6e6, k = .28, initial = 240, p = 80000, g = 10;
+    const double ratio = std::exp2(-1./16);
+    const double x = weather::pressurePa(initial*std::pow(ratio,k))/(p*ratio);
+    weather::Profile dry;
+    CHECK(weather::lift(p,radius,g,28,k,{initial,initial},{x,x},dry).empty());
+    weather::Parcel parcel{initial,x};
+    CHECK(weather::inventory(dry,g,radius,28,k,parcel));
+    const auto profile = weather::opticalProfile(parcel,radius,radius);
+    CHECK(profile);
+    const double rise = 8.31446261815324*initial*(1-std::pow(ratio,k))/(.028*g*k);
+    CHECK(std::abs(radius*(profile->radiusRatio-1-profile->thicknessRatio/2)-rise) < 1e-7);
+    const double edge = rise+profile->thicknessRatio*radius/4;
+    double below = 0;
+    for (size_t i=1; i<parcel.levels.size(); ++i) {
+        const auto& a = parcel.levels[i-1];
+        const auto& b = parcel.levels[i];
+        const double start = i == 1 ? rise : a.riseM;
+        const double t = std::clamp((edge-start)/(b.riseM-start),0.,1.);
+        below += (a.pressurePa-b.pressurePa)/g*t*
+                 (a.iceMassFraction + t*(b.iceMassFraction-a.iceMassFraction)/2);
+    }
+    CHECK(std::abs(below-parcel.iceKgM2*profile->fractions[0]) < 1e-12);
+
     constexpr double mean = 1.125;
     Sheet field;
     for (int lat : {-100,-37,1,95,100})

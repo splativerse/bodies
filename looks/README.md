@@ -568,7 +568,10 @@ including an explicit zero. Read `upperDriftRadPerSec` and `upperPhaseRad`
 on the sheet record. Both masks keep their original filenames. If the
 profile or renderer support is missing, the whole sheet follows the
 lower wind and `shearReason` explains why. Without the second input the
-scene keeps its single drift.
+scene keeps its single drift. The provider can also derive the second
+rate from [ascent](../sample/README.md#upper-drift-from-ascent).
+The record retains its `momentum` evidence even when Ray can take
+only the lower wind. Ray receives the same angular rates in either case.
 
 Run `ctest --test-dir build -R '^looks-sheet$'` to compare the orbital view
 of 5775/p5 and the globe of 276/p1 against independent point queries.

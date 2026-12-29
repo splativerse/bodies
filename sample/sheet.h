@@ -7,6 +7,11 @@
 #include <QString>
 
 namespace weather {
+inline QJsonObject describeMomentum(const Momentum& m) {
+    return {{"slip",m.slip},{"spinRadPerSec",m.spinRadPerSec},{"lowerRadiusM",m.lowerRadiusM},
+            {"upperRadiusM",m.upperRadiusM},{"profiles",m.profiles}};
+}
+
 inline QJsonObject describeBand(const Sheet::Band& band) {
     return {{"latitudeDeg",band.latitudeDeg},{"step",band.step},{"iceKgM2",band.iceKgM2}};
 }
@@ -32,7 +37,7 @@ namespace frames {
 // Changing the repeat count at a season boundary would move every wisp
 // even in still air. Use the mean angular thickness of the resolved slabs
 // in this same orbital solution. Rejected and thin steps supply no width.
-inline double seasonalWidth(const EpochIce& trial) {
+inline double seasonalWidth(const EpochIce& trial, std::optional<weather::Momentum>& momentum) {
     double total = 0;
     int count = 0;
     // Sum in calendar order at every epoch, reusing the current ascent.
@@ -43,6 +48,12 @@ inline double seasonalWidth(const EpochIce& trial) {
         if (parcel && parcel->slabM > 0) {
             total += parcel->slabM/(trial.season.radiusM + parcel->centroidM);
             ++count;
+            // The two speeds must also stay fixed across season boundaries.
+            if (momentum) {
+                const double radius = trial.season.radiusM;
+                if (const auto profile = weather::opticalProfile(*parcel,radius,radius))
+                    momentum->include(*profile,radius);
+            }
         }
     }
     return total/count; // The current step always supplies a resolved width.
@@ -56,6 +67,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
     for (const auto* kind : {"planet","moon"}) {
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
+        needs.push_back({R::Property,kind,"level-ice-slip",""});
         needs.push_back({R::Property,kind,"radius","earth"});
         needs.push_back({R::Property,kind,"day","hour"});
     }
@@ -106,27 +118,50 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
               std::isfinite(field->phaseRad)))
             return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
         const bool upper = e.stated.contains("level-upper-east-wind") || e.given.contains("level-upper-east-wind");
-        if (upper && field->profile) {
-            const auto& speed = s.graph.get(e,"level-upper-east-wind");
-            if (!column::scalar(speed) || speed.origin != graph::Origin::Stated)
-                return graph::Value::nothing("Need stated level-upper-east-wind");
-            const double rate = speed.number/windRadiusM;
+        const bool slip = e.stated.contains("level-ice-slip") || e.given.contains("level-ice-slip");
+        const auto& day = s.graph.get(e,"day");
+        const double spin = column::positive(day) ? 2*stars::physics::pi/(3600*day.number) : 0;
+        if (slip) {
+            if (upper)
+                return Observation::absent(Status::Unsupported,"Choose level-ice-slip or level-upper-east-wind");
+            if (!field->profile)
+                return Observation::absent(Status::Unsupported,"Need a resolved four-bin ice profile for level-ice-slip");
+            if (!(spin > 0 && std::isfinite(spin)))
+                return graph::Value::nothing("Need a resolved positive spin period for level-ice-slip");
+            const auto& fraction = s.graph.get(e,"level-ice-slip");
+            if (!column::scalar(fraction) || fraction.origin != graph::Origin::Stated ||
+                fraction.number < 0 || fraction.number > 1)
+                return graph::Value::nothing("Need stated level-ice-slip between zero and one");
+            field->momentum = {fraction.number,spin};
+            if (!seasonal) field->momentum->include(*field->profile,bodyRadiusM);
+        }
+        std::optional<double> angularWidth;
+        if (seasonal && field->thicknessRatio > 0)
+            angularWidth = seasonalWidth(*supply->band,field->momentum);
+        if ((upper || slip) && field->profile) {
+            double rate;
+            if (field->momentum) {
+                const auto& m = *field->momentum;
+                if (!(m.profiles > 0 && m.upperRadiusM > m.lowerRadiusM && m.lowerRadiusM > 0))
+                    return Observation::absent(Status::Unsupported,"Unresolved separation of ice profile halves");
+                rate = m.upperRate(field->driftRadPerSec);
+            } else {
+                const auto& speed = s.graph.get(e,"level-upper-east-wind");
+                if (!column::scalar(speed) || speed.origin != graph::Origin::Stated)
+                    return graph::Value::nothing("Need stated level-upper-east-wind");
+                rate = speed.number/windRadiusM;
+            }
             const double phase = std::remainder(s.point.seconds*rate,2*stars::physics::pi);
             if (!(std::abs(rate) <= 1 && std::isfinite(phase)))
                 return Observation::absent(Status::Unsupported,"Unsupported upper sheet speed or epoch");
             field->upper = {rate,phase};
         }
-        const auto& day = s.graph.get(e,"day");
-        const double spin = column::positive(day) ? 2*stars::physics::pi/(3600*day.number) : 0;
         const double bands = weather::pattern::bandCount(windRadiusM,spin,std::abs(wind.number));
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
         field->band = band;
         const auto latitude = band ? std::optional<int>(band->latitudeDeg) : std::nullopt;
         if (!weather::distribute(*field,key,bands,optics.value.number,latitude) || field->depth > 100)
             return Observation::absent(Status::Unsupported,"Sheet peak optical depth outside (0,100]");
-        std::optional<double> angularWidth;
-        if (seasonal && field->thicknessRatio > 0)
-            angularWidth = seasonalWidth(*supply->band);
         weather::addDetail(*field,graph::keyed(e.seed,"bodies.column-ice-sheet/detail/1/"+e.id),angularWidth);
         const auto direction = radialSite(s,e);
         if (direction.value.is()) {
@@ -142,7 +177,11 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                            "Detail pitch uses the year's resolved slabs. No local cloud forecast.";
         } else out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
                        "its ice centroid. Illustrative structure in the rotating body frame.";
-        if (field->upper)
+        if (field->momentum) {
+            out.validity += " Upper drift estimated from spin, lower wind and stated fraction of torque-free "
+                            "ascent at fixed latitude.";
+            if (seasonal) out.validity += " Half heights averaged over resolved profiles in the orbital year.";
+        } else if (field->upper)
             out.validity += " Two winds at a common reference radius. Upper wind applies to the top two bins. "
                             "The coarse peak bounds their combined column.";
         else if (upper)
@@ -155,9 +194,12 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             out.validity += " Thin sheet, slab faces outside the supported radius range.";
         else
             out.validity += " Thin sheet, vertical spread unresolved.";
-        if (field->profile)
-            out.validity += " Optional four-bin profile integrates ice linearly between pressure samples.";
+        if (field->profile) {
+            out.validity += " Four bins share the sampled pressure interval weights.";
+            if (weather::firstIceRise(low) > 0)
+                out.validity += " First ice ramp starts at dry saturation above the reference.";
+        }
         return out;
-    },false,false,"7","Peak visible ice optical depth of the coarse mask before drift"});
+    },false,false,"8","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

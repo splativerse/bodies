@@ -484,13 +484,54 @@ assert sheared(86400, -150, replay=True) == sheared(86400, -150)
 assert sheared(0, -150)["probe"]["resolvedDepth"] == first["probe"]["resolvedDepth"]
 
 
+# An opt-in ascent conserves axial angular momentum at full slip.
+# Evaluate the two half-heights independently of the drift calculation.
+def ascent(slip, seconds=86400, wind=east, *settings, **options):
+    return giant(*parcel, wind, extinction, f"level-ice-slip={slip}", *settings,
+                 seconds=seconds, **options)["ice-sheet"]
+
+
+assert "momentum" not in advanced and "momentum" not in sheared(0, 0)
+assert giant(*parcel, extinction, "level-ice-slip=1")["ice-sheet"]["status"] == "unknown"
+assert ascent(0, 0, east, "level-upper-east-wind=0 m/s")["status"] == "unsupported"
+rigid, partial, free = (ascent(slip) for slip in (0, .25, 1))
+assert rigid["upperDriftRadPerSec"] == rigid["driftRadPerSec"]
+assert rigid["upperPhaseRad"] == rigid["phaseRad"]
+assert free == ascent(1, replay=True)
+assert ascent(1, -86400)["upperPhaseRad"] == -free["upperPhaseRad"]
+spin = math.tau / (3600*giant_host["day"]["value"])
+profile = advanced["profile"]
+bulk = giant_host["radius"]["value"]*6371000
+lo, hi = (bulk*(profile["radiusRatio"] + sign*profile["thicknessRatio"]/4) for sign in (-1, 1))
+for slip, sheet in ((0, rigid), (.25, partial), (1, free)):
+    for key in ("rgbaSha256", "detail", "value", "profile", "phaseRad", "driftRadPerSec"):
+        assert sheet[key] == advanced[key]
+    evidence = sheet["momentum"]
+    assert evidence["slip"] == slip and evidence["profiles"] == 1
+    for key, expected in (("spinRadPerSec", spin), ("lowerRadiusM", lo), ("upperRadiusM", hi)):
+        assert math.isclose(evidence[key], expected, rel_tol=1e-12)
+    lower, upper = sheet["driftRadPerSec"], sheet["upperDriftRadPerSec"]
+    carried = (spin+lower)*lo**2
+    coupled = (spin+lower)*hi**2
+    assert math.isclose((spin+upper)*hi**2, slip*carried + (1-slip)*coupled, rel_tol=1e-12)
+    assert math.isclose(sheet["upperPhaseRad"], math.remainder(86400*upper, math.tau), abs_tol=1e-12)
+assert free["upperDriftRadPerSec"] < partial["upperDriftRadPerSec"] < rigid["upperDriftRadPerSec"]
+
+# A co-rotating lower parcel still falls behind the body as it ascends.
+# Doubling spin doubles this lag at the same height.
+slow, fast = (ascent(1, 86400, still, f"day={hours} hour") for hours in (24, 12))
+assert slow["profile"] == fast["profile"] and slow["phaseRad"] == fast["phaseRad"] == 0
+assert slow["upperDriftRadPerSec"] < 0
+assert math.isclose(fast["upperDriftRadPerSec"], 2*slow["upperDriftRadPerSec"], rel_tol=1e-12)
+
+
 def check_slab(seed, name, carrier, molar, water, occupied, limit):
     host, fields = column(seed, name, *carrier, *temperature, *trace(water, 2*water),
                           f"level-molar-mass={molar} g/mol", "level-dry-exponent=0.28", east,
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "7" and sheet["value"] > 0
+    assert sheet["revision"] == "8" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324
@@ -575,3 +616,7 @@ assert sheet["value"] > 0 and "thicknessRatio" not in sheet and "radius range" i
 _, touching = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
                      *trace(.002, .004), molar, "level-dry-exponent=0.28", east, "level-ice-extinction=1 m2/kg")
 assert "thicknessRatio" in touching["ice-sheet"] and "profile" not in touching["ice-sheet"]
+_, unresolved = column(5775, "p5", pressure, "level-radius=65646784 m", *temperature,
+                       *trace(.002, .004), molar, "level-dry-exponent=0.28", east,
+                       "level-ice-extinction=1 m2/kg", "level-ice-slip=1")
+assert unresolved["ice-sheet"]["status"] == "unsupported"

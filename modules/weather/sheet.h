@@ -15,6 +15,30 @@ struct OpticalProfile {
     std::array<double,4> fractions{}; // Shares of vertical optical depth, bottom first.
 };
 
+// A clear base and an icy first step bracket the onset of saturation.
+// Follow the same dry expansion as inventory() up to the first deposition.
+// Return zero when we cannot distinguish the base from the reference.
+inline double firstIceRise(const Parcel& parcel) {
+    const auto& a = parcel.levels[0];
+    const auto& b = parcel.levels[1];
+    const double k = parcel.dryExponent;
+    if (!(k > 0 && a.pressurePa > b.pressurePa && b.pressurePa > 0 &&
+          a.iceMassFraction == 0 && b.iceMassFraction > 0)) return 0;
+    const double logStep = std::log(b.pressurePa/a.pressurePa);
+    const auto saturated = [&](double t) {
+        return parcel.startMoleFraction*a.pressurePa*std::exp(t*logStep)
+            >= pressurePa(a.temperatureK*std::exp(t*k*logStep));
+    };
+    if (saturated(0) || !saturated(1)) return 0;
+    double lo = 0, hi = 1;
+    for (int i = 0; i < 48; ++i) {
+        const double mid = (lo+hi)/2;
+        if (saturated(mid)) hi = mid;
+        else lo = mid;
+    }
+    return b.riseM*std::expm1(hi*k*logStep)/std::expm1(k*logStep);
+}
+
 // Split the inventory's pressure trapezoids at equal height increments.
 // With constant gravity and mass extinction both factors cancel in the shares.
 inline std::optional<OpticalProfile> opticalProfile(const Parcel& parcel, double referenceM, double bodyRadiusM) {
@@ -23,7 +47,8 @@ inline std::optional<OpticalProfile> opticalProfile(const Parcel& parcel, double
     if (std::count_if(levels.begin(),levels.end(),icy) < 2) return {};
     auto base = std::find_if(levels.begin(),levels.end(),icy);
     if (base != levels.begin()) --base; // Include the ramp from the last clear sample.
-    const double bottom = base->riseM, top = levels.back().riseM;
+    const double bottom = base == levels.begin() ? firstIceRise(parcel) : base->riseM;
+    const double top = levels.back().riseM;
     if (!(top > bottom && referenceM+bottom > bodyRadiusM && referenceM+top <= 2*bodyRadiusM)) return {};
     OpticalProfile result{(referenceM+(bottom+top)/2)/bodyRadiusM,(top-bottom)/bodyRadiusM};
     if (!(result.radiusRatio-result.thicknessRatio/2 > 1 && result.radiusRatio+result.thicknessRatio/2 <= 2))
@@ -32,12 +57,15 @@ inline std::optional<OpticalProfile> opticalProfile(const Parcel& parcel, double
     for (auto it = base; it+1 != levels.end(); ++it) {
         const auto& a = *it;
         const auto& b = *(it+1);
-        const double dz = b.riseM-a.riseM, dp = a.pressurePa-b.pressurePa;
+        // Keep the inventory's full pressure weight. Distribute the first
+        // ramp only above saturation, without creating or losing ice.
+        const double start = it == base ? bottom : a.riseM;
+        const double dz = b.riseM-start, dp = a.pressurePa-b.pressurePa;
         if (!(dz > 0 && dp > 0)) return {};
         double lo = 0;
         for (std::size_t i = 0; i < bins.size(); ++i) {
             const double edge = std::lerp(bottom,top,double(i+1)/bins.size());
-            const double hi = std::clamp((edge-a.riseM)/dz,0.,1.);
+            const double hi = std::clamp((edge-start)/dz,0.,1.);
             // Height and ice fraction both vary linearly with pressure.
             // The value at the midpoint integrates each clipped piece exactly.
             bins[i] += dp*(hi-lo)*std::lerp(a.iceMassFraction,b.iceMassFraction,(hi+lo)/2);
@@ -49,6 +77,27 @@ inline std::optional<OpticalProfile> opticalProfile(const Parcel& parcel, double
     for (auto& bin : bins) bin /= sum;
     return result;
 }
+
+// At fixed latitude the distance to the spin axis scales with radius.
+// Use the centres of the two halves that the optical consumer can move.
+struct Momentum {
+    double slip, spinRadPerSec, lowerRadiusM = 0, upperRadiusM = 0;
+    int profiles = 0;
+
+    void include(const OpticalProfile& p, double radiusM) {
+        const double quarter = p.thicknessRatio/4;
+        ++profiles;
+        lowerRadiusM += ((p.radiusRatio-quarter)*radiusM-lowerRadiusM)/profiles;
+        upperRadiusM += ((p.radiusRatio+quarter)*radiusM-upperRadiusM)/profiles;
+    }
+
+    double upperRate(double lowerRate) const {
+        // No external torque gives (spin + rate) r^2 constant. Factor
+        // the difference of squares to retain small changes on giants.
+        const double change = (lowerRadiusM-upperRadiusM)/upperRadiusM;
+        return lowerRate + slip*(spinRadPerSec+lowerRate)*change*(2+change);
+    }
+};
 
 struct Detail {
     static constexpr int width = 512, height = width;
@@ -67,6 +116,7 @@ struct Sheet {
     std::optional<OpticalProfile> profile;
     struct Drift { double radPerSec, phaseRad; };
     std::optional<Drift> upper;
+    std::optional<Momentum> momentum;
 };
 
 namespace pattern {

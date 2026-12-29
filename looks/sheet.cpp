@@ -34,6 +34,7 @@ looks::Sheets looks::registerSheet(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
+        needs.push_back({R::Property,kind,"level-ice-slip",""});
     }
     module.extend("bodies.ray.distant.sheet",needs,[](auto&) {});
     return {true,band,detail,profile,shear};
@@ -123,6 +124,7 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
         detail["radiusRatio"] = sheet->radiusRatio;
         detail["driftRadPerSec"] = sheet->driftRadPerSec;
         detail["phaseRad"] = sheet->phaseRad;
+        if (sheet->momentum) detail["momentum"] = weather::describeMomentum(*sheet->momentum);
         if (!supported.sheet) return omit("Ray lacks distant picture or sheet support.");
         if (float(sheet->radiusRatio) <= 1) return omit("Sheet height is below Ray's radius precision.");
         if (maps.isEmpty() || record["actual"] != "map") return omit("No base map available.");
@@ -152,7 +154,7 @@ QString looks::sheet(const QJsonArray& catalogue, const QJsonObject& kept, const
             return float(layer.radiusRatio-half) > 1 && inner > 1 && inner < outer && outer <= 2;
         };
         const bool profile = supported.profile && sheet->profile && fits(*sheet->profile);
-        if (body.contains("level-upper-east-wind") && (!profile || !supported.shear)) {
+        if ((sheet->upper || body.contains("level-upper-east-wind")) && (!profile || !supported.shear)) {
             detail["shearReason"] = !sheet->profile ? "No four-bin ice profile." :
                                     !supported.profile ? "Ray lacks distant sheet-band or sheet-profile support." :
                                     !profile ? "Profile faces outside Ray's precision." :

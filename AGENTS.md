@@ -50,6 +50,10 @@ different responsibilities. Keep each usable with its declared dependencies.
   separate ice mass from particle count. Check
   conservation after filtering, both poles, the source latitude and
   a distant probe. Preserve the supplied parcel path independently.
+  For ascent drift, test the first saturation crossing and interval mass
+  with `sheet-mask`. Run the application's `tests/ice_slip.py` and
+  `./splat journey slip`. Check both angular rates against the same
+  profile and hold the seasonal radii fixed over each orbital year.
 
 - Model causes before adding a classification. Hold a seed fixed, vary
   one physical input and inspect the resulting graph explanation. Keep

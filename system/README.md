@@ -287,7 +287,9 @@ To distribute [suspended ice](../sample/README.md#suspended-ice-and-optical-dept
 over a globe, state `level-east-wind` in m/s relative to the rotating
 equator. Optionally state `level-upper-east-wind` in m/s for the top
 half of a resolved four-bin profile. Zero holds that half still.
-Without an upper speed the entire field follows the first wind.
+Alternatively set `level-ice-slip` from zero (rigid) to one
+([torque-free ascent](../sample/README.md#upper-drift-from-ascent)).
+Without either upper input the entire field follows the first wind.
 Choose either nonnegative `level-ice-extinction` in `m2/kg`
 or a fraction `level-ice-retained` and a remaining particle count
 `level-ice-particles` in `1/m2`. These inputs have no generated defaults.
