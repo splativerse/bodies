@@ -27,10 +27,10 @@ if radius:
     assert float(lat) == 0
     arc = math.degrees(float(radius[0])/6371000)
     center = dict(result, name="center")
-    if mode == "dry": center.update(groundM=4, depthM=0, seaCovered=False)
+    if mode in ("dry","exposed"): center.update(groundM=4, depthM=0, seaCovered=False)
     points = [center]
     for name, east, north in [("east",1,0),("west",-1,0),("north",0,1),("south",0,-1)]:
-        covered = east + north > 0
+        covered = mode != "exposed" and east + north > 0
         points.append(dict(result, name=name, latitudeDeg=arc*north,
                            longitudeDeg=math.remainder(float(lon)+arc*east,360), groundM=-15 if covered else 1,
                            depthM=12 if covered else 0, seaCovered=covered))

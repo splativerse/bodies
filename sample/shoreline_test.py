@@ -12,6 +12,7 @@ root = Path(__file__).resolve().parents[1]
 kept = (root / "system/kept-190.jsonl").read_bytes()
 key = "ray.terrain.sea-covered"
 area = "ray.terrain.wet-share"
+fragments = "bodies.shore-fragment-area"
 landform = {"bodies.site-" + name: value for name, value in {
     "elevation": -15, "grade-east": -.08, "grade-north": -.08,
     "grade": math.hypot(.08, .08), "aspect": 45, "curvature": .0032, "relief": 16,
@@ -54,7 +55,7 @@ with TemporaryDirectory() as folder:
         mode = "forms:" + json.dumps({"ray.terrain": {"point": ["2", "1"], **extra}})
         partial = read([sample, "--schema"], probe=probe, mode=mode)
         names = {p["name"] for p in partial["providers"]}
-        assert key in names and area not in names
+        assert key in names and area not in names and fragments not in names
         assert landform.keys() <= names
         assert "bodies.surface.footprint" not in {m["name"] for m in partial["extensions"]}
         assert query(probe, mode)["targets"][0][key]["value"] == 1
@@ -101,6 +102,7 @@ with TemporaryDirectory() as folder:
     assert measurement["cellM"] == wet["targets"][0][key]["resolutionM"] == 2
     for target in wet["targets"]:
         assert target.pop(area)["status"] == "inapplicable"
+        assert target.pop(fragments)["status"] == "inapplicable"
         for field in landform:
             assert target[field]["status"] == "inapplicable"
     assert wet["targets"][0].pop(key)["value"] == 1 and wet["targets"][1].pop(key)["value"] is None
@@ -124,6 +126,20 @@ with TemporaryDirectory() as folder:
     assert [p["name"] for p in evidence["points"]] == ["center","east","west","north","south"]
     assert evidence["points"][1]["longitudeDeg"] < -179 and "seaCovered" not in evidence
     assert all(p["cellM"] == 3.25 and p["radiusM"] == 0 for p in evidence["points"])
+
+    assert target[fragments]["status"] == "inapplicable"
+    dry_centre = query(probe,"dry",radius=32)["targets"][0]
+    assert dry_centre[area]["value"] == .4 and dry_centre[fragments]["status"] == "unknown"
+    dry_disk = query(probe,"exposed",radius=32,resolution=2)["targets"][0]
+    exposed = dry_disk[fragments]
+    assert dry_disk[area]["value"] == 0 and exposed["status"] == "available", exposed
+    assert exposed["unit"] == "m2" and exposed["resolutionM"] == 2
+    assert len(exposed["value"]) == 3 and min(exposed["value"]) > 0
+    assert sum(exposed["value"]) <= math.pi*32**2*.025  # level terrain exposure limit
+    assert dry_disk["bodies.substrate-cover"]["status"] == "unknown"
+    assert query(probe,"exposed",radius=129)["targets"][0][fragments]["status"] == "unsupported"
+    assert query(probe,"exposed",radius=8,resolution=129)["targets"][0][fragments]["status"] == "unsupported"
+    assert query(probe,"short",radius=8)["targets"][0][fragments]["value"] is None
 
     for share in (.001, .71, .999):
         world = subprocess.check_output([system, "-", "--with", "climate", "--set", f"p12.sea={share}"], input=kept)

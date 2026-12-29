@@ -33,6 +33,22 @@ unresolved. The frozen sea estimate assumes level support. It leaves the
 height and the local slope to the surface implementation. Ice grain sizes
 and mineral fragment sizes are illustrative in both cases.
 
+### Projected fragment area
+
+Register `substrate::registerFragmentArea(module, providers)` after
+`substrate::registerProviders` to install `bodies.sample.fragment-area`.
+For a disk of radius *r*, `bodies.fragment-area` reports the estimated
+square metres of **blocks, chips and fines**, in that order. Each value
+is the corresponding `bodies.substrate-cover` fraction multiplied by
+π*r*² on the local tangent plane. Base and outcrop area account for the
+remainder. The source filter width stays in `resolutionM`.
+
+The estimate includes unresolved grains and precedes any display budget.
+It applies to the disk. The placement cell below uses a square.
+For a point with known cover the area calculation is inapplicable.
+Missing cover retains its original status and reason. These areas give
+no thickness, mass, resistance or evidence of movement.
+
 ### Dry sites with a local terrain normal
 
 For a surveyed dry mineral or icy site, call

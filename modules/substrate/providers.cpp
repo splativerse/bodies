@@ -2,6 +2,8 @@
 #include "placement.h"
 #include "../../system/sea_material.h"
 #include "../../system/stars.h"
+#include <algorithm>
+#include <numeric>
 
 namespace substrate {
 namespace {
@@ -192,5 +194,43 @@ void registerProviders(graph::Module& m, graph::Providers& p, Project project) {
            "Centre rise over run from the dry relief model at fixed half-degree resolution"});
     p.add({coverKey,"",hosts,[project](Sample& s, Entry& e){return estimate(s,e,project,false);},true,true,"1",
            "Estimated area shares [exposed, outcrops, blocks, chips, fines] at a point or over a 32-sample disk"});
+}
+
+Observation fragmentArea(const Observation& cover, double radiusM) {
+    if (cover.status != Status::Available) return cover;
+    if (radiusM == 0)
+        return Observation::absent(Status::Inapplicable,"Projected area requires a positive footprint radius");
+    const double disk = M_PI*radiusM*radiusM;
+    if (!(radiusM > 0 && disk > 0 && std::isfinite(disk)))
+        return Observation::absent(Status::Unsupported,"Invalid disk area");
+    const auto& shares = cover.value.list;
+    if (!cover.value.is() || cover.value.isText || shares.size() != 5 ||
+        std::any_of(shares.begin(),shares.end(),[](double x){ return !(x >= 0 && x <= 1); }) ||
+        std::abs(std::accumulate(shares.begin(),shares.end(),0.) - 1.) > 1e-9)
+        return Observation::absent(Status::Unknown,"Expected five substrate fractions summing to one");
+    Observation out = std::vector<double>{disk*shares[2],disk*shares[3],disk*shares[4]};
+    out.resolutionM = cover.resolutionM;
+    if (cover.uncertainty) {
+        const double error = disk * *cover.uncertainty;
+        if (!(error >= 0 && std::isfinite(error)))
+            return Observation::absent(Status::Unsupported,"Invalid projected area uncertainty");
+        out.uncertainty = error;
+    }
+    out.validity = "Projected area on a tangent disk before placement. Depth and mobility unresolved.";
+    if (!cover.validity.empty()) out.validity += " " + cover.validity;
+    return out;
+}
+
+void registerFragmentArea(graph::Module& m, graph::Providers& p) {
+    constexpr auto key = "bodies.fragment-area";
+    const auto* cover = p.find(coverKey);
+    if (!cover || !cover->unit.empty() || !cover->footprints || !cover->acceptsResolution ||
+        (cover->kinds & hosts) != hosts || !m.extensions.count("bodies.sample.substrate"))
+        throw std::invalid_argument("Fragment area requires dimensionless substrate cover over a disk");
+    if (p.find(key)) throw std::invalid_argument("Duplicate provider bodies.fragment-area");
+    m.extend("bodies.sample.fragment-area",m.extensions.at("bodies.sample.substrate"),[](auto&){});
+    p.add({key,"m2",hosts,[](Sample& s, Entry& e) {
+        return fragmentArea(s.inspect(e.id,coverKey),s.point.radius);
+    },true,true,"1","Projected area [blocks, chips, fines] on the sampled disk before placement"});
 }
 } // namespace substrate

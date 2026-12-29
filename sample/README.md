@@ -442,6 +442,23 @@ validity before comparing values.
 | `bodies.substrate-phase` | Assumed `solid` on dry terrain. On water, the estimated `solid` or `liquid` phase |
 | `bodies.substrate-slope` | Dimensionless rise over run at the centre, from differences across half a degree of dry relief. The field reports that baseline in metres |
 | `bodies.substrate-cover` | Dimensionless estimated area fractions in the order **exposed base, outcrops, blocks, chips, fines**. They sum to one |
+| `bodies.fragment-area` | Tangent disk area in m² assigned to blocks, chips and fines, in that order, before placement |
+| `bodies.shore-fragment-area` | Potential areas in the same order for a dry mineral footprint on a rocky shore, when the terrain probe supports footprints |
+
+A positive footprint radius is required for area. The two estimates have
+different sources. On a partial sea the broad substrate remains unresolved.
+The shore provider uses the same [mineral contact rule](../modules/substrate/placement.cpp)
+as region placement with the survey's filter and grade. All five samples
+must be dry. An inundated centre is inapplicable. A dry centre with a wet
+neighbour leaves the exposed area unknown. Neither radius nor filter can
+exceed 128 m.
+
+The shore result is the upper estimate for this partition before screening
+by soil fines or organic cover. Five dry samples cannot rule out water
+between them. The area uses a tangent disk, whereas placement selects
+individual fragments in square cells under additional clearance and
+budget constraints. Neither estimate establishes a loose depth, mass,
+resistance or count of visible fragments.
 
 The dry estimate uses [the terrain source](../modules/surface/relief.h)
 and the host's composition. In vacuum it requires a derived `thermal-peak`.

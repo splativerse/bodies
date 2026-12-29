@@ -1,5 +1,6 @@
 #include "frames.h"
 #include "landscape.h"
+#include "shore_fragments.h"
 #include <regolith/loads.h>
 #include <regolith/mobility.h>
 #include "../modules/surface/landscape.h"
@@ -185,8 +186,10 @@ int main(int argc, char** argv) try {
     frames::registerSheet(module,providers);
     frames::registerThermal(module,providers);
     substrate::registerProviders(module,providers,frames::radialSite);
+    substrate::registerFragmentArea(module,providers);
     const auto probe = qEnvironmentVariable("SPLATIVERSE_TERRAIN_PROBE");
     if (!probe.isEmpty()) surface::registerShoreline(module, providers, frames::radialSite, probe, shoreline);
+    if (module.extensions.count("bodies.surface.footprint")) surface::registerShoreFragments(module,providers);
     surface::registerLandform(module, providers, frames::radialSite);
     if (terrain) {
         surface::registerLandscape(module,providers,frames::radialSite,probe);

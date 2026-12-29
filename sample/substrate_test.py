@@ -9,8 +9,10 @@ import sys
 sample, system = sys.argv[1:]
 env = dict(os.environ, SPLATIVERSE_TERRAIN_PROBE="")
 kept = (Path(__file__).resolve().parents[1] / "system/kept-190.jsonl").read_bytes()
-material, phase, slope, cover = fields = [
+material, phase, slope, cover = substrate_fields = [
     "bodies.substrate-" + key for key in ("material", "phase", "slope", "cover")]
+area = "bodies.fragment-area"
+fields = [*substrate_fields, area]
 
 
 def run(*args, data=None):
@@ -19,6 +21,8 @@ def run(*args, data=None):
 
 schema = json.loads(run(sample, "--schema"))
 module, = [e for e in schema["extensions"] if e["name"] == "bodies.sample.substrate"]
+projection, = [e for e in schema["extensions"] if e["name"] == "bodies.sample.fragment-area"]
+assert projection["requires"] == module["requires"]
 needs = {(r["kind"], r["name"], r["unit"]) for r in module["requires"]}
 assert ("star", "age", "Gyr") in needs
 for host in ("planet", "moon"):
@@ -29,7 +33,7 @@ for host in ("planet", "moon"):
 for key in fields:
     rule, = [r for r in schema["providers"] if r["name"] == key]
     assert rule["footprints"] and rule["acceptsResolution"] and rule["revision"] == "1"
-    assert rule["unit"] == "" and rule["method"]
+    assert rule["unit"] == ("m2" if key == area else "") and rule["method"]
 
 
 def at(body, data=kept, seconds=0, radius=0, width=1, xyz=(0,0,1), frame=None):
@@ -39,6 +43,22 @@ def at(body, data=kept, seconds=0, radius=0, width=1, xyz=(0,0,1), frame=None):
     assert doc["seconds"] == seconds and doc["radius"] == radius and doc["resolutionM"] == width
     assert doc["reality"] == "catalog" and doc["revision"] == "one"
     row, = doc["targets"]
+    estimate, source = row[area], row[cover]
+    assert estimate["unit"] == "m2" and estimate["provider"] == area
+    if source["status"] != "available":
+        assert estimate["status"] == source["status"] and estimate["none"] == source["none"]
+        assert estimate["value"] is None
+    elif not radius:
+        assert estimate["status"] == "inapplicable" and estimate["value"] is None
+    else:
+        assert estimate["status"] == "available" and source["validity"] in estimate["validity"]
+        assert estimate["resolutionM"] == source["resolutionM"]
+        assert estimate["uncertainty"] is None
+        disk = math.pi * radius**2
+        projected = estimate["value"]
+        assert len(projected) == 3 and all(
+            math.isclose(a, disk*f) for a, f in zip(projected, source["value"][2:]))
+        assert math.isclose(sum(projected) + disk*sum(source["value"][:2]), disk)
     return {key: row[key] for key in fields}
 
 
@@ -98,6 +118,9 @@ def generated(*edits):
 sea = generated()
 solid(sea, "water")
 absent(sea, "unknown", [slope])
+frozen = at("p13", run(system,"10"), radius=16, width=2)
+solid(frozen, "water")
+absent(frozen, "unknown", [slope])
 liquid = generated("water=may be liquid")
 assert liquid[material]["value"] == "water" and liquid[phase]["value"] == "liquid"
 absent(liquid, "inapplicable", [cover,slope])

@@ -1,6 +1,7 @@
 #include "frames.h"
 #include "checks.h"
 #include "../modules/substrate/providers.h"
+#include <cmath>
 
 int main() {
     using checks::check;
@@ -17,5 +18,34 @@ int main() {
         check(providers.registered().size() == 1 && providers.find(conflict) &&
               providers.find(conflict)->kinds == stars::Planet,"changed the existing provider registry");
     }
+    using graph::Observation, graph::Status;
+    auto module = frames::world();
+    graph::Providers providers;
+    substrate::registerProviders(module,providers,frames::radialSite);
+    for (const auto& unit : {"", "m"}) {
+        graph::Providers substitute;
+        if (*unit)
+            substitute.add({"bodies.substrate-cover",unit,stars::Planet | stars::Moon,
+                            [](auto&,auto&) { return Observation(0.); },true,true});
+        try {
+            substrate::registerFragmentArea(module,substitute);
+            check(false,"accepted a missing or dimensional cover source");
+        } catch (const std::invalid_argument&) {}
+        check(!module.extensions.count("bodies.sample.fragment-area") &&
+              !substitute.find("bodies.fragment-area"),"published an incomplete area provider");
+    }
+    Observation cover = std::vector<double>{.25,.25,.5,0,0};
+    cover.resolutionM = 2.;
+    cover.uncertainty = .01;
+    const auto projected = substrate::fragmentArea(cover,2.);
+    check(projected.value.list == std::vector<double>{2*M_PI,0,0} &&
+          projected.resolutionM == 2. && projected.uncertainty == .04*M_PI,
+          "lost zero shares, filter width or absolute uncertainty");
+    for (const auto& malformed : std::vector<std::vector<double>>{
+             {1,0,0}, {0,0,0,0,0}, {.5,.5,0,-.5,.5}, {NAN,0,0,0,1}})
+        check(substrate::fragmentArea(malformed,2.).status == Status::Unknown,
+              "accepted an invalid cover partition");
+    check(substrate::fragmentArea(cover,-1).status == Status::Unsupported,
+          "accepted a negative radius");
     return checks::bad ? 1 : 0;
 }
