@@ -264,6 +264,13 @@ Each cell holds a unit direction in three components, ground and sea
 heights in metres, grade and wet fraction. See the [region
 sampler](../sample/README.md) for neighboring measurements.
 
+For living surfaces, `placementRevision` in the receipt and resource
+selects Life's root placement rules. Revision 3 uses the expected crown
+area over supported sizes. The worker reads older resources without that
+field as revision 2, which budgets mature crown area. The resource hash
+changes when placement rules change. The species pool and stable root
+keys use their original revisions.
+
 For a distant canopy estimate, send `"woodyOnly":true` and
 `"surveyLevel":L` without a halo or facts. Levels 1 through 9 index
 a tile spanning 2ᴸ regions on each axis. The worker echoes both `home`

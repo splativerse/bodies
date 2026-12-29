@@ -1,5 +1,6 @@
 #pragma once
 #include <life/entity.h>
+#include <life/placement.h>
 #include <array>
 #include <map>
 #include <optional>
@@ -23,6 +24,7 @@ struct Region {
     // wide. Each observation represents one central planting plot.
     // Returned offsets remain in the 8 x 8 sample chart, never world IDs.
     int surveyLevel = 0;
+    int placementRevision = life::placementRevision;
 };
 struct CellAddress {
     int face, x, z; // 524288 cells per face axis

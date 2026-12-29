@@ -21,11 +21,18 @@ def scene(data, capabilities=forms, name="p2"):
         env=dict(os.environ, SPLATIVERSE_REGION_WORKER=looks)))
 
 
-def sample(data, kept):
+def sample(data, kept, placement=3):
     result = scene(data)
     assert "terrain" not in result  # the substitute coast has no generated relief
     resource = result["files"]["surface.json"]
-    rows = json.loads(resource)["catalogue"]
+    manifest = json.loads(resource)
+    assert manifest["placementRevision"] == result["surfaceStream"]["placementRevision"] == 3
+    if placement is None:
+        del manifest["placementRevision"]
+    else:
+        manifest["placementRevision"] = placement
+    resource = json.dumps(manifest)
+    rows = manifest["catalogue"]
     assert ("kept" in rows[0]) == kept
     request = dict(radiusM=6371000, cells=[[0, .6, .8, 5, 0, .08, 0]] * 64, home=[4, 32768, 5920])
     with TemporaryDirectory() as folder:
@@ -51,7 +58,11 @@ def saved(origin):
 
 drawn = sample(saved("drawn"), True)
 assert drawn == sample(saved("stated"), True)
-assert drawn != sample(generated, False)
+current = sample(generated, False)
+assert drawn != current
+legacy = sample(generated, False, None)
+assert legacy == sample(generated, False, 2)
+assert legacy["records"] != current["records"]
 
 # Rock exposure needs both local dry evidence and a renderer with solid
 # prototypes. Root placement and canopy-only surveys remain independent.

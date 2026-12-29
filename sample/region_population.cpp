@@ -207,7 +207,7 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         const auto population = forPlacement(growth,plot.tuftCover);
         // Life preserves ground competition in the placement order even
         // when the caller only wants the canopy.
-        for (const auto& p : life::place(population,id,field.pitchM,6,woodyOnly ? 0 : 128)) {
+        for (const auto& p : life::place(population,id,field.pitchM,6,woodyOnly ? 0 : 128,region.placementRevision)) {
             const auto& shape = growth.shapes[p.shape];
             const auto [dx,dz] = rotate(p.eastM,p.northM,cell.turns);
             const double x = (col+.5)*field.pitchM+dx, z = (row+.5)*field.pitchM+dz;

@@ -37,6 +37,7 @@ Prototypes shapesFor(const life::Pool& pool,QJsonObject& input) {
         }
     input["pool"]=QString::fromStdString(pool.id);
     input["morphologyRevision"]=life::morphologyRevision;
+    input["placementRevision"]=life::placementRevision;
     input["palette"]=palette;
     return resources;
 }
@@ -45,8 +46,12 @@ struct Shapes {
     std::map<std::string,std::array<Model,4>> variants;
     std::map<std::string,double> baseRatio;
     bool legacy;
+    int placementRevision;
     Shapes(const life::Pool& pool,const QJsonObject& input)
-        : legacy(!input.contains("palette") && !input.contains("morphologyRevision")) {
+        : legacy(!input.contains("palette") && !input.contains("morphologyRevision")),
+          placementRevision(input.contains("placementRevision") ? input["placementRevision"].toInt() : 2) {
+        if (placementRevision!=2 && placementRevision!=life::placementRevision)
+            throw std::runtime_error("Unrecognized surface placement revision");
         if (input["pool"].toString()!=QString::fromStdString(pool.id))
             throw std::runtime_error("Surface resource belongs to a different species pool");
         if (!legacy && input["morphologyRevision"].toInt()!=life::morphologyRevision)
@@ -136,6 +141,7 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
     const auto home = request["home"].toArray();
     if (home.size()!=3) throw std::runtime_error("Expected face and two region indices");
     land::Region region{home[0].toInt(-1), home[1].toInt(-1), home[2].toInt(-1),scalar(request["radiusM"]),{}};
+    region.placementRevision = shapes.placementRevision;
     const auto cells = request["cells"].toArray();
     if (cells.size()!=64) throw std::runtime_error("Expected 64 surface samples");
     auto measurement = [](const QJsonArray& c) -> land::RegionCell {
@@ -233,6 +239,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
     else {
         summary["pool"]=input["pool"];
         summary["morphologyRevision"]=input["morphologyRevision"];
+        summary["placementRevision"]=input["placementRevision"];
     }
     report["surfaceStream"]=summary;
 }
