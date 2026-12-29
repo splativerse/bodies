@@ -20,6 +20,7 @@ if(BODIES_TESTS)
     target_link_libraries(lithos_test PRIVATE bodies_lithos)
     add_test(NAME lithos-controls COMMAND lithos_test)
     add_test(NAME lithos-geometry COMMAND lithos_test --geometry)
+    add_test(NAME lithos-abrasion COMMAND lithos_test --abrasion)
     if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.9)
         add_test(NAME lithos-recipe COMMAND ${Python3_EXECUTABLE} -B
                  ${CMAKE_CURRENT_SOURCE_DIR}/test.py $<TARGET_FILE:lithos_test>)

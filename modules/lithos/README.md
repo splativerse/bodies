@@ -73,6 +73,29 @@ cmake --build build-lithos --target lithos_test
 ctest --test-dir build-lithos -V
 ```
 
+### Fresh fracture and mechanical abrasion
+
+Run `ctest --test-dir build-lithos -R lithos-abrasion -V` to compare
+16 jointed boulders (seeds 0–15, span 1.4 m, joints 74). The test supplies
+basalt, gas expansion, liquid weight 1 and exposure 100. It disables
+initial pores, bedding and all other wear. Zero transport, zero liquid
+or zero exposure each reproduce every vertex of `freshFracture`.
+
+At each shared edge measure the turn between outward face normals,
+positive on ridges and negative in grooves. The table averages the 95th
+percentile of those angles per mesh. Every seed shows both reductions.
+
+| Detail | Transport 0 | Transport 50 | Transport 100 |
+| --- | ---: | ---: | ---: |
+| 2 | 44.45° | 29.03° | 18.12° |
+| 4 | 21.26° | 13.29° | 5.56° |
+
+Compare within a row because tessellation affects the angles. These
+dimensionless inputs illustrate rolling abrasion at fixed final span.
+They establish no age, travel distance or wear history for live talus.
+
+### Reference fixtures
+
 With Python 3.9+, `lithos-recipe` compares the native defaults and 137
 specimens. Labels and seeds must agree exactly. The absolute tolerance
 of 1e−12 permits small differences in floating-point operation order.

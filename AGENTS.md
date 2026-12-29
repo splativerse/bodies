@@ -29,6 +29,10 @@ different responsibilities. Keep each usable with its declared dependencies.
   `looks-fragments` and `looks-stream-replay`. Compare the application
   block survey against complete searches including the empty disk.
 
+- For rock wear, run `lithos-abrasion` at both mesh levels. Compare
+  identical joints within a level. Keep abrasion evidence independent
+  from contact with a liquid, present grade and elapsed clock time.
+
 - Keep companion phase properties independent of observed phase and
   coverage. Resolve requested physical sources from registered graph
   relationships, even when no scene adapter is installed.

@@ -6,6 +6,8 @@
 #include <set>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <numeric>
 #include <stdexcept>
 
 using namespace lithos;
@@ -121,6 +123,87 @@ static void geometry() {
     reject([&] { specimen(site, p, 3); });
 }
 
+// Signed turn between adjacent face normals. A convex ridge is positive,
+// a groove negative. Count each shared edge once at a fixed sampling level.
+static double edgeTurn95(const Geometry& mesh) {
+    using Vector = std::array<double, 3>;
+    auto offset = [&](unsigned a, unsigned b) {
+        const auto& p = mesh.vertices[a].positionM;
+        const auto& q = mesh.vertices[b].positionM;
+        return Vector{p[0]-q[0], p[1]-q[1], p[2]-q[2]};
+    };
+    auto dot = [](const Vector& a, const Vector& b) {
+        return std::inner_product(a.begin(), a.end(), b.begin(), 0.);
+    };
+    std::map<std::pair<unsigned,unsigned>, Vector> normals;
+    std::vector<double> turns;
+    for (const auto& face : mesh.triangles) {
+        const auto [x,y,z] = offset(face[1],face[0]);
+        const auto [u,v,w] = offset(face[2],face[0]);
+        Vector n{y*w-z*v, z*u-x*w, x*v-y*u};
+        const double length = std::sqrt(dot(n,n));
+        require(length > 0, "Degenerate face");
+        for (auto& c : n) c /= length;
+        for (int i = 0; i < 3; ++i) {
+            const auto a = face[i], b = face[(i+1)%3];
+            auto [it, first] = normals.emplace(std::minmax(a,b), n);
+            if (first) continue;
+            const auto& other = it->second;
+            const double angle = std::acos(std::clamp(dot(n,other), -1., 1.));
+            // The opposite vertex lies behind the adjacent plane at a ridge.
+            turns.push_back(dot(other,offset(face[(i+2)%3],a)) > 0 ? -angle : angle);
+            normals.erase(it);
+        }
+    }
+    require(normals.empty() && !turns.empty(), "Unpaired edge");
+    std::sort(turns.begin(), turns.end());
+    return turns[(95*turns.size()-1)/100] * 180 / std::acos(-1.);
+}
+
+static void abrasion() {
+    // As in Looks' fresh fracture control, suppress layers and initial pores.
+    // Only this authored comparison assumes a material and mobile liquid.
+    const Site site{"Basalt", "Gas expansion", 1, 0, 0, 0, 0, 0, 0, false};
+    auto dry = site;
+    dry.liquid = 0;
+    Controls p;
+    p.sizeMm = 1400;
+    p.bedding = p.pores = 0;
+    p.exposure = 100;
+    constexpr unsigned samples = 16;
+    for (int level : {2,4}) {
+        std::array<double,3> sum{};
+        for (p.seed = 0; p.seed < samples; ++p.seed) {
+            const auto fresh = freshFracture(p.seed, p.sizeMm/1000, p.joints, level);
+            auto checkFresh = [&](const Geometry& mesh) {
+                require(mesh.triangles == fresh.triangles && mesh.vertices.size() == fresh.vertices.size(),
+                        "Control changed topology");
+                for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
+                    require(mesh.vertices[i].positionM == fresh.vertices[i].positionM,
+                            "Wear without mechanical transport");
+            };
+            std::array<double,3> turns{};
+            for (unsigned i = 0; i < turns.size(); ++i) {
+                p.transport = 50*i;
+                const auto mesh = lithos::geometry(site, p, level);
+                if (!i) checkFresh(mesh);
+                turns[i] = edgeTurn95(mesh);
+                sum[i] += turns[i];
+            }
+            p.transport = 100;
+            checkFresh(lithos::geometry(dry, p, level));
+            auto unexposed = p;
+            unexposed.exposure = 0;
+            checkFresh(lithos::geometry(site, unexposed, level));
+            require(turns[0] > turns[1] && turns[1] > turns[2], "Expected softer ridges with rolling");
+        }
+        std::cout << "Level " << level << ", " << samples
+                  << " seeds, mean p95 edge turn (degrees) at transport 0/50/100";
+        for (double value : sum) std::cout << ' ' << value/samples;
+        std::cout << '\n';
+    }
+}
+
 static void writeMesh(const Mesh& mesh) {
     std::cout << mesh.vertices.size() << ' ' << mesh.triangles.size();
     for (double v : mesh.sizeM) std::cout << ' ' << v;
@@ -168,6 +251,7 @@ int main(int argc, char** argv) {
         if (argc == 2 && std::string_view(argv[1]) == "--replay") replay(false);
         else if (argc == 2 && std::string_view(argv[1]) == "--meshes") replay(true);
         else if (argc == 2 && std::string_view(argv[1]) == "--geometry") geometry();
+        else if (argc == 2 && std::string_view(argv[1]) == "--abrasion") abrasion();
         else controls();
         return 0;
     } catch (const std::exception& e) {
