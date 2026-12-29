@@ -255,6 +255,14 @@ Supplying any of these three fields selects the inventory calculation
 for that body. Combining the two survey forms leaves sampled depth and
 resistance unsupported. Different bodies may use different forms.
 
+For a [finite deposit](../modules/regolith/README.md#measure-a-finite-deposit),
+replace `loose-mass-area` with `loose-deposit-mass` in kg and
+`loose-deposit-radius` in m. The two radii have different purposes.
+`loose-radius` bounds the observations. The smaller deposit radius
+describes where the initial material lies. Both use the survey centre.
+All three alternatives use declared inputs. The generator leaves them
+absent by default.
+
 ## Molecular atmosphere
 
 The optional inputs `level-pressure` in Pa and `level-radius` in metres

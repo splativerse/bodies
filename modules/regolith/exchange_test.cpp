@@ -16,10 +16,14 @@ void checkPages(const regolith::Survey& s, int width, bool reverse) {
         const int page = reverse ? pages*pages-i-1 : i;
         const int x0 = page%pages*width, y0 = page/pages*width;
         std::vector<double> heights(n*n,std::numeric_limits<double>::quiet_NaN());
+        auto loads = heights;
         for (int y=std::max(0,y0-2); y<std::min(n,y0+width+2); ++y)
-            for (int x=std::max(0,x0-2); x<std::min(n,x0+width+2); ++x)
+            for (int x=std::max(0,x0-2); x<std::min(n,x0+width+2); ++x) {
                 heights[y*n+x] = s.height[y*n+x];
-        const regolith::Survey part{n,s.pitch,s.gravity,s.massArea,s.friction,s.cohesion,s.sea,heights};
+                if (s.massAreaGrid) loads[y*n+x] = (*s.massAreaGrid)[y*n+x];
+            }
+        const regolith::Survey part{n,s.pitch,s.gravity,s.massArea,s.friction,s.cohesion,s.sea,
+                                    heights,s.massAreaGrid ? &loads : nullptr};
         for (int y=y0; y<std::min(n,y0+width); ++y)
             for (int x=x0; x<std::min(n,x0+width); ++x) {
                 const auto owner = part.cell(x,y);
@@ -45,7 +49,41 @@ void checkPages(const regolith::Survey& s, int width, bool reverse) {
     CHECK(std::abs(sum) < result->movedKg*1e-13);
 }
 
+void checkInventory() {
+    constexpr int n = 5, mid = 2*n+2;
+    std::vector<double> z(n*n), loads(n*n);
+    regolith::Survey s{n,3,5,0,0,2.5,{},z,&loads};
+    // A single loaded square on a 45-degree plane sends to a depleted
+    // neighbour. Reverse the slope so the receiver owns the same transfer.
+    for (int direction : {1,-1}) {
+        for (int i=0; i<n*n; ++i) z[i] = direction*(2-i%n)*s.pitch;
+        const double area = 9*std::sqrt(2.);
+        CHECK(std::abs(s.area(2,2)-area) < 1e-13);
+        loads[mid] = 2;
+        const auto pass = regolith::exchange(s);
+        const double moved = .25*2*area*(1/std::sqrt(2.)-.25);
+        CHECK(pass && std::abs(pass->totalKg-2*area) < 1e-13);
+        CHECK(std::abs(pass->movedKg-moved) < 1e-13);
+        CHECK(pass->change[mid] == -pass->movedKg);
+        CHECK(pass->change[mid+direction] == pass->movedKg);
+        loads[mid] = .5; // Same cohesion now arrests the thinner layer.
+        const auto thin = regolith::exchange(s);
+        CHECK(thin && thin->totalKg > 0 && thin->movedKg == 0);
+    }
+    for (double bad : {-1.,std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+        loads[mid] = bad;
+        CHECK(!regolith::exchange(s));
+    }
+    loads[mid] = 0;
+    loads.resize(n*n+1);
+    CHECK(!regolith::exchange(s));
+    loads.resize(n*n-1);
+    CHECK(!regolith::exchange(s));
+}
+
 int main() {
+    checkInventory();
     constexpr int n = 31;
     std::vector<double> z(n*n);
     regolith::Survey s{n,64,10,300,.12,0,{},z};
@@ -62,6 +100,17 @@ int main() {
     s.sea = -6;
     s.cohesion = 12;
     for (int width : {1,7,16}) for (bool reverse : {false,true}) checkPages(s,width,reverse);
+    const auto uniform = regolith::exchange(s);
+    std::vector<double> loads(n*n,s.massArea);
+    s.massAreaGrid = &loads;
+    s.massArea = 0;
+    const auto same = regolith::exchange(s);
+    CHECK(uniform && same && uniform->change == same->change);
+    CHECK(uniform->totalKg == same->totalKg && uniform->movedKg == same->movedKg);
+    for (int i=0; i<n*n; ++i) loads[i] = (i%11)*45.;
+    for (int width : {1,7,16}) for (bool reverse : {false,true}) checkPages(s,width,reverse);
+    s.massAreaGrid = nullptr;
+    s.massArea = 300;
     s.cohesion = 4000;
     CHECK(regolith::exchange(s)->movedKg == 0);
     s.massArea = 0;

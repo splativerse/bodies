@@ -159,8 +159,8 @@ checkout with the `system` and `sample` targets built.
 ```
 
 Read the fields under `bodies.` in the first target. The
-`bodies.surface.loose-inventory` extension uses a uniform layer on a
-plane. Its inputs must cover the full query with the same survey width.
+`bodies.surface.loose-inventory` extension uses a uniform layer in this
+example. Its inputs must cover the full query with the same survey width.
 
 - Divide mass per slope area by bulk density to obtain `loose-depth`
   normal to the slope. Here 120 kg/m² divided by 600 kg/m³ gives 0.2 m.
@@ -181,7 +181,7 @@ Missing density leaves depth unknown. Missing cohesion leaves resistance
 unknown. A stated zero mass gives zero depth and rules out onset even
 without friction or density. Resisting acceleration is then inapplicable.
 For a [direct survey](../../system/README.md#a-local-survey-of-loose-material),
-omit all three inventory fields and state depth and resistance directly.
+omit all inventory and deposit fields and state depth and resistance directly.
 Inspect `validity` and `survey` for the calculation and its spatial support.
 
 Neither projected cover nor a displayed fragment count measures the mass
@@ -195,6 +195,47 @@ between pieces. Cohesion and friction remain independent inputs.
 cmake --build build --target system sample mobility_test
 ctest --test-dir build -R '^(system-loose-survey|sampled-loose|slope-mobility)$' --output-on-failure
 ```
+
+## Measure a finite deposit
+
+Replace the uniform loading above with a total mass and deposit radius
+in a fresh survey. For the same icy moon, choose a 60 km survey disk,
+a 12 km deposit and a 26,582 m sampling radius.
+
+```sh
+./build/bin/system 1 --set 'p5.m1.loose-latitude=0 degree' \
+  --set 'p5.m1.loose-longitude=0 degree' --set 'p5.m1.loose-radius=60000 m' \
+  --set 'p5.m1.loose-deposit-mass=1000000000 kg' --set 'p5.m1.loose-deposit-radius=12000 m' \
+  --set 'p5.m1.loose-bulk-density=1200 kg/m3' --set 'p5.m1.loose-cohesion=0 Pa' \
+  --set 'p5.m1.loose-friction=0' |
+  ./build/bin/sample --with=landscape p5.m1 0 0 1 0 26582 --resolution=2 p5.m1
+```
+
+The [deposit](deposit.h) supplies a fixed initial condition on a reference
+sphere of radius R. At arc distance d from the declared centre let
+`A(d) = 4πR² sin²(d/(2R))`. For mass M and deposit radius a, assign
+`6 M max(0, 1 − A(d)/A(a))⁵ / A(a)` kg per reference square metre.
+The integral over the cap is M. This smooth taper is a chosen test
+distribution. It makes no prediction about an actual impact or deposit age.
+
+Integrate the density over each included square of the survey's
+azimuthal equidistant grid. The spherical area factor is sin(θ)/θ
+at angular distance θ from the **sample**, distinct from d/R.
+Use six Gauss points per axis, splitting squares down to side a/16
+and to a/128 at the rim. Divide each mass by its local slope area.
+The centre value appears in `bodies.loose-mass-area`. The disk diameter
+in `resolutionM` is the extent of the supplied observations. Use
+`deposit.cellM` for the side of the centre square.
+
+The deposit must fit inside the stated disk and span at least two grid
+intervals in radius. The sampled footprint must fit the disk too.
+Partial declarations are unknown. Conflicting sources and unresolved
+spatial scales are unsupported. A square beyond the deposit within a
+valid survey can have zero mass and receive material from its neighbours.
+If any included square has material, the exchange requires density,
+friction and cohesion. The reported `exchange.initialKg` shares the order
+and null mask of `netKg`. Keep the mass outside participating squares
+out of the trial. Scaling a cropped cap back up would invent mass.
 
 ## Follow a shared edge
 
@@ -213,8 +254,8 @@ A direct depth estimate does not establish the mass. An explicitly
 empty layer can report zero without strength data. Only whole squares
 inside the survey disk with exposed centres participate. Sea and
 survey edges are closed. Coordinates approximate the local surface by
-a tangent plane. The calculation assumes the same material on exposed
-ground throughout this footprint.
+a tangent plane. Density, friction and cohesive strength are uniform within the disk.
+Each edge uses the uphill donor’s own initial mass per slope area.
 
 Each square owns its north and east faces. Compute the gradient across
 the face and the mean transverse gradient on its two sides. Use both

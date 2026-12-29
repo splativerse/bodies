@@ -11,13 +11,14 @@ keys = ['bodies.'+name for name in ('loose-depth', 'loose-friction', 'loose-resi
 
 def query(lat=0, lon=180, radius=240000, *, centre=(0,-180), disk=240000, seconds=0,
           host='p5', seed=190, depth=1, friction=0, resistance=0, keep=False,
-          mass=None, density=None, cohesion=None):
+          mass=None, density=None, cohesion=None, deposit=None, extent=None):
     args = [system, str(seed)]
     if keep:
         args.append('--keep')
     for field, value, unit in [('latitude', centre[0], 'degree'), ('longitude', centre[1], 'degree'),
                                ('radius', disk, 'm'), ('depth', depth, 'm'), ('friction', friction, ''),
                                ('resistance', resistance, 'm/s2'), ('mass-area', mass, 'kg/m2'),
+                               ('deposit-mass', deposit, 'kg'), ('deposit-radius', extent, 'm'),
                                ('bulk-density', density, 'kg/m3'), ('cohesion', cohesion, 'Pa')]:
         if value is not None:
             args.extend(['--set', f'{host}.loose-{field}={value} {unit}'.strip()])
@@ -147,3 +148,57 @@ assert packed[exchange] == rock[exchange]
 assert east[exchange]['status'] == unpacked[exchange]['status'] == 'unknown'
 assert query(**dict(mineral, disk=239999))[exchange]['status'] == 'unsupported'
 assert query(**dict(mineral, resistance=0))[exchange]['status'] == 'unsupported'
+
+# Same deposit, different chart centres. Positive mass can arrive at a
+# depleted centre. Never infer a layer on an unobserved or submerged cell.
+def cap_case(options, **updates):
+    return query(**dict(options, **updates))
+
+
+cap = dict(ice, deposit=1e9, extent=12000, mass=None, disk=60000, cohesion=0)
+source = 'bodies.loose-mass-area'
+for config in (cap, dict(mineral, deposit=1e9, extent=144000, mass=None, disk=600000, cohesion=0)):
+    near = cap_case(config)
+    off = cap_case(config, lon=.75)
+    partial = cap_case(config, lon=6)
+    assert 0 < off[source]['value'] < near[source]['value']
+    assert off[depth]['value'] == off[source]['value']/config['density']
+    for row in (near, off, partial):
+        result = row[exchange]['exchange']
+        assert row[source]['deposit'] == dict(massKg=config['deposit'], radiusM=config['extent'],
+                                            cellM=row['bodies.landscape-spacing']['value'])
+        assert math.isclose(sum(x or 0 for x in result['initialKg']), result['stockKg'], rel_tol=1.e-12)
+        for kg, net in zip(result['initialKg'], result['netKg'], strict=True):
+            assert (kg is None) == (net is None)
+            if kg is not None:
+                assert kg >= 0 and kg+net >= 0
+        assert abs(math.fsum(x or 0 for x in result['netKg'])) <= result['movedKg']*1.e-12
+    assert math.isclose(near[exchange]['exchange']['stockKg'], 1e9, rel_tol=1.e-10)
+    assert math.isclose(off[exchange]['exchange']['stockKg'], 1e9, rel_tol=1.e-10)
+    assert 0 < partial[exchange]['exchange']['stockKg'] < .95e9
+    rewind = cap_case(config, seconds=-10, keep=True)
+    for key in (source, depth, exchange):
+        assert near[key] == rewind[key]
+
+at_edge = cap_case(cap, lon=-3.7)
+assert at_edge[depth]['value'] == at_edge[active]['value'] == 0
+assert at_edge[resistance]['status'] == 'inapplicable' and at_edge[exchange]['value'] > 0
+for missing_key in ('friction','cohesion','density'):
+    assert cap_case(cap, lon=-3.7, **{missing_key: None})[exchange]['status'] == 'unknown'
+depleted = cap_case(cap, deposit=0, density=None, friction=None, cohesion=None)
+assert depleted[depth]['value'] == depleted[exchange]['exchange']['stockKg'] == 0
+for updates, status in [({'extent': None}, 'unknown'), ({'deposit': None}, 'unknown'),
+                        ({'mass': 5}, 'unsupported'), ({'depth': 1}, 'unsupported'),
+                        ({'extent': 60001}, 'unsupported'), ({'extent': 100}, 'unsupported')]:
+    control = cap_case(cap, **updates)
+    for key in (source, depth, exchange):
+        assert control[key]['status'] == status
+
+# The same cap crosses 180 degrees. A stated centre at a pole is
+# independent of the meridian used to describe the deposit.
+for a, b in ((dict(lon=179.875, centre=(0,180)), dict(lon=179.875, centre=(0,-180))),
+             (dict(lat=90, centre=(90,0)), dict(lat=90, centre=(90,123)))):
+    left, right = cap_case(cap, **a), cap_case(cap, **b)
+    assert math.isclose(left[source]['value'],right[source]['value'],rel_tol=1e-12)
+    assert math.isclose(left[exchange]['exchange']['stockKg'],1e9,rel_tol=1e-10)
+    assert math.isclose(left[exchange]['exchange']['movedKg'],right[exchange]['exchange']['movedKg'],rel_tol=1e-11)

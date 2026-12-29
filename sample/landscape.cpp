@@ -5,12 +5,14 @@
 #include <drainage/drainage.h>
 #include <liquid/shelf.h>
 #include <regolith/inventory.h>
-#include <regolith/exchange.h>
+#include <regolith/deposit.h>
 #include <regolith/regolith.h>
 #include <soil.h>
 #include <substrate/shore.h>
 #include "../system/sea_material.h"
 #include <QJsonArray>
+#include <algorithm>
+#include <string_view>
 
 namespace landscape {
 namespace {
@@ -116,7 +118,12 @@ static void requireInterface(Module& m, Providers& p, const char* extension) {
 namespace {
 struct Disk {
     double latitude, longitude, radiusM, distanceM;
+    std::optional<regolith::Deposit> deposit = {};
 };
+
+bool hasDeposit(const Entry& e) {
+    return e.stated.count("loose-deposit-mass") || e.stated.count("loose-deposit-radius");
+}
 
 bool stated(const Value& v) {
     return v.origin == Origin::Stated && v.is() && !v.isText && v.list.empty() && std::isfinite(v.number);
@@ -139,7 +146,7 @@ Observation looseAt(Sample& s, Entry& e, const char* field) {
     if (std::abs(lat.number) > 90 || std::abs(lon.number) > 180 ||
         radius.number <= 0 || radius.number > places::pi*patch->radiusM)
         return Observation::absent(Status::Unsupported,"Invalid material disk on the terrain reference sphere");
-    const double y = lat.number * places::pi/180, a = lon.number * places::pi/180;
+    const double y = lat.number * places::pi/180, a = (lon.number == 180 ? -180 : lon.number) * places::pi/180;
     const double c = std::abs(lat.number) == 90 ? 0 : std::cos(y);
     const places::Vec centre{c*std::sin(a),std::sin(y),c*std::cos(a)};
     const double distance = patch->radiusM * std::atan2(places::length(places::cross(centre,patch->up)),
@@ -148,6 +155,30 @@ Observation looseAt(Sample& s, Entry& e, const char* field) {
     if (radius.number < places::pi*patch->radiusM &&
         distance+s.point.radius > radius.number + 1e-14*patch->radiusM)
         return Observation::absent(Status::Unsupported,"Footprint extends beyond the declared material disk");
+    if (std::string_view(field) == "loose-mass-area" && hasDeposit(e)) {
+        if (e.stated.count("loose-mass-area") || e.stated.count("loose-depth") ||
+            e.stated.count("loose-resistance"))
+            return Observation::absent(Status::Unsupported,"Choose one source of loose material");
+        const auto& kg = s.graph.get(e,"loose-deposit-mass");
+        const auto& extent = s.graph.get(e,"loose-deposit-radius");
+        if (!stated(kg) || !stated(extent))
+            return Observation::absent(Status::Unknown,"Need both deposit mass and radius");
+        if (extent.number > radius.number)
+            return Observation::absent(Status::Unsupported,"Deposit extends beyond the declared survey");
+        if (extent.number < 2*patch->spacingM)
+            return Observation::absent(Status::Unsupported,"Deposit radius needs at least two grid intervals");
+        const regolith::Survey shape{patch->side,patch->spacingM,0,0,0,0,patch->seaLevelM,patch->groundM};
+        auto load = regolith::deposit(shape,centre,patch->up,patch->east,patch->north,
+                                      patch->radiusM,extent.number,kg.number);
+        if (!load) return Observation::absent(Status::Unsupported,"Deposit outside numerical limits");
+        Observation out = load->loading.at(load->loading.size()/2);
+        out.value.whole = std::make_shared<const Disk>(Disk{lat.number,lon.number,radius.number,distance,
+                                                           std::move(load)});
+        out.resolutionM = 2*radius.number;
+        out.validity = "Fixed initial deposit over a spherical cap. Centre square mass divided by slope area. "
+                       "Grid support in deposit.cellM. No exchange applied.";
+        return out;
+    }
     const auto& value = s.graph.get(e,field);
     if (!stated(value) || value.number < 0)
         return Observation::absent(Status::Unknown,std::string("Need a nonnegative stated number for ") + field);
@@ -171,21 +202,22 @@ void registerLoose(Module& m, Providers& p) {
     for (auto kind : {"planet","moon"})
         for (auto [name,unit] : {std::pair{"loose-latitude","degree"}, {"loose-longitude","degree"},
              {"loose-radius","m"}, {"loose-depth","m"}, {"loose-friction",""}, {"loose-resistance","m/s2"},
+             {"loose-deposit-radius","m"}, {"loose-deposit-mass","kg"},
              {"loose-mass-area","kg/m2"}, {"loose-bulk-density","kg/m3"}, {"loose-cohesion","Pa"}})
             needs.push_back({Requirement::Property,kind,name,unit});
     m.extend("bodies.surface.loose-material",needs,[](auto&){});
-    const auto add = [&](const char* name, const char* unit, const char* method) {
+    const auto add = [&](const char* name, const char* unit, const char* method, const char* revision="1") {
         p.add({std::string("bodies.")+name,unit,hosts,[name](Sample& s,Entry& e) {
             return looseAt(s,e,name);
-        },true,true,"1",method});
+        },true,true,revision,method});
     };
     add("loose-friction","1","Declared coefficient of friction within the survey disk");
-    add("loose-mass-area","kg/m2","Declared loose mass per unit area of the slope plane");
+    add("loose-mass-area","kg/m2","Centre mass per slope area from a uniform survey or a finite deposit","2");
     add("loose-bulk-density","kg/m3","Declared mass per bulk volume including voids");
     add("loose-cohesion","Pa","Declared cohesive shear strength at the base of the loose layer");
     regolith::registerInventory(m,p,hosts,needs,[](Sample& s,Entry& e,const char* name)
             -> std::optional<Observation> {
-        if (!e.stated.count("loose-mass-area") && !e.stated.count("loose-bulk-density") &&
+        if (!hasDeposit(e) && !e.stated.count("loose-mass-area") && !e.stated.count("loose-bulk-density") &&
             !e.stated.count("loose-cohesion"))
             return looseAt(s,e,name);
         if (e.stated.count("loose-depth") || e.stated.count("loose-resistance"))
@@ -200,7 +232,7 @@ void registerExchange(Module& m, Providers& p) {
     // grid faces. A flat centre can still have active neighbours.
     for (auto [name,unit] : {std::pair{grid,"m"}, {"bodies.loose-depth","m"},
             {"bodies.loose-mass-area","kg/m2"}, {"bodies.loose-friction","1"},
-            {"bodies.loose-cohesion","Pa"}}) {
+            {"bodies.loose-cohesion","Pa"}, {"bodies.loose-bulk-density","kg/m3"}}) {
         const auto* rule = p.find(name);
         if (!rule || rule->unit != unit || !rule->footprints || !rule->acceptsResolution ||
             (rule->kinds & hosts) != hosts)
@@ -228,7 +260,20 @@ void registerExchange(Module& m, Providers& p) {
             return Observation::absent(Status::Unknown,"Requires positive reference gravity");
         regolith::Survey input{patch->side,patch->spacingM,g.number,mass.value.number,0,0,
                                patch->seaLevelM,patch->groundM};
-        if (input.massArea > 0) {
+        const auto disk = std::static_pointer_cast<const Disk>(mass.value.whole);
+        if (disk && disk->deposit) input.massAreaGrid = &disk->deposit->loading;
+        const bool supplied = input.massAreaGrid
+            ? std::any_of(input.massAreaGrid->begin(),input.massAreaGrid->end(),[](double x){ return x>0; })
+            : input.massArea > 0;
+        if (supplied) {
+            // A depleted centre needs no density for its depth, but the rest
+            // of the inventory must still be complete when any square can send.
+            if (input.massAreaGrid && !input.massArea) {
+                const auto& density = s.inspect(e.id,"bodies.loose-bulk-density");
+                if (!density.value.is()) return density;
+                if (!valid(density) || !density.value.number)
+                    return Observation::absent(Status::Unsupported,"Invalid deposit bulk density");
+            }
             const auto& friction = s.inspect(e.id,"bodies.loose-friction");
             const auto& cohesion = s.inspect(e.id,"bodies.loose-cohesion");
             for (auto o : {&friction,&cohesion}) {
@@ -245,10 +290,11 @@ void registerExchange(Module& m, Providers& p) {
         out.resolutionM = patch->spacingM;
         out.value.whole = std::make_shared<const regolith::Exchange>(std::move(*pass));
         out.validity = "One hypothetical pass on a tangent grid. Full squares inside the survey only. "
-            "Closed at sea and survey limits. Uniform inventory on exposed ground. "
-            "No elapsed duration, height change or placement update.";
+            "Closed at sea and survey limits. No elapsed duration, height change or placement update.";
+        out.validity += input.massAreaGrid ? " Finite deposit, with excluded mass left out."
+                                           : " Uniform inventory on exposed ground.";
         return out;
-    },true,true,"1","Net mass received by the centre square from a fractional downhill exchange"});
+    },true,true,"2","Net mass received by the centre square from a fractional downhill exchange"});
 }
 
 // Match the centre and four tips of the soil footprint, independent of grid density.
@@ -442,13 +488,24 @@ void describe(QJsonObject& out, const Observation& obs, const Provider& rule) {
         const auto disk = std::static_pointer_cast<const Disk>(obs.value.whole);
         out["survey"] = QJsonObject{{"latitudeDeg",disk->latitude},{"longitudeDeg",disk->longitude},
                                      {"radiusM",disk->radiusM},{"distanceM",disk->distanceM}};
+        if (disk->deposit && rule.name == "bodies.loose-mass-area") {
+            const auto& cap = *disk->deposit;
+            out["deposit"] = QJsonObject{{"massKg",cap.massKg},{"radiusM",cap.radiusM},{"cellM",cap.pitchM}};
+        }
     } else if (rule.name == "bodies.loose-exchange") {
         const auto data = std::static_pointer_cast<const regolith::Exchange>(obs.value.whole);
         QJsonArray change;
         for (const auto& net : data->change)
             change.append(net ? QJsonValue(*net) : QJsonValue(QJsonValue::Null));
-        out["exchange"] = QJsonObject{{"stockKg",data->totalKg},{"movedKg",data->movedKg},
-            {"netKg",change},{"order","east then north from southwest"}};
+        QJsonObject trial{{"stockKg",data->totalKg},{"movedKg",data->movedKg},
+                          {"netKg",change},{"order","east then north from southwest"}};
+        if (!data->initialKg.empty()) {
+            QJsonArray initial;
+            for (size_t i=0; i<data->change.size(); ++i)
+                initial.append(data->change[i] ? QJsonValue(data->initialKg[i]) : QJsonValue(QJsonValue::Null));
+            trial["initialKg"] = initial;
+        }
+        out["exchange"] = trial;
     } else if (rule.name == grid) {
         const auto p = std::static_pointer_cast<const Landscape>(obs.value.whole);
         QJsonArray heights;
