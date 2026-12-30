@@ -58,6 +58,26 @@ int main() try {
         released=page.population;
     }
     CHECK(released.expired());
+    // A decision record owns its facts, never the population it explains.
+    auto traced = west;
+    traced.halo.emplace().fill(west.cells[0]);
+    land::RegionTrace trace{64,64,16,256};
+    const auto replay = [&] {
+        const auto page = land::resolveRegion(world,*host,traced,"17305","1",0.,false,&trace);
+        released = page.population;
+        CHECK(page.population && trace.considered>0 && !trace.decisions.empty());
+        std::vector<std::string> ids;
+        for (const auto& d : trace.decisions) {
+            CHECK(trace.contains(d.x,d.z));
+            CHECK((page.population->find(d.id)!=nullptr)==(d.outcome=="established"));
+            ids.push_back(d.id);
+        }
+        return ids;
+    };
+    const auto prior = replay();
+    CHECK(released.expired());
+    run(bank(west.x+1));
+    CHECK(prior==replay() && released.expired());
     const auto first = run(west);
     const auto start = std::chrono::steady_clock::now();
     const auto east = run(bank(west.x+1));

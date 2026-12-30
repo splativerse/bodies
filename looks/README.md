@@ -450,6 +450,39 @@ one-byte length followed by 1–128 ID bytes. The row ends with one
 A chip can be secondary without a parent. The [worker
 test](region_facts_test.py) decodes both streams together.
 
+### Explain a bounded plant population
+
+With Life enabled, add the following fields to a full level-zero
+`--surface-worker` request with its 36 halo samples.
+
+```json
+{"facts":true,"explain":{"x":123.901,"z":125.736,"radius":2.5,"limit":128,"only":true}}
+```
+
+The closed disk uses nominal page metres from the northwest corner,
+positive east and south. The centre may lie up to one radius outside
+the page. Request every intersected owner separately. The radius must
+be positive and at most 16. The limit bounds returned decisions to
+1–256 per page. Optional `clip` is a half-open rectangle
+`[left,top,right,bottom]` within [0,128] on each axis. Clipping affects
+inspection only. The surrounding plants still compete.
+
+`only` stops the rooted worker after the registered census and returns
+`home` and `explanation`. Omit it to compare against the usual records.
+Version 1 reports the pool, revisions, epoch, number considered and
+decision rows. A row identifies the candidate, page cell, lineage,
+parent for shoots, and the fine-soil test when applied. An established
+ID must also occur in `life.population`. Eligible roots include their
+flowering draw. The other outcomes are `soil`, `contact`, `no-growth`
+and `no-lineage`. The last two concern a shoot's destination.
+
+`complete` covers this page's requested subset after initial placement.
+A `truncated` result cannot prove absence. A mineral-only worker can
+report `sterile` from explicit host evidence or `unavailable` otherwise.
+A missing Life build cannot replay a rooted stream. A canopy estimate
+cannot explain individual plants. See the [regional sampler](../sample/README.md#inspect-plant-decisions)
+and run the `looks-stream-replay` test for request limits and byte parity.
+
 ### Thermal emission
 
 Try a generated airless rock with a renderer that advertises `planet thermal`.

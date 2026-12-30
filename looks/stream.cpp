@@ -150,6 +150,56 @@ double scalar(const QJsonValue& value) {
     return value.toDouble();
 }
 
+land::RegionTrace traceRequest(const QJsonObject& request) {
+    const auto q=request["explain"].toObject();
+    if (!request["facts"].toBool() || !q.contains("limit"))
+        throw std::runtime_error("Expected facts and a bounded explanation");
+    land::RegionTrace trace{scalar(q["x"]),scalar(q["z"]),scalar(q["radius"]),q["limit"].toInt(-1)};
+    if (q.contains("clip")) {
+        const auto rect=q["clip"].toArray();
+        if (rect.size()!=4) throw std::runtime_error("Expected four clip coordinates");
+        for (int i=0;i<4;++i) trace.clip[i]=scalar(rect[i]);
+    }
+    return trace;
+}
+
+QJsonObject explainPopulation(const land::RegionTrace& trace, const life::Population& census,
+                              const Habitat& habitat, const Shapes& shapes) {
+    QJsonArray decisions;
+    for (const auto& d : trace.decisions) {
+        const auto* entity=census.find(d.id);
+        if (bool(entity)!=(d.outcome=="established"))
+            throw std::runtime_error("Placement decision disagrees with registered population");
+        QJsonObject row{{"id",QString::fromStdString(d.id)},{"cell",d.cell},
+                        {"lineageId",QString::fromStdString(d.lineage)},{"rooting",d.rooting},
+                        {"nominalXZ",QJsonArray{d.x,d.z}},{"outcome",QString::fromStdString(d.outcome)}};
+        if (!d.parent.empty()) row["parentId"]=QString::fromStdString(d.parent);
+        if (d.fraction) row["coverFraction"]=*d.fraction;
+        if (d.ceilingM) row["growthCeilingM"]=*d.ceilingM;
+        if (d.fine) {
+            const auto test=life::tuftDecision(*d.fine,d.id);
+            row["soil"]=QJsonObject{{"fineFraction",*d.fine},{"draw",test.draw},
+                                    {"probability",test.probability},{"passed",test.passes()}};
+        }
+        if (entity) {
+            row["heightM"]=entity->heightM;
+            row["form"]=life::nameOf(entity->form);
+            row["stratum"]=life::nameOf(entity->stratum);
+            if (auto f=life::surface::floweringDecision(*entity,shapes.morphologyRevision))
+                row["floweringHabit"]=QJsonObject{{"draw",int(f->draw)},{"threshold",int(f->threshold)},
+                                                  {"bins",int(f->bins)},{"passed",f->passes()}};
+        }
+        decisions.append(row);
+    }
+    return {{"version",1},{"provider","life.population"},{"pool",QString::fromStdString(census.poolId)},
+            {"body",QString::fromStdString(habitat.host->id)},{"seconds",habitat.seconds},
+            {"reality",QString::fromStdString(habitat.reality)},{"revision",QString::fromStdString(habitat.revision)},
+            {"placementRevision",shapes.placementRevision},{"morphologyRevision",shapes.morphologyRevision},
+            {"tuftEstablishmentRevision",life::tuftEstablishmentRevision},
+            {"considered",trace.considered},{"decisions",decisions},
+            {"status",trace.considered>trace.limit ? "truncated" : "complete"}};
+}
+
 QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request) {
     const auto home = request["home"].toArray();
     if (home.size()!=3) throw std::runtime_error("Expected face and two region indices");
@@ -176,9 +226,16 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
             throw std::runtime_error("A canopy survey provides estimates only");
     }
     const bool woodyOnly=request["woodyOnly"].toBool();
-    const auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,woodyOnly);
+    std::optional<land::RegionTrace> trace;
+    if (request.contains("explain")) trace=traceRequest(request);
+    const auto page = land::resolveRegion(*h.world,*h.host,region,h.reality,h.revision,h.seconds,
+                                          woodyOnly,trace ? &*trace : nullptr);
     if (!woodyOnly && (!page.population || page.population->poolId!=h.pool.id))
         throw std::runtime_error("Missing or mismatched regional population");
+    // An inspector can stop at the registered census. It needs neither
+    // fragment placement nor the records and materials used for drawing.
+    if (trace && request["explain"].toObject()["only"].toBool())
+        return {{"home",home},{"explanation",explainPopulation(*trace,*page.population,h,shapes)}};
     const auto& members=page.entities();
     QByteArray grid;
     auto encode = [](double v){ return char(std::lround(255*std::clamp(v,0.,1.))); };
@@ -245,6 +302,7 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
             {"pool",QString::fromStdString(page.population->poolId)}};
         reply["facts"]=metadata;
     }
+    if (trace) reply["explanation"]=explainPopulation(*trace,*page.population,h,shapes);
     if (region.surveyLevel) reply["surveyLevel"]=region.surveyLevel;
     if (omitted) reply["omitted"]=qint64(omitted);
     return reply;
@@ -374,7 +432,22 @@ int surfaceWorker(const QString& resource) {
         if (input["version"].toInt()!=1) return 2;
         if (input.contains("frozen") || (input.contains("plateFragments") && !input.contains("key"))) {
             MineralRegions minerals(input);
-            return serve([&](const auto& request){return minerals.resolve(request);});
+            return serve([&](const auto& request){
+                auto reply=minerals.resolve(request);
+                if (request.contains("explain")) {
+                    QString status="unavailable";
+                    for (const auto value : input["catalogue"].toArray()) {
+                        const auto row=value.toObject();
+                        if (row["id"]==input["body"] &&
+                            row["biosphere"].toObject()["value"].toString()=="sterile")
+                            status="sterile";
+                    }
+                    if (request["explain"].toObject()["only"].toBool())
+                        reply=QJsonObject{{"home",request["home"]}};
+                    reply["explanation"]=QJsonObject{{"version",1},{"status",status}};
+                }
+                return reply;
+            });
         }
 #ifdef BODIES_HAS_PLACEMENT
         Habitat habitat(input);

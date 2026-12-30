@@ -110,6 +110,23 @@ def vertex_replay(folder):
     missing = b"growth-1-3653577442488200423"
     restored = b"growth-1-4535080673702288787"
     current = parents()
+    # Invalid and clipped requests must not affect the next page.
+    disk = dict(x=64, z=64, radius=16, limit=1)
+    trace = dict(query, explain=disk)
+    bad = [dict(trace, explain=dict(disk, **overrides)) for overrides in
+           (dict(radius=0), dict(radius=17), dict(x=200), dict(limit=257),
+            dict(limit=0), dict(clip=[1, 2, 1, 4]))]
+    bad.extend([dict(trace, facts=False), dict(trace, woodyOnly=True), dict(trace, halo=[])])
+    batch = [*bad, trace, query, trace]
+    replies = subprocess.check_output(command, input="".join(json.dumps(q)+"\n" for q in batch),
+                                      text=True, timeout=15)
+    rows = list(map(json.loads, replies.splitlines()))
+    assert len(rows)==len(batch) and all("error" in r for r in rows[:-3])
+    before, ordinary, after = rows[-3:]
+    assert before == after
+    result = before.pop("explanation")
+    assert before == ordinary and result["provider"] == "life.population"
+    assert result["considered"] > 1 and len(result["decisions"]) == 1 and result["status"] == "truncated"
     assert missing not in current and restored in current
     resource.write_text(json.dumps(dict(manifest, rootContactRevision=2)))
     assert subprocess.run(command, input=b"", capture_output=True, timeout=10).returncode == 2

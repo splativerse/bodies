@@ -245,9 +245,29 @@ void deposit(std::array<double,64>& layer, double x, double z, double height, do
 }
 } // namespace
 
+void RegionTrace::reset() {
+    const auto [left,top,right,bottom] = clip;
+    if (!(radius>0 && radius<=16 && x>=-radius && x<=width+radius && z>=-radius && z<=width+radius &&
+          limit>=1 && limit<=256 && left>=0 && left<right && right<=width &&
+          top>=0 && top<bottom && bottom<=width))
+        throw std::invalid_argument("Expected a page-local disk up to 16 nominal metres and 1 to 256 decisions");
+    decisions.clear();
+    considered = 0;
+}
+
+bool RegionTrace::contains(double east, double south) const {
+    return east>=clip[0] && south>=clip[1] && east<clip[2] && south<clip[3] &&
+           std::hypot(east-x,south-z)<=radius;
+}
+
 RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Region& region,
                                const std::string& reality, const std::string& revision, double seconds,
-                               bool woodyOnly) {
+                               bool woodyOnly, RegionTrace* trace) {
+    if (trace) {
+        if (woodyOnly || region.surveyLevel || !region.halo)
+            throw std::invalid_argument("Population decisions require a full page with its halo");
+        trace->reset();
+    }
     if (host.kind != stars::Planet || world.find(host.id) != &host || !world.there(host) ||
         reality.empty() || revision.empty() || !std::isfinite(seconds))
         throw std::invalid_argument("Expected a present planet, reality, generation revision and finite epoch");
@@ -277,6 +297,22 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
     registerProviders(module,land);
     survey(world,host,region,reality,revision,seconds,field,land);
 
+    // Never retain rejected records outside the requested footprint.
+    // Use owner pages only. Halo candidates still participate in competition.
+    auto record = [&](const RegionPlot& plot, double x, double z, const std::string& id,
+                      const std::string& lineage, const char* reason, const life::GrowthShape* shape,
+                      const std::string& parent, bool soilTest) {
+        if (!inside(plot.col,plot.row) || !trace->contains(x/scale,z/scale)) return;
+        if (++trace->considered > trace->limit) return;
+        RegionTrace::Decision d{id,lineage,parent,reason,x/scale,z/scale,plot.rooting,
+                                plot.row*span+plot.col,{},{},{}};
+        if (soilTest) d.fine=field.fine(x,z);
+        if (shape) {
+            d.fraction=shape->fraction;
+            d.ceilingM=shape->heightM;
+        }
+        trace->decisions.push_back(std::move(d));
+    };
     RegionPopulation out;
     std::vector<life::Entity> members;
     life::ExternalParents links;
@@ -311,14 +347,23 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
             // a borrowed parent but cannot reach this region themselves.
             const double margin = 4. + (compete ? life::stemGapM : 0.);
             if (!local && std::max(std::abs(x-half),std::abs(z-half))>half+margin) continue;
-            if (shape.form==life::Form::Tuft && !life::establishTuft(field.fine(x,z),p.id)) continue;
+            if (shape.form==life::Form::Tuft && !life::establishTuft(field.fine(x,z),p.id)) {
+                if (trace) record(plot,x,z,p.id,shape.lineageId,"soil",&shape,{},true);
+                continue;
+            }
             roots.push_back({std::move(p),&plot,x,z});
         }
     }
     const auto lost = compete ? contacts(roots,field.pitchM) : std::vector<bool>{};
     for (size_t i=0; i<roots.size(); ++i) {
-        if (compete && lost[i]) continue;
         const auto& [p,plot,x,z] = roots[i];
+        const bool excluded = compete && lost[i];
+        if (trace) {
+            const auto& shape = roots[i].shape();
+            record(*plot,x,z,p.id,shape.lineageId,excluded ? "contact" : "established",
+                   &shape,{},shape.form==life::Form::Tuft);
+        }
+        if (excluded) continue;
         const bool local = inside(plot->col,plot->row);
         if (!local && (woodyOnly || std::max(std::abs(x-half),std::abs(z-half))>half+4.)) continue;
         const auto& shape = roots[i].shape();
@@ -342,8 +387,13 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         const int col = int(std::floor(x/field.pitchM)), row = int(std::floor(z/field.pitchM));
         if (col < -1 || col>span || row < -1 || row>span) continue;
         auto& plot = field.at(col,row);
-        if (!plot.growth || !life::establishTuft(field.fine(x,z),shoot.id)) continue;
         const auto& source = sources[shoot.parent];
+        const auto& parentId = stems[shoot.parent].id;
+        if (!plot.growth || !life::establishTuft(field.fine(x,z),shoot.id)) {
+            if (trace) record(plot,x,z,shoot.id,source.shape.lineageId,plot.growth ? "soil" : "no-growth",
+                              nullptr,parentId,bool(plot.growth));
+            continue;
+        }
         const auto& owner = *source.plot.owner;
         const auto& cell = *plot.owner;
         // The parent supplies identity. The destination cell supplies
@@ -352,6 +402,9 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         const auto target = std::find_if(shapes.begin(),shapes.end(),[&](const auto& shape) {
             return shape.lineageId == source.shape.lineageId;
         });
+        if (trace) record(plot,x,z,shoot.id,source.shape.lineageId,
+                          target==shapes.end() ? "no-lineage" : "established",
+                          target==shapes.end() ? nullptr : &*target,parentId,true);
         if (target == shapes.end()) continue;
         shoot.heightM = std::min(shoot.heightM,target->heightM);
         const auto [east,north] = field.position(plot,x,z);
@@ -360,7 +413,6 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         const auto stand = life::stand(shoot,field.faces[cell.face],target->heightM,std::min(1.,plot.tuftCover));
         deposit(out.mat,x/field.pitchM,z/field.pitchM,stand.heightM,field.pitchM);
         if (!inside(col,row)) continue;
-        const auto& parentId = stems[shoot.parent].id;
         if (!inside(source.plot.col,source.plot.row) && !links.contains(parentId))
             links.emplace(parentId,life::ExternalPrimary{field.pageKey(owner.face,owner.x/span,owner.z/span),
                                                         source.shape.lineageId,source.shape.form,source.shape.stratum});

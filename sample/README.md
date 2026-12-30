@@ -1026,6 +1026,27 @@ Consumers should ask for a frame, surface normal and effective acceleration sepa
 A local tangent plane can describe a spherical, oblate or irregular body. The prototype implements the sphere only.
 The adapter to Ray can convert the answer to local geometry, materials and lights without exporting a planetary model to the renderer.
 
+## Inspect plant decisions
+
+Pass a caller-owned `land::RegionTrace` as the final argument to
+[resolveRegion](region_population.h) for a full region with a halo.
+For example, `land::RegionTrace trace{64,64,2.5,128};` selects up to
+128 decisions in a disk about the page centre. The same call still
+returns the registered population. Its lifetime is independent of the
+trace. The [worker format](../looks/README.md#explain-a-bounded-plant-population)
+documents coordinates and outcomes.
+
+The trace starts with primary candidates returned by `life::place` and
+shoots returned by `life::spread`. Earlier spacing and quota decisions
+inside those generators are outside its scope. The sampler records
+soil failures before discarding candidates, tests contacts across
+the halo and only reports local owners. It keeps the original cover
+fraction and growth ceiling where the selected shape is available.
+Reusing the trace replaces its contents. The row limit bounds retained
+evidence. Each request still resolves a full page. Without a trace the
+sampler keeps no rejection list. Run the `region-population` test to
+check release and regeneration.
+
 ## Inspect the live contract
 
 ```sh

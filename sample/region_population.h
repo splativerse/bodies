@@ -51,9 +51,28 @@ struct RegionPopulation {
     std::string key;
 };
 
+// Optional, page-local inspection of decisions after life::place. Use the
+// same nominal coordinates as the census. Clip rectangles are half open
+// so a disk can be partitioned without counting a candidate twice.
+struct RegionTrace {
+    double x, z, radius;
+    int limit;
+    std::array<double,4> clip{0,0,128,128};
+    struct Decision {
+        std::string id, lineage, parent, outcome;
+        double x, z, rooting;
+        int cell;
+        std::optional<double> fine, fraction, ceilingM;
+    };
+    std::vector<Decision> decisions{};
+    int considered = 0;
+    void reset();
+    bool contains(double east, double south) const;
+};
+
 // Woody-only requests keep the same canopy, omit ground entities and
 // leave the two area grids unused.
 RegionPopulation resolveRegion(graph::Graph&, graph::Entry&, const Region&,
                                const std::string& reality, const std::string& revision, double seconds,
-                               bool woodyOnly = false);
+                               bool woodyOnly = false, RegionTrace* trace = nullptr);
 } // namespace land
