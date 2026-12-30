@@ -364,6 +364,26 @@ field as revision 2, which budgets mature crown area. The resource hash
 changes when placement rules change. The species pool and stable root
 keys use their original revisions.
 
+### Habitat profile for review
+
+Build with the matching Life provider on `feature/habitat-populations`.
+Set `SPLATIVERSE_SURFACE_PROFILE=habitat-v1` when producing a **new**
+scene. Living surfaces record placement and morphology revisions 4.
+Surveyed mineral plates also record `chipSupplyRevision` 1. Leaving the
+variable unset preserves the defaults. Workers follow the saved manifest
+even when the environment has changed. Revision 4 uses the same palette
+budget. Inspection can report `upright-tuft`, `layered-crown`,
+`rayed-herb` and `cupped-herb` alongside earlier labels.
+
+Send `"inspectCanopy": true` on a living region request for a row-major
+`canopyCells` array. Each resolved plot reports projected `cover`,
+expected stems from crown size (`expected`), local `limit`, roots
+`admitted` by Life and `established` after regional competition.
+A null entry means the plot had no growth report. These counts precede
+renderer selection. Omit the flag for ordinary delivery.
+
+### Planted surface boundaries
+
 On planted surfaces, `vertexHalo: 1` in the resource and receipt
 selects the [three-face soil calculation](../sample/README.md#resolve-a-region-of-established-plants)
 for roots and shoots near cube vertices. The field changes the resource
