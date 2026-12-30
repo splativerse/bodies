@@ -238,22 +238,47 @@ A supersaturated estimate alone supplies no particle inventory.
 ### Dry ascent
 
 `bodies.column-ice-lift` tests where a parcel *could* become
-supersaturated. The [provider](lift.h) requires reference pressure,
-radius, gravity, temperature bounds, water fraction bounds and a
-stated dry exponent. Lift and inventory share the [dry carrier
-observation](carrier.h), `bodies.column-molar-mass` in g/mol.
+supersaturated. [Lift](lift.h) and [ice inventory](stock.h) share two
+[dry gas observations](carrier.h), `bodies.column-molar-mass` in g/mol
+and the dimensionless `bodies.column-dry-exponent`. On 276/p1 the
+initial atmosphere supplies both, along with pressure, radius and
+gravity. State the temperature and water vapour bounds for the trial.
 
-At the initial ground reference the provider can derive the mean from
-the [validated dry mixture](../system/molecular.h). The molecular column
-must follow from retained gas, consistent mole fractions, pressure and
-gravity. A supplied count alone is insufficient. Climate adjustments
-and seasonal ice have their own reference. On 276/p1 the initial mixture
-gives 28.0164 g/mol. Supplying that same number changes the observation's
-origin from `follows` to `stated` and preserves all nine ascent levels.
+```sh
+build/bin/system 276 \
+  --set 'p1.level-temperature-min=240 K' --set 'p1.level-temperature-max=250 K' \
+  --set p1.level-water-fraction-min=0.001 --set p1.level-water-fraction-max=0.002 |
+  build/bin/sample p1 0 0 0 0 0 p1 |
+  jq '.targets[0] | {massGmol: ."bodies.column-molar-mass".value,
+      exponent: ."bodies.column-dry-exponent", top: ."bodies.column-ice-lift".levels[-1],
+      iceKgM2: ."bodies.column-ice-stock".value}'
+```
 
-An explicit `level-molar-mass` takes precedence. A separate pressure
-level needs its own mass, even above retained ground. A bulk hydrogen
-label alone leaves the mass unknown. On a giant use
+The dry gas has a mean molar mass of 28.0164 g/mol and an exponent
+near 0.285397. At half pressure the dry parcel reaches 196.92–205.13 K.
+The two [ice inventory trials](#suspended-ice-and-optical-depth) include
+latent heating and retain about 0.00100 and 0.01902 kg/m².
+
+The [molecular column](../system/molecular.h) must follow from retained
+gas, consistent mole fractions and mean mass, pressure and gravity at
+the initial ground reference. A stated molecular count skips validation
+and leaves both estimates unknown. Climate adjustments and seasonal ice
+use a separate reference.
+
+The model divides the molar gas constant by the mole-weighted mean
+heat capacity at constant pressure. It normalises the rounded fractions
+and holds heat capacities fixed near 250 K throughout ascent. Nitrogen
+and carbon dioxide use the [climate model's](../climate/climate.h)
+1,040 and 790 J/(kg K), respectively, converted to molar units. Methane
+uses 34.6 J/(mol K), the midpoint of the [NIST tabulation](https://webbook.nist.gov/cgi/cbook.cgi?ID=C74828&Mask=1&Units=SI#Thermo-Gas)
+at 200 and 298.15 K.
+
+State `level-dry-exponent` to change the cooling rate while keeping
+the initial mass. Stating `level-molar-mass` selects a separate gas.
+Even an equal mass leaves the exponent unknown until supplied. Stating
+both values at full precision changes their origin from `follows` to
+`stated` and preserves all nine dry levels and both ice histories.
+At a separate pressure level, including on a giant, supply both values.
 
 ```sh
 build/bin/system 5775 --set 'p5.level-pressure=100000 Pa' --set 'p5.level-radius=65650000 m' \

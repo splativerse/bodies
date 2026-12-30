@@ -277,11 +277,13 @@ water vapour mole fractions from 0 to 1. Endpoints are inclusive. Neither
 the planet's balance temperature nor its initial dry gas mixture supplies
 these bounds.
 
-An optional [dry ascent](../sample/README.md#dry-ascent) also needs a
-positive `level-molar-mass` in g/mol and a dimensionless
-`level-dry-exponent` strictly between zero and one. Both refer to the
-dry carrier at that same reference. State them explicitly. A gas label,
-surface composition or bulk hydrogen content cannot fix both values.
+For a [dry ascent](../sample/README.md#dry-ascent) at the initial ground
+reference, the sampler can estimate both molar mass and dry exponent
+from the validated nitrogen, carbon dioxide and methane mixture.
+An explicit `level-dry-exponent` (dimensionless, strictly between zero
+and one) overrides that estimate. Supplying `level-molar-mass` (positive
+g/mol) selects a separate carrier and requires its own exponent for
+ascent. At a supplied pressure level, state both gas properties.
 
 To distribute [suspended ice](../sample/README.md#suspended-ice-and-optical-depth)
 over a globe, state `level-east-wind` in m/s relative to the rotating

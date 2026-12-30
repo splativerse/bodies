@@ -53,8 +53,11 @@ different responsibilities. Keep each usable with its declared dependencies.
   packed high and low bytes and the omission on older readers. Run the
   application's `tests/region_flight.py` at fixed exposure.
   For dry parcel changes use `envelope`, `scene-anchors` and `looks-sheet`.
-  Resolve the carrier through the same observation for lift and inventory.
-  Compare an equal stated mass and preserve the missing mixture control.
+  Resolve molar mass and dry exponent through the same observations for
+  lift and inventory. On [276/p1](sample/README.md#dry-ascent), compare
+  all nine levels and both ice histories with equal stated inputs. Check
+  the missing mixture, a separate pressure level and a stated mass alone.
+  A stated exponent overrides the estimate without changing the mass.
   For climate-driven optics run `ice-supply`, `envelope`, `sheet-mask` and
   `looks-sheet`. Use `./splat journey particles` in the application to
   separate ice mass from particle count. Check

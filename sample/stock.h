@@ -6,23 +6,19 @@ namespace frames {
 inline void registerStock(graph::Module& module, graph::Providers& providers) {
     using graph::Entry, graph::Observation, graph::Sample, graph::Status;
     constexpr auto hosts = stars::Planet | stars::Moon;
-    using R = graph::Requirement;
-    std::vector<R> needs;
-    for (const auto* kind : {"planet","moon"}) {
-        needs.push_back({R::Property,kind,"level-dry-exponent",""});
-    }
     for (const auto& [name,unit] : std::map<std::string,std::string>{
-        {"ice-lift",""}, {"molar-mass","g/mol"}, {"gravity","m/s2"}, {"radius","m"}, {"water-fraction",""}}) {
+        {"ice-lift",""}, {"molar-mass","g/mol"}, {"dry-exponent",""},
+        {"gravity","m/s2"}, {"radius","m"}, {"water-fraction",""}}) {
         const auto* source = providers.find("bodies.column-"+name);
         if (!source || source->unit != unit || (source->kinds & hosts) != hosts)
             throw std::invalid_argument("Ice inventory requires compatible bodies.column-"+name);
     }
-    module.extend("bodies.atmosphere.ice-stock",needs,[](auto&){});
+    module.extend("bodies.atmosphere.ice-stock",{},[](auto&){});
     providers.add({"bodies.column-ice-stock","kg/m2",hosts,[](Sample& s, Entry& e) -> Observation {
         const auto& lift = s.inspect(e.id,"bodies.column-ice-lift");
         if (!lift.value.is()) return lift;
         const auto& mass = s.inspect(e.id,"bodies.column-molar-mass").value;
-        const auto& k = s.graph.get(e,"level-dry-exponent");
+        const auto& k = s.inspect(e.id,"bodies.column-dry-exponent").value;
         const auto& g = s.inspect(e.id,"bodies.column-gravity").value;
         const auto& radius = s.inspect(e.id,"bodies.column-radius").value;
         const auto& x = s.inspect(e.id,"bodies.column-water-fraction").value.list;
@@ -46,6 +42,6 @@ inline void registerStock(graph::Module& module, graph::Providers& providers) {
                        "latent heating, full retention, no rainout or nucleation barrier. Level masses weight "
                        "the adjusted samples by trapezoidal integration in pressure. Scenario spread only.";
         return out;
-    },false,false,"2","Suspended ice under closed parcel saturation adjustment"});
+    },false,false,"3","Suspended ice under closed parcel saturation adjustment"});
 }
 } // namespace frames

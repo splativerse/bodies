@@ -88,7 +88,8 @@ def column(seed, name, *settings, radius=0, replay=False, seconds=0):
     data = run(sample, name, "0", "0", "0", str(seconds), str(radius), name, source=raw)
     target = json.loads(data)["targets"][0]
     units = {"pressure": "Pa", "radius": "m", "gravity": "m/s2", "mass": "kg/m2",
-             "molar-mass": "g/mol", "temperature": "K", "water-fraction": "", "water-pressure": "Pa",
+             "molar-mass": "g/mol", "dry-exponent": "", "temperature": "K",
+             "water-fraction": "", "water-pressure": "Pa",
              "ice-equilibrium": "Pa", "ice-ratio": "", "ice-lift": "", "ice-stock": "kg/m2", "ice-supply": "kg/m2",
              "ice-optics": "", "ice-sheet": ""}
     result = {key: target["bodies.column-" + key] for key in units}
@@ -189,7 +190,7 @@ for incomplete in [(water[1],), ("level-water-fraction-min=0.01", water[1])]:
 for invalid in ("level-pressure=0 Pa", "level-radius=-1 m", "level-radius=3 Pa",
                 "level-temperature-min=0 K", "level-temperature-max=245 Pa",
                 "level-molar-mass=0 g/mol", "level-molar-mass=2.3 Pa",
-                "level-dry-exponent=0", "level-dry-exponent=1",
+                "level-dry-exponent=0", "level-dry-exponent=1", "level-dry-exponent=0.28 Pa",
                 "level-ice-retained=1.01", "level-ice-retained=-0.1",
                 "level-ice-particles=-1 1/m2", "level-ice-particles=3 kg/m2",
                 "level-east-wind=10 m", "level-upper-east-wind=10 m",
@@ -225,24 +226,29 @@ assert math.isclose(low, 100/76.01267, rel_tol=1.e-6)
 assert math.isclose(high, 200/27.26684, rel_tol=1.e-6)
 
 
-# The dry parcel is an explicit experiment. Neither host supplies its gas
-# properties from equilibrium temperature, cloud cover or bulk hydrogen.
+# Only the carrier provider reads the dry gas properties from the graph.
 schema = json.loads(run(sample, "--schema"))
-carrier = {"level-dry-exponent": ""}
 source, = [m for m in schema["extensions"] if m["name"] == "bodies.atmosphere.carrier"]
 for kind in ("planet", "moon"):
     assert {(r["name"], r["unit"]) for r in source["requires"] if r["kind"] == kind} == {
         ("level-molar-mass","g/mol"), ("gas-column","molecule/m2"), ("air-weight","g/mol"),
-        ("level-pressure","Pa"), ("level-radius","m")}
+        ("level-pressure","Pa"), ("level-radius","m"), ("level-dry-exponent",""),
+        ("nitrogen",""), ("carbon-dioxide",""), ("methane","")}
+for key, unit in (("molar-mass", "g/mol"), ("dry-exponent", "")):
+    provider, = [p for p in schema["providers"] if p["name"] == "bodies.column-" + key]
+    assert provider["unit"] == unit and set(provider["kinds"]) == {"planet", "moon"}
+    assert not provider["footprints"] and not provider["acceptsResolution"]
 optics = {"level-ice-retained": "", "level-ice-particles": "1/m2", "level-ice-extinction": "m2/kg"}
 mask = {"level-east-wind": "m/s", "level-upper-east-wind": "m/s", "radius": "earth", "day": "hour"}
-for key, unit, needs in (("lift", "", carrier), ("stock", "kg/m2", carrier),
+for key, unit, needs in (("lift", "", {}), ("stock", "kg/m2", {}),
                          ("optics", "", optics), ("sheet", "", mask)):
     module, = [m for m in schema["extensions"] if m["name"] == "bodies.atmosphere.ice-" + key]
     provider, = [p for p in schema["providers"] if p["name"] == "bodies.column-ice-" + key]
     assert provider["unit"] == unit and set(provider["kinds"]) == {"planet", "moon"}
     assert not provider["footprints"] and not provider["acceptsResolution"]
     required = {(r["kind"], r["name"], r["unit"]) for r in module["requires"] if r["type"] == "property"}
+    if not needs:
+        assert not required
     for kind in ("planet", "moon"):
         assert all((kind, name, u) in required for name, u in needs.items())
 
@@ -255,6 +261,7 @@ def ice_pa(t):
 
 def check_lift(fields, molar, exponent, expected):
     lift = fields["ice-lift"]
+    assert lift["revision"] == "2" and fields["dry-exponent"]["value"] == exponent
     assert lift["value"] == expected and lift["origin"] == "follows", lift
     levels = lift["levels"]
     assert len(levels) == 9
@@ -312,25 +319,44 @@ for settings in [(*temperature, *trace(0, 0.0101), molar, exponent),
     assert unsupported["ice-ratio"]["status"] == "available"
     assert all(unsupported[key]["status"] == "unsupported" for key in ("ice-lift", "ice-stock", "ice-sheet"))
 
-rock = (*temperature, *trace(0.001, 0.002), exponent)
-# A validated initial dry mixture supplies this one property. The same
-# number supplied explicitly must leave the entire profile unchanged.
+rock = (*temperature, *trace(0.001, 0.002))
+# Reconstruct the molar heat capacity from the exported composition.
+# Normalise the three rounded mole fractions before averaging.
 initial, derived = column(276, "p1", *rock)
 mass = derived["molar-mass"]
 assert mass["value"] == initial["air-weight"]["value"] and mass["origin"] == "follows"
 assert "Initial dry mixture" in mass["validity"]
+dry_k = derived["dry-exponent"]
+assert dry_k["origin"] == "follows" and dry_k["revision"] == "1"
+assert "Initial dry mixture" in dry_k["validity"] and "250 K" in dry_k["validity"]
+fractions = [initial[name]["value"] for name in ("nitrogen", "carbon-dioxide", "methane")]
+cp = sum(x * c for x, c in zip(fractions, (0.02801 * 1040, 0.04401 * 790, 34.6))) / sum(fractions)
+assert math.isclose(dry_k["value"], 8.31446261815324 / cp, rel_tol=1e-12)
 assert derived == column(276, "p1", *rock, replay=True)[1]
-_, equal = column(276, "p1", *rock, f"level-molar-mass={mass['value']} g/mol")
-assert equal["molar-mass"]["origin"] == "stated"
+check_lift(derived, mass["value"], dry_k["value"], "above")
+
+# An explicit gas can have the same mass and a different heat capacity.
+same_mass = f"level-molar-mass={mass['value']} g/mol"
+_, incomplete = column(276, "p1", *rock, same_mass)
+assert incomplete["molar-mass"]["origin"] == "stated"
+assert all(incomplete[key]["status"] == "unknown" for key in ("dry-exponent", "ice-lift", "ice-stock"))
+_, equal = column(276, "p1", *rock, same_mass, f"level-dry-exponent={dry_k['value']}")
+assert equal["molar-mass"]["origin"] == equal["dry-exponent"]["origin"] == "stated"
 assert derived["ice-lift"] == equal["ice-lift"] and derived["ice-stock"] == equal["ice-stock"]
-check_lift(derived, mass["value"], 0.285, "above")
-for override in [(pressure,level), ("gas-column=1 molecule/m2",), ("air-weight=8 g/mol",)]:
+_, stated = column(276, "p1", *rock, exponent)
+assert stated["molar-mass"] == mass and stated["dry-exponent"]["origin"] == "stated"
+check_lift(stated, mass["value"], 0.285, "above")
+assert stated["ice-stock"]["value"] != derived["ice-stock"]["value"]
+for override in [(pressure, level), ("gas-column=1 molecule/m2",), ("air-weight=8 g/mol",), ("nitrogen=1",)]:
     _, missing = column(276, "p1", *rock, *override)
-    for key in ("molar-mass","ice-lift","ice-stock"):
+    for key in ("molar-mass", "dry-exponent", "ice-lift", "ice-stock"):
         assert missing[key]["status"] == "unknown", (override, key, missing[key])
-assert deep["molar-mass"]["status"] == "unknown"
-assert lifted["molar-mass"]["origin"] == "stated"
-host, retained = column(276, "p1", *rock, "level-molar-mass=28 g/mol")
+assert deep["molar-mass"]["status"] == deep["dry-exponent"]["status"] == "unknown"
+assert lifted["molar-mass"]["origin"] == lifted["dry-exponent"]["origin"] == "stated"
+without_mass = giant(*temperature, *water, exponent)
+assert without_mass["dry-exponent"] == lifted["dry-exponent"]
+assert without_mass["ice-lift"]["status"] == without_mass["ice-stock"]["status"] == "unknown"
+host, retained = column(276, "p1", *rock, exponent, "level-molar-mass=28 g/mol")
 assert math.isclose(retained["pressure"]["value"], host["pressure"]["value"] * 1e5)
 check_lift(retained, 28, 0.285, "above")
 
@@ -340,7 +366,7 @@ def check_stock(fields, molar, k):
     # Convert the initial mole fraction to a mass fraction of the whole mixture.
     stock = fields["ice-stock"]
     cases = stock["cases"]
-    assert stock["revision"] == "2" and stock["origin"] == "follows" and len(cases) == 2
+    assert stock["revision"] == "3" and stock["origin"] == "follows" and len(cases) == 2
     assert stock["value"] == [c["iceKgM2"] for c in cases] == sorted(stock["value"])
     starts = zip(reversed(fields["temperature"]["value"]), fields["water-fraction"]["value"])
     assert sorted((c["startK"], c["startMoleFraction"]) for c in cases) == sorted(starts)
@@ -384,9 +410,11 @@ def check_stock(fields, molar, k):
 
 full = check_stock(lifted, 2.3, 0.285)
 check_stock(retained, 28, 0.285)
-check_stock(derived, mass["value"], 0.285)
-assert derived["ice-lift"]["levels"][-1]["riseM"] != retained["ice-lift"]["levels"][-1]["riseM"]
-assert derived["ice-stock"]["value"] != retained["ice-stock"]["value"]
+check_stock(stated, mass["value"], 0.285)
+check_stock(derived, mass["value"], dry_k["value"])
+assert min(derived["ice-stock"]["value"]) > 0
+assert stated["ice-lift"]["levels"][-1]["riseM"] != retained["ice-lift"]["levels"][-1]["riseM"]
+assert stated["ice-stock"]["value"] != retained["ice-stock"]["value"]
 giant_host, reduced = column(5775, "p5", "level-pressure=50000 Pa", "level-radius=65650000 m", *parcel)
 for a, b in zip(full, check_stock(reduced, 2.3, 0.285), strict=True):
     assert a["startMoleFraction"] == b["startMoleFraction"]
