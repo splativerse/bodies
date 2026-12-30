@@ -311,3 +311,19 @@ reversal and reduced budgets.
 cmake --build build --target shore_contact_test fragment_test
 ctest --test-dir build -R 'substrate-(shore|fragments)' --output-on-failure
 ```
+
+### Surveyed chip supply
+
+To try variable debris density set both `chipSizing = chipSizeRevision` and
+`chipSupply = chipSupplyRevision` in the fragment scenario. On a surveyed
+mineral cell the placement provider uses the same bank exposure as blocks,
+the chip share after surface cover, and space left by block support disks.
+Illustrative full exposure ranges from four proposals on a level patch to
+sixteen at a retentive bank per 256 m². The available area and delivery cap
+can reduce that count further. The upper diameter ranges from 1.45 to two
+nominal diameters. Counts use deterministic rounding per owner cell.
+
+Rejected trials leave unresolved area in the substrate. Changing the block
+display limit does not release space. Without a relief survey, or on ice,
+the earlier size and placement rules still apply. This estimates a snapshot.
+It does not simulate fracture or transport over time.

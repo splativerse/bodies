@@ -354,6 +354,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
                         {"prototypeCount",resources.declarations.size()},{"regionWidth",128}};
     if (input.contains("referenceRadiusM")) summary["referenceRadiusM"]=input["referenceRadiusM"];
     if (input.contains("dryGrade")) summary["dryGrade"]=input["dryGrade"];
+    if (input.contains("chipSupplyRevision")) summary["chipSupplyRevision"]=input["chipSupplyRevision"];
     if (input.contains("chipSizeRevision")) summary["chipSizeRevision"]=input["chipSizeRevision"];
     if (input.contains("blockProfile")) summary["blockProfile"]=input["blockProfile"];
     if (input.contains("reliefStencil")) summary["reliefStencil"]=input["reliefStencil"];
@@ -413,7 +414,11 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
     QJsonObject input{{"version",1},{"catalogue",rows},{"body",body["id"]},{"seconds",seconds}};
     if (mineral || plate) {
         input["chipSizeRevision"]=substrate::chipSizeRevision;
-        if (plate) input["plateFragments"]=1;
+        if (plate) {
+            input["plateFragments"]=1;
+            if (qgetenv("SPLATIVERSE_SURFACE_PROFILE")=="habitat-v1")
+                input["chipSupplyRevision"]=substrate::chipSupplyRevision;
+        }
         else input["frozen"]=frozen;
         if (dry) input["dryGrade"]=1;
         if (dry || plate) {

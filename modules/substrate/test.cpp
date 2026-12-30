@@ -68,6 +68,33 @@ void verify(const SurfaceEstimate& site, Support support, const FragmentScenario
     }
 }
 
+void checkChipSupply(SurfaceEstimate rock, FragmentScenario sizes) {
+    sizes.chipSupply = chipSupplyRevision;
+    auto square = cell;
+    auto sample = [&](double rise, double cover, int budget) {
+        rock.cover = std::vector<double>{1-cover,0,0,cover,0};
+        square.relief = Relief{0,{rise,0,0,0}};
+        return place(square,rock,sizes,{0,budget,0});
+    };
+    const auto flat=sample(0,.05,32), bank=sample(2,.05,32), sparse=sample(2,.0001,32);
+    CHECK(flat.fragments.size()>=3 && bank.fragments.size()>flat.fragments.size());
+    CHECK(sparse.fragments.size()<flat.fragments.size());
+    CHECK(sample(2,0,32).fragments.empty());
+    const auto small=sample(2,.05,2);
+    CHECK(small.fragments.size()==2 && std::equal(small.fragments.begin(),small.fragments.end(),bank.fragments.begin(),same));
+    CHECK(flat.fragments.front().id==bank.fragments.front().id);
+    CHECK(flat.fragments.front().axesM[0]<bank.fragments.front().axesM[0]);
+    double charged = bank.residualCover->at(3);
+    for (const auto& f : bank.fragments)
+        charged += M_PI*.25*f.axesM[0]*f.axesM[1]/(square.widthM*square.widthM);
+    CHECK(std::abs(charged-.05)<1e-10);
+    // No survey retains the prior rule. The option cannot invent a bank.
+    const auto plain=place(cell,rock,sizes,limits);
+    sizes.chipSupply=0;
+    const auto legacy=place(cell,rock,sizes,limits);
+    CHECK(std::equal(plain.fragments.begin(),plain.fragments.end(),legacy.fragments.begin(),legacy.fragments.end(),same));
+}
+
 void checkSource(const SurfaceEstimate& rock, const SurfaceEstimate& ice) {
     auto sizes = rules;
     sizes.revision = "source-study-1";
@@ -296,6 +323,7 @@ int main(int argc, char** argv) try {
     verify(rock,Support::Ground,mixed);
     verify(frozen,Support::FrozenSea,mixed);
     mixed.chipSizing = chipSizeRevision;
+    checkChipSupply(rock,mixed);
     verify(rock,Support::Ground,mixed);
     verify(dryIce,Support::Ground,mixed);
     verify(frozen,Support::FrozenSea,mixed);

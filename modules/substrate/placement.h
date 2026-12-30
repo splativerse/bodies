@@ -43,6 +43,7 @@ std::optional<SurfaceEstimate> exposedMineral(const ShoreHost&, const graph::Poi
 enum class Support { None, Ground, FrozenSea };
 enum class Layer { Block, Chip, Grain };
 inline constexpr int chipSizeRevision = 1;
+inline constexpr int chipSupplyRevision = 1;
 struct FragmentScenario {
     std::string revision;
     // Circular-equivalent plan diameters, from blocks down to grains.
@@ -50,6 +51,7 @@ struct FragmentScenario {
     double minAspect, minThicknessRatio, maxThicknessRatio, burialFraction;
     double blockAreaSpread = 0.; // uniform half-range as a fraction of nominal plan area
     int chipSizing = 0; // 0 keeps fixed chips, revision 1 spans one to two nominal diameters
+    int chipSupply = 0; // 1 conditions loose mineral chips on surveyed banks and exposed ground
 };
 FragmentScenario exampleScenario();
 struct Limits { int blocks, chips, grains; };

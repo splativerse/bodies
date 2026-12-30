@@ -128,6 +128,11 @@ struct MineralRegions::State {
                 throw std::runtime_error("Unsupported chip size revision");
             rules.chipSizing = substrate::chipSizeRevision;
         }
+        if (input.contains("chipSupplyRevision")) {
+            if (!plates || !rules.chipSizing || input["chipSupplyRevision"]!=substrate::chipSupplyRevision)
+                throw std::runtime_error("Unsupported chip supply revision");
+            rules.chipSupply = substrate::chipSupplyRevision;
+        }
         if (plates) {
             shore = substrate::shoreHost(*world,*body);
             if (shore.status != graph::Status::Available) throw std::runtime_error(shore.reason);
@@ -261,6 +266,7 @@ void MineralRegions::append(const QJsonObject& request, RegionRecords& records, 
             label.remove("sizeModel");
             label.remove("placement");
             label["layer"]="chip";
+            if (relief && rules.chipSupply) label["placement"]="chip-supply-1";
             chip=records.label(label);
             labeled=true;
         }

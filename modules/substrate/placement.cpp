@@ -71,6 +71,7 @@ bool valid(const FragmentScenario& scenario) {
     const auto& d = scenario.diameterM;
     return !scenario.revision.empty() && std::isfinite(d[0]) && d[0] > d[1] && d[1] > d[2] && d[2] > 0
         && scenario.blockAreaSpread >= 0 && scenario.blockAreaSpread < 1
+        && (scenario.chipSupply==0 || (scenario.chipSupply==chipSupplyRevision && scenario.chipSizing==chipSizeRevision))
         && (scenario.chipSizing==0 || scenario.chipSizing==chipSizeRevision)
         && d[0]*std::sqrt(1-scenario.blockAreaSpread) > d[1]*(scenario.chipSizing ? 2. : 1.)
         && scenario.minAspect > 0 && scenario.minAspect <= 1
@@ -177,6 +178,11 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
     // accepted locations even if their lower display budget hides them.
     struct Disk { double x, y, radius; };
     std::vector<Disk> occupied;
+    // Count support disks even when coarse delivery hides a large block.
+    // This is an illustrative snapshot. Unresolved chips stay in the cover.
+    const bool surveyedChips = blocks && scenario.chipSupply==chipSupplyRevision;
+    double blockFraction = 0.;
+    if (surveyedChips) out.count.validity += " Chip supply from surveyed relief and exposed area.";
     size_t layers = cap.size();
     while (layers && !cap[layers-1]) --layers;
     for (size_t i=0; i<layers; ++i) {
@@ -186,9 +192,19 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
         if (!(areaShare > 0)) throw std::invalid_argument("Invalid fragment scale");
         int emitted = 0;
         double remaining = shares[i+2];
+        int trials = maxTrials;
+        if (i==1 && surveyedChips) {
+            // Sparse weathering remains on flats. Retentive banks supply
+            // coarser debris. Taper smoothly to zero under large blocks.
+            const double area = cell.widthM*cell.widthM;
+            const double exposure = shares[3]/(shares[3]+.001);
+            const double space = std::max(0.,1.-blockFraction/.45);
+            const double expected = area/256.*(4.+12.*blocks->chance)*exposure*space;
+            trials = int(std::min(double(maxTrials),expected+unit(graph::keyed(seed,"chip-supply/1"))));
+        }
         // An incomplete final disk stays in the unresolved field. Bound
         // the loop even when the expected grain count is in the millions.
-        for (int slot=0; slot<maxTrials; ++slot) {
+        for (int slot=0; slot<trials; ++slot) {
             const auto key = graph::mixed(graph::mixed(seed+i)+slot);
             const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
             double scale = i==0 ? 1 + scenario.blockAreaSpread*(2*unit(key+5)-1) : 1;
@@ -196,7 +212,8 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
                 // Prefer small chips. Use the trial's size draw independently
                 // of aspect and thickness. Charge the actual plan area.
                 const double u = unit(key+5);
-                const double diameterRatio = 1+u*u;
+                const double range = surveyedChips ? .45+.55*blocks->chance : 1.;
+                const double diameterRatio = 1+range*u*u;
                 scale = diameterRatio*diameterRatio;
             }
             const double thicknessRatio = scenario.minThicknessRatio +
@@ -231,6 +248,7 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
                 return dx*dx+dy*dy < gap*gap;
             })) continue;
             occupied.push_back({x,y,radius});
+            if (i==0 && surveyedChips) blockFraction += share/aspect;
             if (emitted >= cap[i]) continue;
             const double thickness = minor*thicknessRatio;
             out.fragments.push_back({"fragment-1-"+std::to_string(key),static_cast<Layer>(i),x,y,{major,minor,thickness},
