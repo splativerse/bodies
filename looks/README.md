@@ -389,6 +389,14 @@ uses only these prototypes on bare ground. A populated world such as
 same stream as the roots. Mixed pages reserve up to 640 records for
 blocks and chips. Canopy surveys omit both.
 
+New solid streams and site fragment reports carry `chipSizeRevision: 1`.
+The [substrate provider](../modules/substrate/README.md) varies the
+equivalent plan diameter continuously from 12 to 24 cm on rock and ice.
+The stream scales a shared model by diameter divided by 1.2 m, so
+one shape can appear at many sizes. Older manifests without this field
+retain the 12 cm diameter. Unknown revisions fail to load. Block and
+plant placement keys stay fixed. The new size can change which chips fit.
+
 On mixed pages `basalContactRevision: 1` reserves Life's basal disk for
 each established root and shoot before delivery limits. It uses growth
 form and resolved height. A change in the visible trunk base alone leaves

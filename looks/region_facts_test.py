@@ -28,6 +28,36 @@ def _check_relief(looks, resource, manifest, request, plain):
         out = subprocess.check_output([looks, "--surface-worker", path], input=lines, text=True, timeout=10)
         return list(map(json.loads, out.splitlines()))
 
+    # Stable model names and spins, independent continuous size draws.
+    assert manifest["chipSizeRevision"] == 1
+    old = resource.with_name("fixed-chips.json")
+    old.write_text(json.dumps({k:v for k,v in manifest.items() if k != "chipSizeRevision"}))
+    fixed, = run(old, request)
+
+    def split(page):
+        chips, rest = {}, {}
+        for key, model, secondary, x, z, scale, turn in _records(page):
+            if key.startswith("fragment-") and secondary:
+                chips[key] = (model, x, z, turn, scale)
+            else:
+                rest[key] = (model, x, z, turn, scale)
+        return chips, rest
+
+    before, other = split(fixed)
+    after, unchanged = split(plain)
+    assert unchanged == other
+    assert all(math.isclose(row[-1], .1, rel_tol=1e-6) for row in before.values())
+    scales = [row[-1] for row in after.values()]
+    assert all(.1 <= scale <= .200001 for scale in scales)
+    if len(scales) >= 20:
+        assert max(scales) - min(scales) > .05
+        assert len(set(scales)) > len(scales)//2
+    for key in before.keys() & after.keys():
+        assert before[key][:-1] == after[key][:-1]
+    old.write_text(json.dumps(dict(manifest, chipSizeRevision=2)))
+    assert subprocess.run([looks, "--surface-worker", old], input=b"", capture_output=True,
+                          timeout=10).returncode == 2
+
     # Change only the four edge heights around the same 5 m centre.
     crest, flat, toe = [dict(request, reliefM=[[h]*4]*64) for h in (3, 5, 7)]
     if not manifest.get("frozen"):
@@ -127,6 +157,7 @@ def inspect(looks, folder, scene, radius, revision, measurements, *, grade=.1, c
     else:
         assert "population" not in facts
     if not coarse and grade == .1 and (plates or "frozen" in manifest):
+        assert scene["surfaceStream"]["chipSizeRevision"] == 1
         _check_relief(looks, resource, manifest, request, plain)
     palette = {}
     if measurements == ["heightM"]:

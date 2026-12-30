@@ -47,7 +47,11 @@ def check(result, support, centre, width=40, *, fines=False):
     assert 0 < len(seeds) <= 600 and len({p["id"] for p in seeds}) == len(seeds)
     for model in ("chip", "block"):
         assert sum(p["model"] == model for p in seeds) == report[model+"s"]
-    assert report["chips"] > 0
+    assert report["chips"] > 0 and report["chipSizeRevision"] == 1
+    chips = [math.sqrt(p["axesM"][0]*p["axesM"][1]) for p in seeds if p["model"] == "chip"]
+    assert all(.12 <= d <= .24 for d in chips)
+    if len(chips) >= 20:
+        assert max(chips) - min(chips) > .05
     homes, sizes = set(), set()
     area = 0.
     for p in seeds:

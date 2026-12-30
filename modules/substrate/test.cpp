@@ -53,7 +53,9 @@ void verify(const SurfaceEstimate& site, Support support, const FragmentScenario
         CHECK(r.eastM>=-8 && r.eastM<8 && r.northM>=-8 && r.northM<8);
         CHECK(r.axesM[0]>=r.axesM[1] && r.axesM[1]>=r.axesM[2]);
         const auto fraction = r.axesM[0]*r.axesM[1]/std::pow(rules.diameterM[i],2);
-        CHECK(std::abs(fraction-1) <= (i==0 ? rules.blockAreaSpread : 0.) + 1e-12);
+        if (r.layer==Layer::Chip && rules.chipSizing)
+            CHECK(fraction>=1.-1e-12 && fraction<=4.+1e-12);
+        else CHECK(std::abs(fraction-1) <= (i==0 ? rules.blockAreaSpread : 0.) + 1e-12);
         CHECK(r.burialM>0 && r.burialM<r.axesM[2] && r.turnDeg>=0 && r.turnDeg<360);
         area[i+2] += M_PI/4 * r.axesM[0]*r.axesM[1]/(cell.widthM*cell.widthM);
         for (const auto& b : result.fragments) if (&b!=&r)
@@ -293,6 +295,10 @@ int main(int argc, char** argv) try {
     mixed.blockAreaSpread = .70;
     verify(rock,Support::Ground,mixed);
     verify(frozen,Support::FrozenSea,mixed);
+    mixed.chipSizing = chipSizeRevision;
+    verify(rock,Support::Ground,mixed);
+    verify(dryIce,Support::Ground,mixed);
+    verify(frozen,Support::FrozenSea,mixed);
     const auto back = place(cell,contact(kept,"p5",-43200),rules,limits);
     const auto now = place(cell,rock,rules,limits);
     CHECK(std::equal(now.fragments.begin(),now.fragments.end(),back.fragments.begin(),back.fragments.end(),same));
@@ -336,7 +342,13 @@ int main(int argc, char** argv) try {
     try { place({"wrong-width",32},rock,rules,limits); }
     catch (const std::invalid_argument&) { refused=true; }
     CHECK(refused);
-    mixed.blockAreaSpread = .999; // smallest block would be smaller than a chip
+    mixed.chipSizing = 2;
+    refused = false;
+    try { place(cell,rock,mixed,limits); }
+    catch (const std::invalid_argument&) { refused=true; }
+    CHECK(refused);
+    mixed.chipSizing = chipSizeRevision;
+    mixed.blockAreaSpread = .99; // 12 cm minimum block would overlap the 8 to 16 cm chip class
     refused = false;
     try { place(cell,rock,mixed,limits); }
     catch (const std::invalid_argument&) { refused=true; }

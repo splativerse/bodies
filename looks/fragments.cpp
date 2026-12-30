@@ -98,6 +98,7 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
     auto scenario = substrate::exampleScenario();
     scenario.revision = "visible-2";
     scenario.blockAreaSpread = .70;
+    scenario.chipSizing = substrate::chipSizeRevision;
     scenario.diameterM[1] = .12; // keep the shortest dimension above 3 cm
     const auto support = frozen ? "frozen-sea" : "ground";
     QJsonArray instances;
@@ -155,7 +156,7 @@ QJsonObject build(const QJsonArray& catalogue, const QJsonObject& body, double s
     resource["id"] = id;
     evidence = {{"id",id},{"support",support},{"centre",QJsonArray{latitude,longitude}},
         {"widthM",widthM},{"physicalRadiusM",physical},{"referenceRadiusM",displayed},
-        {"reserved",reserved},{"blocks",blocks},{"chips",instances.size()-blocks},{"residualCover",array(residual)}};
+        {"chipSizeRevision",scenario.chipSizing},{"reserved",reserved},{"blocks",blocks},{"chips",instances.size()-blocks},{"residualCover",array(residual)}};
     if (resource.contains("fines")) evidence["fines"] = resource["fines"];
     return resource;
 }

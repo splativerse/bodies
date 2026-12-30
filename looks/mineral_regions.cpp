@@ -123,6 +123,11 @@ struct MineralRegions::State {
             throw std::runtime_error("Unconfirmed solid surface radius");
         rules.blockAreaSpread = .70;
         rules.diameterM[1] = .12;
+        if (input.contains("chipSizeRevision")) {
+            if (input["chipSizeRevision"]!=substrate::chipSizeRevision)
+                throw std::runtime_error("Unsupported chip size revision");
+            rules.chipSizing = substrate::chipSizeRevision;
+        }
         if (plates) {
             shore = substrate::shoreHost(*world,*body);
             if (shore.status != graph::Status::Available) throw std::runtime_error(shore.reason);

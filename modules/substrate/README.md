@@ -100,8 +100,8 @@ The rest stays in the underlying surface. On sterile ground the two soil
 layers are absent. This approximates greater exposure on slopes. Local
 rock type, transport, snow depth and age of deposits remain unknown.
 
-The `plates-1` scenario uses a nominal 1.2 m block diameter, 12 cm chips
-and 1.5 mm fines. Each 16 m cell admits up to two blocks and eight chips.
+The `plates-1` scenario uses a nominal 1.2 m block diameter, a 12 cm
+chip reference diameter and 1.5 mm fines. Each 16 m cell admits up to two blocks and eight chips.
 The adapter drops a fragment if its footprint would cross the cell edge
 or intersect a stem base in the region. A minimum 4 cm exclusion around
 a tuft protects its root. Leaf tips and roots across a region boundary
@@ -256,14 +256,26 @@ takes the mean cover of its inscribed disk as a local approximation.
 Each candidate uses the body seed, host, reality, revision, cell,
 scenario revision, material, layer and slot. The static distribution
 excludes the observer, epoch, evaluation order and display limits.
-Change the scenario revision whenever the size assumptions change.
+Record the chip size revision separately so changing chip diameters
+keeps the same block proposals. Change the scenario revision for
+changes to the shared proposal keys.
 
 The example uses circular-equivalent plan diameters of 1.2 m for blocks,
 80 mm for chips and 1.5 mm for grains. A scenario can set
 `blockAreaSpread` to vary plan area uniformly around its nominal value.
 For example, 0.7 gives 30% to 170% of the nominal area, multiplying each
 horizontal extent by the square root of that factor. Even the smallest
-block must exceed the chip diameter. Each trial draws an ellipse with
+block must exceed the largest possible chip diameter.
+
+Set `chipSizing = substrate::chipSizeRevision` to vary chips independently
+of their axis ratios. Revision 1 draws a uniform *u* from the candidate's
+size channel and multiplies its diameter by `1 + u²`. This favours small
+pieces. The adapter's 12 cm reference gives 12–24 cm with a 15 cm
+median before exclusions. The projected area charge uses the square of
+the multiplier. Larger pieces can exhaust the available share earlier
+or fail clearance. Zero preserves fixed diameters.
+
+Each trial draws an ellipse with
 a minor-to-major ratio from 0.6 to 1 and a
 thickness from 35% to 75% of the minor axis. A quarter of this thickness
 sits below the local support. These are uncalibrated assumptions. The

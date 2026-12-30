@@ -71,7 +71,8 @@ bool valid(const FragmentScenario& scenario) {
     const auto& d = scenario.diameterM;
     return !scenario.revision.empty() && std::isfinite(d[0]) && d[0] > d[1] && d[1] > d[2] && d[2] > 0
         && scenario.blockAreaSpread >= 0 && scenario.blockAreaSpread < 1
-        && d[0]*std::sqrt(1-scenario.blockAreaSpread) > d[1]
+        && (scenario.chipSizing==0 || scenario.chipSizing==chipSizeRevision)
+        && d[0]*std::sqrt(1-scenario.blockAreaSpread) > d[1]*(scenario.chipSizing ? 2. : 1.)
         && scenario.minAspect > 0 && scenario.minAspect <= 1
         && scenario.minThicknessRatio > 0 && scenario.minThicknessRatio <= scenario.maxThicknessRatio
         && scenario.maxThicknessRatio <= 1 && scenario.burialFraction >= 0 && scenario.burialFraction < 1;
@@ -191,6 +192,13 @@ static Placement distribute(const Cell& cell, const SurfaceEstimate& site, const
             const auto key = graph::mixed(graph::mixed(seed+i)+slot);
             const double aspect = scenario.minAspect + (1-scenario.minAspect)*unit(key+2);
             double scale = i==0 ? 1 + scenario.blockAreaSpread*(2*unit(key+5)-1) : 1;
+            if (i==1 && scenario.chipSizing==chipSizeRevision) {
+                // Prefer small chips. Use the trial's size draw independently
+                // of aspect and thickness. Charge the actual plan area.
+                const double u = unit(key+5);
+                const double diameterRatio = 1+u*u;
+                scale = diameterRatio*diameterRatio;
+            }
             const double thicknessRatio = scenario.minThicknessRatio +
                 (scenario.maxThicknessRatio-scenario.minThicknessRatio)*unit(key+3);
             if (i==0 && (sourceLimitM || (blocks && blocks->bankHeightM))) {

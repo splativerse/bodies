@@ -3,6 +3,7 @@
 #include "mineral_regions.h"
 #include "ground.h"
 #include <substrate/shore.h>
+#include <substrate/placement.h>
 #include "../system/physics.h"
 #ifdef BODIES_HAS_PLACEMENT
 #include "prototypes.h"
@@ -337,6 +338,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
                         {"prototypeCount",resources.declarations.size()},{"regionWidth",128}};
     if (input.contains("referenceRadiusM")) summary["referenceRadiusM"]=input["referenceRadiusM"];
     if (input.contains("dryGrade")) summary["dryGrade"]=input["dryGrade"];
+    if (input.contains("chipSizeRevision")) summary["chipSizeRevision"]=input["chipSizeRevision"];
     if (input.contains("blockProfile")) summary["blockProfile"]=input["blockProfile"];
     if (input.contains("reliefStencil")) summary["reliefStencil"]=input["reliefStencil"];
     if (!support.isEmpty()) summary["support"]=support;
@@ -394,6 +396,7 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
     }
     QJsonObject input{{"version",1},{"catalogue",rows},{"body",body["id"]},{"seconds",seconds}};
     if (mineral || plate) {
+        input["chipSizeRevision"]=substrate::chipSizeRevision;
         if (plate) input["plateFragments"]=1;
         else input["frozen"]=frozen;
         if (dry) input["dryGrade"]=1;
