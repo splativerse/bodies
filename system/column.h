@@ -28,6 +28,9 @@ inline void install(graph::Module& module) {
         input("level-molar-mass","g/mol","Dry carrier molar mass at the pressure reference");
         input("level-dry-exponent","","Dry carrier gas constant divided by constant-pressure heat capacity",{0,1,true});
         input("level-east-wind","m/s","Equatorial eastward speed relative to the rotating host",{-HUGE_VAL,HUGE_VAL});
+        m.rules.push_back({"level-wind-source","",worlds,"Use ascent to estimate drift from a co-rotating parcel",
+            [](graph::Ask&) { return graph::Value::nothing("no wind model selected"); },
+            [](graph::Graph&, graph::Entry& e) { return e.stated.count("level-wind-source") || e.given.count("level-wind-source"); }});
         input("level-upper-east-wind","m/s","Equatorial eastward speed in the upper half of the ice profile",{-HUGE_VAL,HUGE_VAL});
         input("level-haze-fraction","","Fraction of column mass in suspended aerosol",{0,1});
         input("level-haze-extinction","m2/kg","Aerosol mass extinction in the visible band",{0,HUGE_VAL});

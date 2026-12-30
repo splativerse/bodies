@@ -67,6 +67,8 @@ different responsibilities. Keep each usable with its declared dependencies.
   with `sheet-mask`. Run the application's `tests/ice_slip.py` and
   `./splat journey slip`. Check both angular rates against the same
   profile and hold the seasonal radii fixed over each orbital year.
+  For `level-wind-source=ascent` run the application's `tests/ascent_wind.py`.
+  Replay the signed speed without the source and compare the field and probe.
   For shared flow verify equal coarse depths, independent detail, row
   integrals and rewind with `sheet-mask`, `envelope` and `looks-sheet`.
   Run `looks-haze` independently of ice and check both shell boundaries

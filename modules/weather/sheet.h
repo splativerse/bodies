@@ -90,6 +90,35 @@ inline std::optional<OpticalProfile> opticalProfile(const Parcel& parcel, double
 }
 
 // At fixed latitude the distance to the spin axis scales with radius.
+// No external torque at fixed latitude gives (spin + rate) r² constant.
+// Factor the difference of squares to retain small rises on large worlds.
+inline double torqueFreeChange(double inertialRate, double fromM, double toM) {
+    const double change = (fromM-toM)/toM;
+    return inertialRate*change*(2+change);
+}
+
+struct AscentWind {
+    double spinRadPerSec, referenceRadiusM, centroidRadiusM, speedRadiusM;
+    int profiles;
+    double speedMps() const {
+        return speedRadiusM*torqueFreeChange(spinRadPerSec,referenceRadiusM,centroidRadiusM);
+    }
+};
+
+// A single angular rate across a seasonal cycle keeps phase independent
+// of the epoch first requested. Include only mass actually supported.
+struct IceMoment {
+    double mass = 0, moment = 0;
+    int profiles = 0;
+    void include(double kgM2, double heightM) {
+        if (kgM2 > 0) {
+            mass += kgM2;
+            moment += kgM2*heightM;
+            ++profiles;
+        }
+    }
+};
+
 // Use the centres of the two halves that the optical consumer can move.
 struct Momentum {
     double slip, spinRadPerSec, lowerRadiusM = 0, upperRadiusM = 0;
@@ -103,10 +132,7 @@ struct Momentum {
     }
 
     double upperRate(double lowerRate) const {
-        // No external torque gives (spin + rate) r^2 constant. Factor
-        // the difference of squares to retain small changes on giants.
-        const double change = (lowerRadiusM-upperRadiusM)/upperRadiusM;
-        return lowerRate + slip*(spinRadPerSec+lowerRate)*change*(2+change);
+        return lowerRate + slip*torqueFreeChange(spinRadPerSec+lowerRate,lowerRadiusM,upperRadiusM);
     }
 };
 
@@ -138,6 +164,7 @@ struct Sheet {
     struct Drift { double radPerSec, phaseRad; };
     std::optional<Drift> upper;
     std::optional<Momentum> momentum;
+    std::optional<AscentWind> ascentWind;
     std::optional<Flow> flow;
     std::optional<double> taper;
 };

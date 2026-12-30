@@ -33,6 +33,14 @@ double integral(const Sheet& field) {
 }
 
 int main() try {
+    weather::IceMoment season;
+    season.include(0,9000);
+    season.include(1,2000);
+    season.include(3,4000);
+    CHECK(season.profiles == 2 && season.moment/season.mass == 3500);
+    CHECK(weather::torqueFreeChange(.01,1e7,1e7) == 0);
+    CHECK(std::abs(weather::torqueFreeChange(1.,1e8,1e8+1) + 2e-8) < 4e-16);
+
     // Choose humidity so that the dry ascent first saturates exactly
     // halfway through the first log-pressure step. The first pressure
     // trapezoid still contributes its original ice inventory.

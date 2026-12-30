@@ -632,6 +632,10 @@ loses precision or the tile write fails, the sheet keeps its usable
 geometry and `taperReason` explains the omission.
 
 With a usable profile and `sheet-shear`, a stated
+When [drift comes from ascent](../sample/README.md#drift-from-ascent),
+`render.<id>.sheet.ascentWind` records the spin, radii, number of
+contributing profiles and signed speed. Ray still receives angular drift.
+
 `level-upper-east-wind` adds `(upper-drift RATE)` in radians per second.
 The lower two bins follow `drift` and the upper two follow `upper-drift`,
 including an explicit zero. Read `upperDriftRadPerSec` and `upperPhaseRad`

@@ -16,6 +16,12 @@ inline QJsonObject describeMomentum(const Momentum& m) {
             {"upperRadiusM",m.upperRadiusM},{"profiles",m.profiles}};
 }
 
+inline QJsonObject describeWind(const AscentWind& w) {
+    return {{"method","ascent"},{"spinRadPerSec",w.spinRadPerSec},{"referenceRadiusM",w.referenceRadiusM},
+            {"centroidRadiusM",w.centroidRadiusM},{"speedRadiusM",w.speedRadiusM},
+            {"profiles",w.profiles},{"speedMps",w.speedMps()}};
+}
+
 inline QJsonObject describeBand(const Sheet::Band& band) {
     return {{"latitudeDeg",band.latitudeDeg},{"step",band.step},{"iceKgM2",band.iceKgM2}};
 }
@@ -53,25 +59,28 @@ inline QJsonObject describeRegional(const IceSupply& supply) {
 
 // Keep the pitch independent of which date is inspected first. The
 // current budget already includes every lift in the selected step.
-inline double regionalWidth(const IceSupply& supply) {
+inline std::optional<double> regionalWidth(const IceSupply& supply, weather::IceMoment& ice) {
     const auto& field = *supply.regional;
     double total = 0;
     int count = 0;
     for (int step = 0; step < int(climate::ParcelYear{}.size()); ++step) {
         const auto budget = step == field.epoch.step ? supply.budget :
             weather::budget(weather::regionalIce(field.seasons,step));
+        ice.include(budget.areaFraction*budget.meanKgM2,budget.centroidM);
         if (budget.slabM > 0 && budget.centroidM > budget.slabM/2) {
             total += budget.slabM/(supply.referenceM + budget.centroidM);
             ++count;
         }
     }
-    return total/count; // The current layer has a resolved slab.
+    if (!count) return std::nullopt;
+    return total/count;
 }
 
 // Changing the repeat count at a season boundary would move every wisp
 // even in still air. Use the mean angular thickness of the resolved slabs
 // in this same orbital solution. Rejected and thin steps supply no width.
-inline double seasonalWidth(const EpochIce& trial, std::optional<weather::Momentum>& momentum) {
+inline std::optional<double> seasonalWidth(const EpochIce& trial, std::optional<weather::Momentum>& momentum,
+                                           weather::IceMoment& ice) {
     double total = 0;
     int count = 0;
     // Sum in calendar order at every epoch, reusing the current ascent.
@@ -79,6 +88,7 @@ inline double seasonalWidth(const EpochIce& trial, std::optional<weather::Moment
         std::string reason;
         const auto parcel = step == trial.step ? std::optional{trial.parcel} :
                                                  weather::seasonalIce(trial.season,step,reason);
+        if (parcel) ice.include(parcel->iceKgM2,parcel->centroidM);
         if (parcel && parcel->slabM > 0) {
             total += parcel->slabM/(trial.season.radiusM + parcel->centroidM);
             ++count;
@@ -90,7 +100,8 @@ inline double seasonalWidth(const EpochIce& trial, std::optional<weather::Moment
             }
         }
     }
-    return total/count; // The current step always supplies a resolved width.
+    if (!count) return std::nullopt;
+    return total/count;
 }
 
 inline void registerSheet(graph::Module& module, graph::Providers& providers) {
@@ -100,6 +111,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
     std::vector<R> needs;
     for (const auto* kind : {"planet","moon"}) {
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
+        needs.push_back({R::Property,kind,"level-wind-source",""});
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-ice-slip",""});
         needs.push_back({R::Property,kind,"level-ice-deformation",""});
@@ -131,9 +143,20 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         const bool seasonal = regional || supply->band;
         std::optional<weather::Sheet::Band> band;
         if (supply->band) band = {supply->band->latitudeDeg,supply->band->step,low.iceKgM2};
-        const auto& wind = s.graph.get(e,"level-east-wind");
-        if (!column::scalar(wind) || wind.origin != graph::Origin::Stated)
-            return graph::Value::nothing("Need stated level-east-wind, including zero for still gas");
+        const bool ascent = e.stated.contains("level-wind-source") || e.given.contains("level-wind-source");
+        double speedMps = 0;
+        if (ascent) {
+            const auto& choice = s.graph.get(e,"level-wind-source");
+            if (choice.origin != graph::Origin::Stated || choice.text != "ascent")
+                return Observation::absent(Status::Unsupported,"Choose ascent for level-wind-source");
+            if (e.stated.contains("level-east-wind") || e.given.contains("level-east-wind"))
+                return Observation::absent(Status::Unsupported,"Choose level-wind-source or level-east-wind");
+        } else {
+            const auto& wind = s.graph.get(e,"level-east-wind");
+            if (!column::scalar(wind) || wind.origin != graph::Origin::Stated)
+                return graph::Value::nothing("Need stated level-east-wind, including zero for still gas");
+            speedMps = wind.number;
+        }
         const auto& bulk = s.graph.get(e,"radius");
         if (!(referenceM > 0) || !column::positive(bulk))
             return graph::Value::nothing("Need the pressure and bulk radii");
@@ -149,11 +172,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
         // The seasonal centroid can change at each step. Applying its
         // current angular speed to all elapsed time would jump in longitude.
         const double windRadiusM = seasonal ? bodyRadiusM : r;
-        field->driftRadPerSec = wind.number/windRadiusM;
-        field->phaseRad = std::remainder(s.point.seconds*field->driftRadPerSec,2*stars::physics::pi);
-        if (!(field->radiusRatio > 1 && field->radiusRatio <= 2 && std::abs(field->driftRadPerSec) <= 1 &&
-              std::isfinite(field->phaseRad)))
-            return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
         const bool upper = e.stated.contains("level-upper-east-wind") || e.given.contains("level-upper-east-wind");
         const bool slip = e.stated.contains("level-ice-slip") || e.given.contains("level-ice-slip");
         const bool deform = e.stated.contains("level-ice-deformation") || e.given.contains("level-ice-deformation");
@@ -186,8 +204,29 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             if (!seasonal) field->momentum->include(*field->profile,bodyRadiusM);
         }
         std::optional<double> angularWidth;
-        if (seasonal && field->thicknessRatio > 0)
-            angularWidth = regional ? regionalWidth(*supply) : seasonalWidth(*supply->band,field->momentum);
+        weather::IceMoment iceYear;
+        if (seasonal && (field->thicknessRatio > 0 || ascent)) {
+            const auto pitch = regional ? regionalWidth(*supply,iceYear) :
+                                           seasonalWidth(*supply->band,field->momentum,iceYear);
+            if (field->thicknessRatio > 0) angularWidth = pitch;
+        }
+        if (ascent) {
+            if (!(spin > 0 && std::isfinite(spin)))
+                return graph::Value::nothing("Need a positive spin period for ascent wind");
+            if (!seasonal) iceYear.include(low.iceKgM2,low.centroidM);
+            if (!(iceYear.mass > 0 && iceYear.moment > 0))
+                return Observation::absent(Status::Unsupported,"Need ice above the pressure reference for ascent wind");
+            const double centroid = referenceM + iceYear.moment/iceYear.mass;
+            field->ascentWind = {spin,referenceM,centroid,windRadiusM,iceYear.profiles};
+            speedMps = field->ascentWind->speedMps();
+            if (!(centroid > referenceM && speedMps < 0))
+                return Observation::absent(Status::Unsupported,"Unresolved ascent wind");
+        }
+        field->driftRadPerSec = speedMps/windRadiusM;
+        field->phaseRad = std::remainder(s.point.seconds*field->driftRadPerSec,2*stars::physics::pi);
+        if (!(field->radiusRatio > 1 && field->radiusRatio <= 2 && std::abs(field->driftRadPerSec) <= 1 &&
+              std::isfinite(field->phaseRad)))
+            return Observation::absent(Status::Unsupported,"Unsupported sheet radius, speed or epoch");
         if ((upper || slip) && field->profile) {
             double rate;
             if (field->momentum) {
@@ -217,7 +256,7 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             field->flow = weather::flowAt(field->driftRadPerSec,field->upper->radPerSec,amount.number,s.point.seconds);
             if (!field->flow) return Observation::absent(Status::Unsupported,"Unsupported flow epoch");
         }
-        const double bands = weather::pattern::bandCount(windRadiusM,spin,std::abs(wind.number));
+        const double bands = weather::pattern::bandCount(windRadiusM,spin,std::abs(speedMps));
         const auto key = graph::keyed(e.seed,"bodies.column-ice-sheet/1/"+e.id);
         field->band = band;
         const auto latitude = band ? std::optional<int>(band->latitudeDeg) : std::nullopt;
@@ -256,6 +295,11 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                            "Detail pitch uses the year's resolved slabs. No local cloud forecast.";
         } else out.validity = "Coarse peak vertical optical depth. Lesser retained ice trial spread over a sphere at "
                        "its ice centroid. Illustrative structure in the rotating body frame.";
+        if (field->ascentWind) {
+            out.validity += " Estimated drift from co-rotation at the pressure reference and torque-free ascent"
+                            " at fixed latitude to the ice centroid.";
+            if (seasonal) out.validity += " Ice-mass-weighted centroid over supported steps of the year.";
+        }
         if (field->momentum) {
             out.validity += " Upper drift estimated from spin, lower wind and stated fraction of torque-free "
                             "ascent at fixed latitude.";
@@ -284,6 +328,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                 out.validity += " First ice ramp starts at dry saturation above the reference.";
         }
         return out;
-    },false,false,"11","Peak visible ice optical depth of the coarse mask before drift"});
+    },false,false,"12","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

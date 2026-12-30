@@ -287,7 +287,9 @@ ascent. At a supplied pressure level, state both gas properties.
 
 To distribute [suspended ice](../sample/README.md#suspended-ice-and-optical-depth)
 over a globe, state `level-east-wind` in m/s relative to the rotating
-equator. Optionally state `level-upper-east-wind` in m/s for the top
+equator or choose [`level-wind-source=ascent`](../sample/README.md#drift-from-ascent)
+to estimate drift from spin and ice height. Optionally state
+`level-upper-east-wind` in m/s for the top
 half of a resolved four-bin profile. Zero holds that half still.
 Alternatively set `level-ice-slip` from zero (rigid) to one
 ([torque-free ascent](../sample/README.md#upper-drift-from-ascent)).

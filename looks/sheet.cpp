@@ -48,6 +48,7 @@ looks::Layers looks::registerLayers(graph::Module& module) {
         needs.push_back({R::Property,kind,"level-ice-particles","1/m2"});
         needs.push_back({R::Property,kind,"level-ice-extinction","m2/kg"});
         needs.push_back({R::Property,kind,"level-east-wind","m/s"});
+        needs.push_back({R::Property,kind,"level-wind-source",""});
         needs.push_back({R::Property,kind,"level-upper-east-wind","m/s"});
         needs.push_back({R::Property,kind,"level-ice-slip",""});
         needs.push_back({R::Property,kind,"level-ice-deformation",""});
@@ -170,6 +171,7 @@ QString writeSheet(Layer& ice, const QJsonObject& body, looks::Layers supported,
         detail["radiusRatio"] = sheet->radiusRatio;
         detail["driftRadPerSec"] = sheet->driftRadPerSec;
         detail["phaseRad"] = sheet->phaseRad;
+        if (sheet->ascentWind) detail["ascentWind"] = weather::describeWind(*sheet->ascentWind);
         if (sheet->momentum) detail["momentum"] = weather::describeMomentum(*sheet->momentum);
         if (!supported.sheet) return omit("Ray lacks distant picture or sheet support.");
         if (sheet->precision == 16) {
@@ -342,7 +344,7 @@ QString writeVeil(Layer& haze, const QString& id, bool supported, QJsonObject& r
 QString looks::layers(const QJsonArray& catalogue, const QJsonObject& kept, const QJsonObject& body,
                       double radiusM, std::optional<double> epoch, Layers supported, const QString& maps,
                       QJsonObject& record, QStringList& notices) {
-    Layer ice{body.contains("level-ice-extinction") || body.contains("level-east-wind") ||
+    Layer ice{body.contains("level-ice-extinction") || body.contains("level-east-wind") || body.contains("level-wind-source") ||
               body.contains("level-ice-retained") || body.contains("level-ice-particles") ||
               body.contains("level-ice-source") || body.contains("level-ice-latitude") || body.contains("level-upper-east-wind") ||
               body.contains("level-ice-slip") || body.contains("level-ice-deformation") ||

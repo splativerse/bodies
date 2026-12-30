@@ -239,7 +239,8 @@ for key, unit in (("molar-mass", "g/mol"), ("dry-exponent", "")):
     assert provider["unit"] == unit and set(provider["kinds"]) == {"planet", "moon"}
     assert not provider["footprints"] and not provider["acceptsResolution"]
 optics = {"level-ice-retained": "", "level-ice-particles": "1/m2", "level-ice-extinction": "m2/kg"}
-mask = {"level-east-wind": "m/s", "level-upper-east-wind": "m/s", "radius": "earth", "day": "hour"}
+mask = {"level-east-wind": "m/s", "level-upper-east-wind": "m/s", "level-wind-source": "",
+        "radius": "earth", "day": "hour"}
 for key, unit, needs in (("lift", "", {}), ("stock", "kg/m2", {}),
                          ("optics", "", optics), ("sheet", "", mask)):
     module, = [m for m in schema["extensions"] if m["name"] == "bodies.atmosphere.ice-" + key]
@@ -651,6 +652,33 @@ assert slow["profile"] == fast["profile"] and slow["phaseRad"] == fast["phaseRad
 assert slow["upperDriftRadPerSec"] < 0
 assert math.isclose(fast["upperDriftRadPerSec"], 2*slow["upperDriftRadPerSec"], rel_tol=1e-12)
 
+# Estimate drift from co-rotation at the pressure reference. The supplied
+# parcel starts above the giant's bulk radius. Using that radius instead
+# would give a different angular momentum even for the same lift.
+from_ascent = "level-wind-source=ascent"
+assert "ascentWind" not in advanced
+for args in [(from_ascent, still), ("level-wind-source=unknown",)]:
+    assert giant(*parcel, extinction, *args)["ice-sheet"]["status"] == "unsupported"
+assert giant(*parcel, from_ascent, "level-ice-extinction=0 m2/kg")["ice-sheet"]["value"] == 0
+estimated = sheet_at(86400, from_ascent)
+evidence = estimated["ascentWind"]
+assert evidence["method"] == "ascent" and evidence["profiles"] == 1
+assert evidence["referenceRadiusM"] == 65650000
+assert math.isclose(evidence["centroidRadiusM"], r, rel_tol=1e-12)
+assert evidence["speedRadiusM"] == evidence["centroidRadiusM"]
+assert math.isclose(evidence["spinRadPerSec"], spin, rel_tol=1e-12)
+rate = estimated["driftRadPerSec"]
+assert rate < 0 and math.isclose(rate*r, evidence["speedMps"], rel_tol=1e-12)
+assert math.isclose((spin+rate)*r**2, spin*65650000**2, rel_tol=1e-12)
+assert estimated == giant(*parcel, from_ascent, extinction, seconds=86400, replay=True)["ice-sheet"]
+assert sheet_at(-86400, from_ascent)["phaseRad"] == -estimated["phaseRad"]
+restated = sheet_at(86400, f"level-east-wind={evidence['speedMps']} m/s")
+assert "ascentWind" not in restated
+for key in ("driftRadPerSec", "phaseRad", "rgbaSha256", "detail", "value", "profile", "probe"):
+    assert estimated[key] == restated[key], key
+split = giant(*parcel, from_ascent, extinction, "level-upper-east-wind=0 m/s", seconds=86400)["ice-sheet"]
+assert split["driftRadPerSec"] == rate and split["upperDriftRadPerSec"] == 0
+
 
 def check_slab(seed, name, carrier, molar, water, occupied, limit):
     host, fields = column(seed, name, *carrier, *temperature, *trace(water, 2*water),
@@ -658,7 +686,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "11" and sheet["value"] > 0
+    assert sheet["revision"] == "12" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324

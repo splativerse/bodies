@@ -50,8 +50,9 @@ differ from the latitude's mean even before adding fine detail.
   `phaseRad` advances. At 12,957,624 s the [orbital trial](../../sample/README.md#ice-at-the-query-epoch)
   selects another step. Returning to 36,000 s restores the original mask and phase.
 - Set extinction to zero to keep the supply while omitting the visible
-  layer. For positive optical depth, state a wind even for still air
-  (`0 m/s`). One regional layer uses a common height, spread and wind.
+  layer. For positive depth, supply a wind (including `0 m/s` for still
+  air) or replace it with [`level-wind-source=ascent`](../../sample/README.md#drift-from-ascent).
+  One regional layer uses a common height, spread and wind.
   Select a [single band](../../sample/README.md#a-seasonal-ice-band) in a
   separate query for a latitude-specific vertical profile.
 

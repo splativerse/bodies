@@ -458,9 +458,10 @@ fraction applies equally to every pressure sample, preserving the
 centroid and relative profile. The model omits nucleation, size
 distributions and settling.
 
-To distribute positive depth, the [sheet provider](sheet.h) also needs
-`level-east-wind` in m/s at the equator relative to the host. Zero is
-stationary. Absent wind leaves the map unknown even with measured depth.
+For positive depth the [sheet provider](sheet.h) needs either
+`level-east-wind` in m/s at the equator relative to the host or
+[drift from ascent](#drift-from-ascent). Zero speed is stationary.
+Omitting both leaves the map unknown even with measured depth.
 
 When the lesser trial retains ice at two or more heights, use the same
 trapezoid mass contributions to estimate the height variance about the
@@ -604,6 +605,34 @@ in bulk radii measured from the body centre. Both use the nested
 Divide each bin's extinction per metre by `1 - inset` to preserve
 `probe.resolvedDepth` and its optical centroid. Zero depth means
 no ice, even where the geometric bounds span a finite interval.
+
+### Drift from ascent
+
+Try a regional layer at two orbital dates, 36000 and 12957624 seconds.
+
+```sh
+build/bin/system 704 --with climate --set p2.level-ice-source=regional \
+  --set p2.level-wind-source=ascent --set 'p2.level-ice-extinction=0.25 m2/kg' |
+  build/bin/sample p2 0 0 1 36000 0 p2
+```
+
+Read `ascentWind` on `bodies.column-ice-sheet`. Assume a parcel starts
+co-rotating at pressure radius *r₀* and rises at fixed latitude with
+no external torque. Conservation of angular momentum gives a drift
+relative to the body of *Ω ((r₀/r꜀)² − 1)*, where Ω is the positive
+spin rate and *r꜀* is the ice centroid radius. This gives westward
+drift. It omits lateral circulation, drag and changes in latitude.
+Missing spin leaves the estimate unknown. Stating both a speed and
+a source for the same wind is unsupported.
+
+For a supplied parcel use the lower stock trial and quote speed at
+the centroid. For a seasonal band or region, weight each supported
+centroid by ice mass over the year. Regional mass also accounts for
+the area with support. `profiles` counts contributing steps. This keeps
+one angular rate through changes in seasonal ice height. Seasonal speeds
+use the bulk radius. To replay either case replace the source with
+`level-east-wind` set to the signed `speedMps` in m/s. `speedRadiusM`
+is the radius for this conversion. Upper drift is a separate choice.
 
 ### Upper drift from ascent
 

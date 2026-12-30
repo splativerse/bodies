@@ -150,6 +150,7 @@ QJsonObject answer(const graph::Observation& sample, const graph::Provider& prov
         out["haze"] = frames::describeHaze(*std::static_pointer_cast<const frames::Haze>(v.whole));
     if (provider.name == "bodies.column-ice-sheet" && v.whole) {
         const auto field = std::static_pointer_cast<const weather::Sheet>(v.whole);
+        if (field->ascentWind) out["ascentWind"] = weather::describeWind(*field->ascentWind);
         if (field->band) out["band"] = weather::describeBand(*field->band);
         if (field->precision == 16) out["precision"] = 16;
         out["width"] = field->width;

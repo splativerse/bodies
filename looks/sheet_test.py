@@ -154,6 +154,8 @@ def test(seed, host, place, settings, maps, resolved):
     old = view(raw, legacy)
     assert "Ray" in omitted(old)["reason"]
     assert omitted(view(catalogue(wind)))["status"] == "unknown"
+    assert omitted(view(catalogue("wind-source=ascent")))["status"] == "unknown"
+    assert omitted(view(catalogue(wind, extinction, "wind-source=ascent")))["status"] == "unsupported"
     assert omitted(view(catalogue("upper-east-wind=0 m/s"), shear))["status"] == "unknown"
     assert omitted(view(catalogue("ice-taper=0"), taper))["status"] == "unknown"
     assert omitted(view(catalogue(wind, "ice-extinction=0 m2/kg")))["depth"] == 0
@@ -436,7 +438,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "11" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "12" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):
@@ -509,3 +511,28 @@ with tempfile.TemporaryDirectory() as folder:
             assert hashlib.sha256(pixels.tobytes()).hexdigest() == fact['rgbaSha256']
             assert pixels.getchannel('R').tobytes() == pixels.getchannel('B').tobytes()
             assert pixels.getchannel('R').tobytes() != pixels.getchannel('G').tobytes()
+
+    # Seasonal ice moves vertically. Its annual ice centroid should keep
+    # the angular drift continuous across changes in the active budget.
+    lifted = run(system, "704", "--with", "climate", "--set", "p2.level-ice-source=regional",
+                 "--set", "p2.level-wind-source=ascent", "--set", "p2.level-ice-extinction=0.25 m2/kg")
+    fields = []
+    for seconds in ("36000", "12957624"):
+        target = json.loads(run(sample, "p2", "0", "0", "0", seconds, "0", "p2", data=lifted))["targets"][0]
+        fact = target["bodies.column-ice-sheet"]
+        scene = json.loads(run(looks, "p2", "--place", "globe", "--epoch", seconds, "--ray-forms", high,
+                               "--scenes", scenes, "--plate", plate, "--maps", folder, data=lifted))
+        layer = scene["render"]["p2"]["sheet"]
+        evidence = layer["ascentWind"]
+        assert evidence == fact["ascentWind"] and evidence["profiles"] > 1
+        assert evidence["speedRadiusM"] == layer["bodyRadiusM"]
+        assert layer["rgbaSha256"] == fact["rgbaSha256"]
+        drift = fact["driftRadPerSec"]
+        assert float(re.search(r"\(drift ([^)]+)\)", scene["scene"])[1]) == layer["driftRadPerSec"] == drift < 0
+        assert math.isclose(drift*evidence["speedRadiusM"], evidence["speedMps"])
+        assert math.isclose(fact["phaseRad"], math.remainder(int(seconds)*drift, math.tau))
+        fields.append(fact)
+    assert fields[0]["regional"]["step"] != fields[1]["regional"]["step"]
+    assert fields[0]["regional"]["centroidM"] != fields[1]["regional"]["centroidM"]
+    assert fields[0]["ascentWind"] == fields[1]["ascentWind"]
+    assert fields[0]["driftRadPerSec"] == fields[1]["driftRadPerSec"]
