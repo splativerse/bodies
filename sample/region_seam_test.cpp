@@ -31,8 +31,11 @@ void addresses() {
 
 // Neighbouring regions of dry land, wet outside. Directions are
 // computed in the owner chart, independent of which region requested them.
+int revision = life::placementRevision;
+
 land::Region survey(Home home, const std::set<Home>& dry) {
     land::Region out{home[0],home[1],home[2],6371000.,{}};
+    out.placementRevision = revision;
     auto& ring = out.halo.emplace();
     int edge = 0;
     for (int z=-1; z<=8; ++z) for (int x=-1; x<=8; ++x) {
@@ -119,7 +122,8 @@ void seam(graph::Graph& world, graph::Entry& host, Home a, Home b, bool rotated,
                 ++contacts;
             }
         }
-        CHECK(contacts==1);
+        // The new spacing leaves one side of the same-face pair open.
+        CHECK(contacts == (revision==life::habitatPlacementRevision && !rotated ? 0u : 1u));
     }
     auto verify = [&](const land::RegionPopulation& tile, const land::RegionPopulation& peer) {
         size_t borrowed = 0;
@@ -189,7 +193,8 @@ void vertices(int seed, const std::string& body) {
 }
 } // namespace
 
-int main() try {
+int main(int argc, char**) try {
+    if (argc > 1) revision = life::habitatPlacementRevision;
     addresses();
     graph::Graph world(stars::withBiosphere(),17305);
     world.parts.insert("climate");

@@ -29,6 +29,7 @@ struct Region {
     bool ownerHalo = true;
     // Streams without rootContactRevision retain per-cell placement.
     bool rootContact = true;
+    bool inspectCanopy = false;
 };
 struct CellAddress {
     int face, x, z; // 524288 cells per face axis
@@ -40,6 +41,8 @@ struct RegionPopulation {
     // requests are partial surveys and never publish a patch census.
     std::shared_ptr<const life::Population> population;
     std::vector<life::Entity> canopy;
+    struct CanopyCell { life::CanopyDemand demand; int established = 0; };
+    std::vector<std::optional<CanopyCell>> canopyCells;
     // Nominal chart metres from the northwest corner. East is +x in
     // [0,128), north is -z in (-128,0]. Heights are physical metres.
     const std::vector<life::Entity>& entities() const {

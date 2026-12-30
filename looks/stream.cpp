@@ -42,7 +42,8 @@ Prototypes shapesFor(const life::Pool& pool,QJsonObject& input,bool pieces) {
         }
     input["pool"]=QString::fromStdString(pool.id);
     input["morphologyRevision"]=life::surface::morphologyRevision;
-    input["placementRevision"]=life::placementRevision;
+    input["placementRevision"]=qgetenv("SPLATIVERSE_SURFACE_PROFILE")=="habitat-v1"
+        ? life::habitatPlacementRevision : life::placementRevision;
     input["palette"]=palette;
     return resources;
 }
@@ -56,7 +57,8 @@ struct Shapes {
         : legacy(!input.contains("palette") && !input.contains("morphologyRevision")),
           placementRevision(input.contains("placementRevision") ? input["placementRevision"].toInt() : 2),
           morphologyRevision(legacy ? life::morphologyRevision : input["morphologyRevision"].toInt()) {
-        if (placementRevision!=2 && placementRevision!=life::placementRevision)
+        if (placementRevision!=2 && placementRevision!=life::placementRevision &&
+            placementRevision!=life::habitatPlacementRevision)
             throw std::runtime_error("Unrecognized surface placement revision");
         if (input["pool"].toString()!=QString::fromStdString(pool.id))
             throw std::runtime_error("Surface resource belongs to a different species pool");
@@ -211,6 +213,7 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
     if (home.size()!=3) throw std::runtime_error("Expected face and two region indices");
     land::Region region{home[0].toInt(-1), home[1].toInt(-1), home[2].toInt(-1),scalar(request["radiusM"]),{}};
     region.rootContact = h.rootContact;
+    region.inspectCanopy = request["inspectCanopy"].toBool();
     region.placementRevision = shapes.placementRevision;
     region.ownerHalo = h.ownerHalo;
     const auto cells = request["cells"].toArray();
@@ -304,6 +307,16 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         } else throw std::runtime_error("Missing surface parent");
     });
     auto reply=records.reply(home,grid,limited);
+    if (region.inspectCanopy) {
+        QJsonArray cells;
+        for (const auto& cell : page.canopyCells) {
+            if (!cell) { cells.append(QJsonValue::Null); continue; }
+            const auto& d = cell->demand;
+            cells.append(QJsonObject{{"cover",d.cover},{"expected",d.expected},{"limit",d.limit},
+                                     {"admitted",d.admitted},{"established",cell->established}});
+        }
+        reply["canopyCells"]=cells;
+    }
     if (facts && page.population) {
         auto metadata=reply["facts"].toObject();
         metadata["population"]=QJsonObject{

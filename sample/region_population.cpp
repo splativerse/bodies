@@ -314,6 +314,7 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         trace->decisions.push_back(std::move(d));
     };
     RegionPopulation out;
+    if (region.inspectCanopy) out.canopyCells.resize(span*span);
     std::vector<life::Entity> members;
     life::ExternalParents links;
     std::vector<life::Stem> stems;
@@ -339,7 +340,9 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         const auto population = forPlacement(growth,plot.tuftCover);
         // Life preserves ground competition in the placement order even
         // when the caller only wants the canopy.
-        for (auto& p : life::place(population,id,field.pitchM,6,woodyOnly ? 0 : 128,region.placementRevision)) {
+        auto* demand = region.inspectCanopy && local ? &out.canopyCells[row*span+col].emplace().demand : nullptr;
+        const int limit = region.placementRevision == life::habitatPlacementRevision ? 12 : 6;
+        for (auto& p : life::place(population,id,field.pitchM,limit,woodyOnly ? 0 : 128,region.placementRevision,demand)) {
             const auto& shape = growth.shapes[p.shape];
             const auto [dx,dz] = rotate(p.eastM,p.northM,cell.turns);
             const double x = (col+.5)*field.pitchM+dx, z = (row+.5)*field.pitchM+dz;
@@ -368,6 +371,8 @@ RegionPopulation resolveRegion(graph::Graph& world, graph::Entry& host, const Re
         if (!local && (woodyOnly || std::max(std::abs(x-half),std::abs(z-half))>half+4.)) continue;
         const auto& shape = roots[i].shape();
         const bool tuft = shape.form==life::Form::Tuft;
+        if (region.inspectCanopy && local && shape.stratum == life::Stratum::Canopy)
+            ++out.canopyCells[plot->row*span+plot->col]->established;
         const double height = stageHeight(*plot->growth,shape,p.id);
         if (tuft) deposit(out.mat,x/field.pitchM,z/field.pitchM,height,field.pitchM);
         if (!woodyOnly) {
