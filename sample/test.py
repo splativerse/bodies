@@ -71,6 +71,8 @@ assert value(query("p12", "p12"), "p12", "gravity") is None
 for key, prop in query("gallery", moon, radius=5)[moon].items():
     if key.startswith("bodies.substrate-") or key == "bodies.fragment-area":
         assert prop["status"] == "available", prop
+    elif key in ("bodies.shore-fragment-area", "ray.terrain.wet-share"):
+        assert prop["status"] == "inapplicable" and prop["value"] is None and "no partial sea" in prop["none"], prop
     elif key.startswith("bodies.site-"):
         assert prop["status"] == ("available" if key == "bodies.site-elevation" else "unsupported"), prop
     elif isinstance(prop, dict):
@@ -111,7 +113,7 @@ assert {p["name"] for p in schema["providers"]} == {"bodies." + k for k in (
     "column-temperature", "column-water-fraction", "column-water-pressure",
     "column-ice-equilibrium", "column-ice-ratio", "column-ice-lift", "column-ice-stock",
     "column-ice-supply", "column-ice-optics", "column-ice-sheet",
-    "column-seasonal-ice", "column-epoch-ice", "column-band-ice")}
+    "column-seasonal-ice", "column-epoch-ice", "column-band-ice", "shore-fragment-area")} | {"ray.terrain.wet-share", "ray.terrain.sea-covered"}
 season, = [e for e in schema["extensions"] if e["name"] == "bodies.atmosphere.seasonal-ice"]
 assert {(r["name"], r["unit"]) for r in season["requires"]} >= {
     ("settled",""), ("gas-column","molecule/m2"), ("climate-pressure","bar"), ("gravity","m/s2")}
@@ -174,7 +176,7 @@ for seed,body,status in [(5775,"p5","inapplicable"),(10,"p9","inapplicable"),(68
 
 assert {e["parent"] for e in schema["edges"] if any(c["child"] == "scene" for c in e["children"])} == {"star", "planet", "moon", "scene"}
 for p in schema["providers"]:
-    assert p["footprints"] == (p["name"] == "bodies.fragment-area" or
+    assert p["footprints"] == (p["name"] in ("bodies.fragment-area", "bodies.shore-fragment-area", "ray.terrain.wet-share") or
                                p["name"].startswith(("bodies.substrate-", "bodies.site-")))
 scenes, = [module for module in schema["extensions"] if module["name"] == "bodies.scenes"]
 assert any(r["type"] == "edge" and r["kind"] == "planet" and r["name"] == "moon" for r in scenes["requires"])
