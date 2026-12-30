@@ -387,7 +387,16 @@ twelve rigid prototypes. An explicitly sterile body such as kept 190/p12
 uses only these prototypes on bare ground. A populated world such as
 5158/p3 keeps the planted material grid and adds these shapes to the
 same stream as the roots. Mixed pages reserve up to 640 records for
-blocks and chips. Canopy surveys omit both. Older manifests keep their
+blocks and chips. Canopy surveys omit both.
+
+On mixed pages `basalContactRevision: 1` reserves Life's basal disk for
+each established root and shoot before delivery limits. It uses growth
+form and resolved height. A change in the visible trunk base alone leaves
+stone placement intact. Resources without the field retain the previous
+palette measurement for replay. The fragment side still uses a conservative
+bound that includes the quantized stone. The test covers contacts within
+a region, with no cross-region guarantee.
+Older manifests keep their
 original palettes. Inspect the replay and wet exclusions with
 `ctest --test-dir build -R looks-stream-replay --output-on-failure`.
 

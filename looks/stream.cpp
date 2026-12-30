@@ -48,7 +48,7 @@ Prototypes shapesFor(const life::Pool& pool,QJsonObject& input,bool pieces) {
 
 struct Shapes {
     std::map<std::string,std::array<Model,4>> variants;
-    std::map<std::string,double> baseRatio;
+    std::map<std::string,double> legacyBaseRatio;
     bool legacy;
     int placementRevision, morphologyRevision;
     Shapes(const life::Pool& pool,const QJsonObject& input)
@@ -83,8 +83,10 @@ struct Shapes {
                     const auto geometry=spec.generate(l.id,v);
                     if (std::abs(height-geometry.heightM)>1e-6)
                         throw std::runtime_error("Surface palette height differs from its prototype");
-                    if (geometry.trunkRadiusM>0) {
-                        auto& radius=baseRatio[l.id];
+                    // Only archived mixed resources measured the mesh for clearance.
+                    if (input.contains("plateFragments") && !input.contains("basalContactRevision") &&
+                        geometry.trunkRadiusM>0) {
+                        auto& radius=legacyBaseRatio[l.id];
                         for (const auto& vertex : geometry.vertices) if (vertex[1]<=0)
                             radius=std::max(radius,std::hypot(vertex[0],vertex[2])/height);
                     }
@@ -106,7 +108,7 @@ struct Habitat {
     graph::Module module = stars::withBiosphere();
     std::unique_ptr<graph::Graph> world;
     graph::Entry* host = nullptr;
-    bool ownerHalo, rootContact;
+    bool ownerHalo, rootContact, basalContact;
     std::string reality, revision;
     double seconds;
     life::Pool pool;
@@ -114,7 +116,10 @@ struct Habitat {
 
     explicit Habitat(const QJsonObject& input)
         : ownerHalo(input.contains("vertexHalo")), rootContact(input.contains("rootContactRevision")),
-          seconds(input["seconds"].toDouble()) {
+          basalContact(input.contains("basalContactRevision")), seconds(input["seconds"].toDouble()) {
+        if (basalContact && (!input.contains("plateFragments") ||
+                             input["basalContactRevision"]!=life::basalContactRevision))
+            throw std::runtime_error("Unrecognized basal contact revision");
         if (input["version"].toInt()!=1 || !input["seconds"].isDouble())
             throw std::runtime_error("Unknown surface resource");
         if (rootContact && input["rootContactRevision"]!=life::rootContactRevision)
@@ -262,8 +267,12 @@ QJsonObject resolve(Habitat& h, const Shapes& shapes, const QJsonObject& request
         occupied.mat=page.mat;
         for (const auto& e : members) {
             const double x=e.eastM, z=-e.northM;
-            const auto found=shapes.baseRatio.find(e.lineageId);
-            const double radius=found==shapes.baseRatio.end() ? .04 : found->second*e.heightM;
+            double radius;
+            if (h.basalContact) radius=life::basalRadiusM(e.form,e.heightM);
+            else {
+                const auto found=shapes.legacyBaseRatio.find(e.lineageId);
+                radius=found==shapes.legacyBaseRatio.end() ? .04 : found->second*e.heightM;
+            }
             for (int j=std::max(0,int((z-radius)/16));j<=std::min(7,int((z+radius)/16));++j)
                 for (int i=std::max(0,int((x-radius)/16));i<=std::min(7,int((x+radius)/16));++i)
                     occupied.roots[8*j+i].push_back({x,z,radius});
@@ -336,6 +345,7 @@ void publish(const QJsonObject& input,const Resources& resources,const QString& 
         summary["morphologyRevision"]=input["morphologyRevision"];
         summary["placementRevision"]=input["placementRevision"];
         summary["rootContactRevision"]=input["rootContactRevision"];
+        if (input.contains("basalContactRevision")) summary["basalContactRevision"]=input["basalContactRevision"];
         summary["vertexHalo"]=input["vertexHalo"];
     }
     report["surfaceStream"]=summary;
@@ -411,6 +421,7 @@ void attachStream(const QJsonArray& catalogue,const QJsonObject& body,double sec
     input["key"]=body["biosphere-key"].toObject()["value"];
     input["vertexHalo"]=1;
     input["rootContactRevision"]=life::rootContactRevision;
+    if (plate) input["basalContactRevision"]=life::basalContactRevision;
     Habitat h(input);
     auto resources=shapesFor(h.pool,input,pieces);
     if (h.minerals) {

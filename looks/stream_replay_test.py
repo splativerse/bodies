@@ -168,7 +168,18 @@ with TemporaryDirectory() as folder:
     plants = inspect(looks, folder, scene(generated), 6371000, "land.population/1", ["heightM"])
     assert any(desc.get("morphology") == "flowering-herb" for desc, *_ in plants.values())
     mixed = scene(generated, solid)
+    manifest = json.loads(mixed["files"]["surface.json"])
+    assert manifest["basalContactRevision"] == mixed["surfaceStream"]["basalContactRevision"] == 1
+    assert "basalContactRevision" not in json.loads(scene(generated)["files"]["surface.json"])
+    unknown = Path(folder) / "unknown.json"
+    unknown.write_text(json.dumps(dict(manifest, basalContactRevision=2)))
+    assert subprocess.run([looks, "--surface-worker", unknown], input=b"", capture_output=True,
+                          timeout=10).returncode == 2
     items = inspect(looks, folder, mixed, 6371000, "land.population/1", ["heightM"])
+    # Replay the previous mixed stream, with the original stock palette.
+    del manifest["basalContactRevision"]
+    archived = dict(mixed, files=dict(mixed["files"], **{"surface.json": json.dumps(manifest)}))
+    assert inspect(looks, folder, archived, 6371000, "land.population/1", ["heightM"]) == items
     hinted = scene(generated, pieces)
     check_pieces(mixed, hinted)
     assert inspect(looks, folder, hinted, 6371000, "land.population/1", ["heightM"]) == items
