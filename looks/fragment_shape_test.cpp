@@ -26,7 +26,7 @@ template<class F> void reject(F build) {
     throw std::runtime_error("Accepted invalid fragment prototype");
 }
 
-void verify(const FragmentResource& resource, const std::string& tag,
+double verify(const FragmentResource& resource, const std::string& tag,
             const Triple& axes, double burial, double limit) {
     std::istringstream obj(resource.obj), mtl(resource.mtl);
     std::string word, name;
@@ -54,6 +54,9 @@ void verify(const FragmentResource& resource, const std::string& tag,
     // and largest blocks and the 12 cm chip against their physical disk.
     for (double scale : {std::sqrt(.30),std::sqrt(1.70),.1})
         check(radius*float(scale)<=limit*scale, "Float scale exceeded placement disk");
+    // Project a vertical line through the placement anchor. Global
+    // extrema alone would also pass a shape balanced on a remote spur.
+    bool above=false, below=false;
     std::set<std::pair<int,int>> edges;
     while (obj >> word) {
         int f[3];
@@ -61,9 +64,33 @@ void verify(const FragmentResource& resource, const std::string& tag,
         for (int i=0;i<3;++i)
             check(f[i]>0 && f[i]<=int(vertices.size()) && f[i]!=f[(i+1)%3] &&
                   edges.emplace(f[i],f[(i+1)%3]).second, "Repeated or invalid directed edge");
+        const auto& a=vertices[f[0]-1];
+        const auto& b=vertices[f[1]-1];
+        const auto& c=vertices[f[2]-1];
+        auto cross=[](const Triple& p,const Triple& q) { return p[0]*q[2]-p[2]*q[0]; };
+        const double area=cross(a,b)+cross(b,c)+cross(c,a);
+        if (std::abs(area)<1e-12) continue;
+        const double u=cross(b,c)/area, v=cross(c,a)/area, w=cross(a,b)/area;
+        if (std::min({u,v,w})<0) continue;
+        const double y=u*a[1]+v*b[1]+w*c[1];
+        below |= y<0;
+        above |= y>0;
     }
+    check(above && below, "Placement anchor lost contact with the fragment");
     check(edges.size()==320*3, "Expected level 2 triangles");
     for (const auto& [a,b] : edges) check(edges.count({b,a}), "Open seam");
+
+    // Compare the upper quarter of the exposed shape with its full
+    // footprint. A different scale or aspect alone cancels in this ratio.
+    auto span=[&](int axis, double threshold) {
+        double left=limit, right=-limit;
+        for (const auto& p : vertices) if (p[1]>=threshold) {
+            left=std::min(left,p[axis]);
+            right=std::max(right,p[axis]);
+        }
+        return right-left;
+    };
+    return span(0,.75*hi)*span(2,.75*hi)/(span(0,lo)*span(2,lo));
 }
 
 void test() {
@@ -87,6 +114,7 @@ void test() {
     check(!fragmentReference(sample), "Missing material");
 
     std::set<std::uint32_t> seeds;
+    double narrow=1., broad=0.;
     for (int a=0;a<3;++a) for (int d=0;d<4;++d) for (int v=0;v<2;++v) {
         const double aspect=.6+.4*(a+.5)/3, major=1.2/std::sqrt(aspect), minor=major*aspect;
         const Triple axes{major,minor,minor*(.4+.1*d)};
@@ -95,10 +123,15 @@ void test() {
         for (const auto* reference : {&*dry,&*icy,&*frozen}) {
             const auto tag=(reference==&*dry ? "mineral-" : "ice-")+suffix;
             const auto resource=fragmentResource(*reference,tag,axes,burial,limit,albedo);
-            verify(resource,tag,axes,burial,limit);
+            const double top=verify(resource,tag,axes,burial,limit);
+            if (reference==&*dry && v==0) {
+                narrow=std::min(narrow,top);
+                broad=std::max(broad,top);
+            }
             seeds.insert(resource.seed);
         }
     }
+    check(narrow<.32 && broad-narrow>.20, "Lost distinct narrow and broad tops in the 12 mixed slots");
     // Both icy controls use the same tag and body seed, to isolate freezing.
     check(seeds.size()==48, "Repeated formation seed");
     const Triple axes{1.4,1.,.6};

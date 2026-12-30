@@ -150,6 +150,7 @@ with tempfile.TemporaryDirectory() as cache:
         radius = 6371000 if material=="water" else round(manifest["physicalRadiusM"])
         assert manifest.get("dryGrade") == streamed["surfaceStream"].get("dryGrade") == (None if material=="water" else 1)
         shape = streamed["fragmentShape"]
+        assert shape["revision"] == 2
         assert shape["provider"] == "lithos" and shape["level"] == 2 and shape["assumptions"]
         assert shape["form"] == ("freezing" if material == "water" else "fresh-fracture")
         meshes = [text for name, text in streamed["files"].items() if name.endswith(".obj")]

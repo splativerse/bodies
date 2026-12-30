@@ -85,9 +85,9 @@ void applyJointing(Expression& out, double joints) {
 } // namespace
 
 // Implemented with the shared direction grid and fit in geometry.cpp.
-namespace detail { Geometry sampleGeometry(const Expression&, int level); }
+namespace detail { Geometry sampleGeometry(const Expression&, int level, Fracture); }
 
-Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int level) {
+Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int level, Fracture fracture) {
     if (!(.0000625 <= axisM && axisM <= 64 && 0 <= joints && joints <= 100))
         throw std::invalid_argument("Invalid fresh fracture span or jointing");
     Expression shape{};
@@ -96,11 +96,11 @@ Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int leve
     shape.form = Controls{}.form;
     shape.fabric = Controls{}.fabric;
     applyJointing(shape, joints);
-    return detail::sampleGeometry(shape, level);
+    return detail::sampleGeometry(shape, level, fracture);
 }
 
-Geometry geometry(const Site& site, const Controls& controls, int level) {
-    return detail::sampleGeometry(express(site, controls), level);
+Geometry geometry(const Site& site, const Controls& controls, int level, Fracture fracture) {
+    return detail::sampleGeometry(express(site, controls), level, fracture);
 }
 
 Site referenceSite(std::string_view name) {

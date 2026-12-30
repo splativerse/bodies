@@ -164,7 +164,7 @@ MineralRegions::MineralRegions(const QJsonObject& input) : state(std::make_uniqu
 MineralResources MineralRegions::resources() const {
     MineralResources out;
     const auto& reference = state->reference.value();
-    out.shapeEvidence = {{"provider","lithos"}, {"revision",1}, {"level",reference.level},
+    out.shapeEvidence = {{"provider","lithos"}, {"revision",2}, {"level",reference.level},
                          {"form",reference.frozenWater ? "freezing" : "fresh-fracture"},
                          {"assumptions",reference.assumptions()}};
     // Leave room for other providers in the shared 64 prototype palette.

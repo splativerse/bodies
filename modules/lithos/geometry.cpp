@@ -186,6 +186,34 @@ struct Formation {
         for (auto& rim : craters) rim = {point().unit(), .008 + .066*square(rng())};
     }
 
+    // Replace only the bounding faces. An independent stream keeps the
+    // relief and wear samples on the same rock, at every detail level.
+    void breakFaces() {
+        Stream draw{e.seed ^ 0xb53e715du};
+        planes.clear();
+        const int sides = 3 + int(5*draw());
+        const double azimuth = 2*pi*draw();
+        const bool slab = (e.seed & 3u) == 0;
+        const double taper = slab ? .16*(draw()-.5) : -.18 + .92*draw();
+        for (int i = 0; i < sides; ++i) {
+            const double angle = azimuth + 2*pi*(i + .32*(draw()-.5))/sides;
+            const double lean = taper + .52*(draw()-.5);
+            planes.push_back({{std::cos(angle), lean, std::sin(angle)}, .56 + .54*draw()});
+        }
+        // A broad base and a sloping break. Opposed oblique cuts can
+        // leave a ridge, a single shoulder or most of the top intact.
+        // Positive offsets keep the ray origin inside every half-space.
+        planes.push_back({{.18*(draw()-.5), -1, .18*(draw()-.5)}, .62 + .23*draw()});
+        const double a = 2*pi*draw(), x = std::cos(a), z = std::sin(a);
+        const double slope = (slab ? .15 : 1.25)*square(draw());
+        planes.push_back({{slope*x, 1, slope*z}, slab ? .52 : .53 + .53*draw()});
+        const int breaks = slab ? 0 : int(4*draw());
+        for (int i = 0; i < breaks; ++i) {
+            const double angle = a + (i+1)*pi*.5 + .4*(draw()-.5);
+            planes.push_back({{std::cos(angle), .7 + .6*draw(), std::sin(angle)}, .54 + .61*draw()});
+        }
+    }
+
     Vertex sample(Vec ray, bool colors) const;
 };
 
@@ -314,9 +342,11 @@ template<class Output> void fit(Output& mesh, double axisM) {
     mesh.sizeM = {x,y,z};
 }
 
-template<class Output> void sample(Output& mesh, const Expression& expression, int level) {
+template<class Output> void sample(Output& mesh, const Expression& expression, int level,
+                                   Fracture fracture = Fracture::Reference) {
     const auto& sphere = directions(level);
-    const Formation formation(expression);
+    Formation formation(expression);
+    if (fracture == Fracture::BrokenFaces) formation.breakFaces();
     mesh.triangles = sphere.triangles;
     mesh.vertices.reserve(sphere.rays.size());
     for (const Vec ray : sphere.rays) {
@@ -347,10 +377,10 @@ void measure(Mesh& mesh) {
 } // namespace
 
 namespace detail {
-Geometry sampleGeometry(const Expression& expression, int level) {
+Geometry sampleGeometry(const Expression& expression, int level, Fracture fracture) {
     Geometry result{};
     result.seed = expression.seed;
-    sample(result, expression, level);
+    sample(result, expression, level, fracture);
     return result;
 }
 } // namespace detail

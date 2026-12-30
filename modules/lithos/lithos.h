@@ -87,7 +87,11 @@ struct Geometry {
     std::vector<std::array<std::uint32_t, 3>> triangles;
     std::array<double, 3> sizeM;
 };
-Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int level);
-Geometry geometry(const Site&, const Controls&, int level);
+// Keep the reference study reproducible. Broken faces vary the joint
+// envelope before fitting, independently of erosion or material evidence.
+enum class Fracture { Reference, BrokenFaces };
+Geometry freshFracture(std::uint32_t seed, double axisM, double joints, int level,
+                       Fracture = Fracture::Reference);
+Geometry geometry(const Site&, const Controls&, int level, Fracture = Fracture::Reference);
 
 } // namespace lithos

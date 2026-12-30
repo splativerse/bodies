@@ -272,8 +272,15 @@ composition. Confirmed frozen water uses freezing relief. On mixed shores,
 used by the [site survey](../sample/README.md#survey-the-horizon-and-potential-drainage)
 screens the host. Placement also checks the rest of the cell for water.
 
-The body seed and prototype tag choose the joint planes. Each level 2
-mesh has 320 faces. The adapter fits thickness and burial to the bin and
+Revision 2 keys the broken faces to the body seed and prototype tag
+under `fragment-shape/2`. The illustrative joint control ranges from
+12 to 100. Dry and frozen bodies have 24 slots. Mixed ground uses 12.
+Chips and blocks sharing a slot repeat the mesh at their own size and
+rotation. Changing the fracture envelope changes the exported OBJ and
+scatter resource ID. The worker still reads the same `surface.json`.
+Keep the original OBJ files to replay an archived silhouette.
+
+Each level 2 mesh has 320 faces. The adapter fits thickness and burial to the bin and
 limits horizontal extent to the smallest reserved disk in it. The resulting
 silhouette can occupy less area than the nominal footprint. Ray receives
 standard OBJ triangles and the provider's linear diffuse reflectance.

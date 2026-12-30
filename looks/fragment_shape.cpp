@@ -27,16 +27,18 @@ const char* FragmentReference::assumptions() const {
 
 namespace {
 lithos::Geometry freshShape(const FragmentReference& reference, const std::string& tag, double majorM) {
-    const auto key = graph::keyed(graph::keyed(reference.bodySeed, "fragment-shape/1"), tag);
+    const auto key = graph::keyed(graph::keyed(reference.bodySeed, "fragment-shape/2"), tag);
     lithos::Controls p;
     p.seed = std::uint32_t(key);
     p.sizeMm = majorM*1000;
-    p.joints = 45. + 50.*double(graph::mixed(key)>>11)*0x1p-53;
-    if (!reference.frozenWater) return lithos::freshFracture(p.seed,majorM,p.joints,reference.level);
+    p.joints = 12. + 88.*double(graph::mixed(key)>>11)*0x1p-53;
+    constexpr auto fracture = lithos::Fracture::BrokenFaces;
+    if (!reference.frozenWater)
+        return lithos::freshFracture(p.seed,majorM,p.joints,reference.level,fracture);
     // Only the complete frozen-water interface supports freezing relief.
     p.exposure = p.bedding = p.pores = 0;
     const lithos::Site site{"Water ice","Freezing",0,0,0,0,0,0,0,false};
-    return lithos::geometry(site,p,reference.level);
+    return lithos::geometry(site,p,reference.level,fracture);
 }
 } // namespace
 

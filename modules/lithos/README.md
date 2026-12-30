@@ -35,6 +35,15 @@ For a resolved material, `lithos::geometry(site, controls, level)` samples
 the full recipe. Both return positions, triangle indices, spans and seed
 only. An adapter can supply independently observed reflectance.
 
+Both position-only functions accept a final `Fracture::BrokenFaces`
+argument. A separate seeded stream chooses three to seven side planes,
+taper, a basal plane and the angle of the top break. A quarter of seed
+values keep a broad slab cap. The others allow up to three more cuts
+to leave ridges and shoulders. Positive plane offsets keep the sampling
+origin inside the envelope. This is an illustrative distribution of fresh
+shapes. It supplies no observation of transport or age. The default
+`Fracture::Reference` and the coloured specimens retain the study recipe.
+
 Pass a resolved `lithos::Site` directly for an authored setting. Its
 weights are independent of the recipe controls. `liquid` drives transport,
 `solvent` enables chemical attack and `volatileLoss` drives surface loss.
