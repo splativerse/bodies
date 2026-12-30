@@ -634,6 +634,14 @@ use the bulk radius. To replay either case replace the source with
 `level-east-wind` set to the signed `speedMps` in m/s. `speedRadiusM`
 is the radius for this conversion. Upper drift is a separate choice.
 
+When combining this estimate with `level-ice-slip`, the first lift
+ends at the centre of the lower half. Use `driftRadiusM` in place
+of the centroid in the angular rate formula above. The second lift
+begins at that same radius. At full slip the upper rate therefore
+matches one torque-free lift directly to the upper centre. The speed
+conversion radius stays unchanged so a stated speed can replay both
+halves. With no slip input, `driftRadiusM` equals `centroidRadiusM`.
+
 ### Upper drift from ascent
 
 Use `--set p5.level-ice-slip=1` with the lower wind in the supplied

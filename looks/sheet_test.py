@@ -438,7 +438,7 @@ def seasonal(maps, latitude=80, *extra, keep=False):
     # Keep the same patterns and let only the declared wind turn them.
     drift = 25/loaded["bodyRadiusM"]
     year = int(source["yearSeconds"])
-    assert loaded["revision"] == "12" and loaded["detail"]["repeats"] == 128
+    assert loaded["revision"] == "13" and loaded["detail"]["repeats"] == 128
     for offset in (100*year, -100*year):
         previous = None
         for seconds in (offset+3583113, offset+3583114, offset+3583113):

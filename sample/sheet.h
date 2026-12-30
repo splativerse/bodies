@@ -18,7 +18,7 @@ inline QJsonObject describeMomentum(const Momentum& m) {
 
 inline QJsonObject describeWind(const AscentWind& w) {
     return {{"method","ascent"},{"spinRadPerSec",w.spinRadPerSec},{"referenceRadiusM",w.referenceRadiusM},
-            {"centroidRadiusM",w.centroidRadiusM},{"speedRadiusM",w.speedRadiusM},
+            {"centroidRadiusM",w.centroidRadiusM},{"driftRadiusM",w.driftRadiusM},{"speedRadiusM",w.speedRadiusM},
             {"profiles",w.profiles},{"speedMps",w.speedMps()}};
 }
 
@@ -217,7 +217,12 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
             if (!(iceYear.mass > 0 && iceYear.moment > 0))
                 return Observation::absent(Status::Unsupported,"Need ice above the pressure reference for ascent wind");
             const double centroid = referenceM + iceYear.moment/iceYear.mass;
-            field->ascentWind = {spin,referenceM,centroid,windRadiusM,iceYear.profiles};
+            // With slip, the second lift starts where the first ends.
+            // Keep the speed conversion unchanged for explicit replay.
+            const double end = field->momentum ? field->momentum->lowerRadiusM : centroid;
+            if (!(end > referenceM))
+                return Observation::absent(Status::Unsupported,"Need a drift radius above the pressure reference");
+            field->ascentWind = {spin,referenceM,centroid,end,windRadiusM,iceYear.profiles};
             speedMps = field->ascentWind->speedMps();
             if (!(centroid > referenceM && speedMps < 0))
                 return Observation::absent(Status::Unsupported,"Unresolved ascent wind");
@@ -297,7 +302,9 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                        "its ice centroid. Illustrative structure in the rotating body frame.";
         if (field->ascentWind) {
             out.validity += " Estimated drift from co-rotation at the pressure reference and torque-free ascent"
-                            " at fixed latitude to the ice centroid.";
+                            " at fixed latitude.";
+            out.validity += field->momentum ? " First lift ends at the centre of the lower half."
+                                           : " Lift ends at the ice centroid.";
             if (seasonal) out.validity += " Ice-mass-weighted centroid over supported steps of the year.";
         }
         if (field->momentum) {
@@ -328,6 +335,6 @@ inline void registerSheet(graph::Module& module, graph::Providers& providers) {
                 out.validity += " First ice ramp starts at dry saturation above the reference.";
         }
         return out;
-    },false,false,"12","Peak visible ice optical depth of the coarse mask before drift"});
+    },false,false,"13","Peak visible ice optical depth of the coarse mask before drift"});
 }
 } // namespace frames

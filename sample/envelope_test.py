@@ -666,6 +666,7 @@ assert evidence["method"] == "ascent" and evidence["profiles"] == 1
 assert evidence["referenceRadiusM"] == 65650000
 assert math.isclose(evidence["centroidRadiusM"], r, rel_tol=1e-12)
 assert evidence["speedRadiusM"] == evidence["centroidRadiusM"]
+assert evidence["driftRadiusM"] == evidence["centroidRadiusM"]
 assert math.isclose(evidence["spinRadPerSec"], spin, rel_tol=1e-12)
 rate = estimated["driftRadPerSec"]
 assert rate < 0 and math.isclose(rate*r, evidence["speedMps"], rel_tol=1e-12)
@@ -679,6 +680,20 @@ for key in ("driftRadPerSec", "phaseRad", "rgbaSha256", "detail", "value", "prof
 split = giant(*parcel, from_ascent, extinction, "level-upper-east-wind=0 m/s", seconds=86400)["ice-sheet"]
 assert split["driftRadPerSec"] == rate and split["upperDriftRadPerSec"] == 0
 
+# With slip the two lifts must form a single trajectory. Test both
+# endpoints directly against the starting parcel, including full slip.
+for slip in (0, .25, 1):
+    combined = ascent(slip, wind=from_ascent)
+    wind, model = combined["ascentWind"], combined["momentum"]
+    assert wind["driftRadiusM"] == model["lowerRadiusM"] < wind["centroidRadiusM"]
+    lower, upper = (spin*((wind["referenceRadiusM"]/model[key])**2-1)
+                    for key in ("lowerRadiusM", "upperRadiusM"))
+    assert math.isclose(combined["driftRadPerSec"], lower)
+    assert math.isclose(combined["upperDriftRadPerSec"], lower + slip*(upper-lower))
+    replayed = ascent(slip, wind=f"level-east-wind={wind['speedMps']} m/s")
+    for key in ("driftRadPerSec", "upperDriftRadPerSec", "rgbaSha256", "probe"):
+        assert combined[key] == replayed[key], key
+
 
 def check_slab(seed, name, carrier, molar, water, occupied, limit):
     host, fields = column(seed, name, *carrier, *temperature, *trace(water, 2*water),
@@ -686,7 +701,7 @@ def check_slab(seed, name, carrier, molar, water, occupied, limit):
                           "level-ice-extinction=1 m2/kg")
     sheet = fields["ice-sheet"]
     lesser = fields["ice-stock"]["cases"][0]
-    assert sheet["revision"] == "12" and sheet["value"] > 0
+    assert sheet["revision"] == "13" and sheet["value"] > 0
     # Independently solve for adjusted temperature at each pressure.
     # Assign each node half of each neighbouring pressure interval.
     g, k, R = fields["gravity"]["value"], .28, 8.31446261815324

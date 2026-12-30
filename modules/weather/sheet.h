@@ -98,10 +98,10 @@ inline double torqueFreeChange(double inertialRate, double fromM, double toM) {
 }
 
 struct AscentWind {
-    double spinRadPerSec, referenceRadiusM, centroidRadiusM, speedRadiusM;
+    double spinRadPerSec, referenceRadiusM, centroidRadiusM, driftRadiusM, speedRadiusM;
     int profiles;
     double speedMps() const {
-        return speedRadiusM*torqueFreeChange(spinRadPerSec,referenceRadiusM,centroidRadiusM);
+        return speedRadiusM*torqueFreeChange(spinRadPerSec,referenceRadiusM,driftRadiusM);
     }
 };
 
