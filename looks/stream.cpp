@@ -34,15 +34,17 @@ QString hash(const QByteArray& data) {
 Prototypes shapesFor(const life::Pool& pool,QJsonObject& input,bool pieces) {
     Prototypes resources;
     QJsonArray palette;
+    const bool habitat = qgetenv("SPLATIVERSE_SURFACE_PROFILE")=="habitat-v1";
+    const int revision = habitat ? life::surface::habitatMorphologyRevision : life::surface::morphologyRevision;
     const auto mode = pieces ? life::surface::Pieces::Include : life::surface::Pieces::Omit;
     for (const auto& l : pool.lineages)
-        for (const auto& spec : life::surface::palette(l,life::surface::morphologyRevision,mode)) {
+        for (const auto& spec : life::surface::palette(l,revision,mode)) {
             const auto model=resources.add(spec,spec.modelKey());
             palette.append(QJsonArray{QString::fromStdString(l.id),model.variant,model.name,model.height});
         }
     input["pool"]=QString::fromStdString(pool.id);
-    input["morphologyRevision"]=life::surface::morphologyRevision;
-    input["placementRevision"]=qgetenv("SPLATIVERSE_SURFACE_PROFILE")=="habitat-v1"
+    input["morphologyRevision"]=revision;
+    input["placementRevision"]=habitat
         ? life::habitatPlacementRevision : life::placementRevision;
     input["palette"]=palette;
     return resources;
@@ -62,7 +64,8 @@ struct Shapes {
             throw std::runtime_error("Unrecognized surface placement revision");
         if (input["pool"].toString()!=QString::fromStdString(pool.id))
             throw std::runtime_error("Surface resource belongs to a different species pool");
-        if (morphologyRevision!=life::morphologyRevision && morphologyRevision!=life::surface::morphologyRevision)
+        if (morphologyRevision!=life::morphologyRevision && morphologyRevision!=life::surface::morphologyRevision &&
+            morphologyRevision!=life::surface::habitatMorphologyRevision)
             throw std::runtime_error("Unrecognized surface morphology");
         const auto palette=input["palette"].toArray();
         int i=0;
